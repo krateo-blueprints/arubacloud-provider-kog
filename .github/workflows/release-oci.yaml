@@ -96,6 +96,22 @@
 # offering the newest tag is correct.
 # The comment must still match the pinned-uses regex `^(\d+\.\d+\.\d+|main \d{4}-\d{2}-\d{2})$`.
 #
+# AND A THIRD OUTCOME THE THREE-WAY TABLE ABOVE DOES NOT COVER: `ahead + behind_by=0` on a tag
+# that is NOT THE NEWEST. Measured 2026-11-28: Dependabot opened PRs #151/#153/#154 at 16:12Z
+# offering 1.0.1 -> 2.2.0 for security.yml, release-notes.yaml and lint-docs.yaml. The ancestry
+# check passed (`compare/3ff640fd...705b79c7` = `status=ahead ahead_by=30 behind_by=0`), so the
+# table says "take it" -- but 2.3.2 had been tagged at 08:47Z the same day, and 705b79c7 is
+# itself an ancestor of this file's ce078932 pin (`ahead_by=8 behind_by=0`). Taking it would
+# have left ONE repo referenced at TWO commits and regenerated three PRs next week.
+# So after the ancestry check, also ask: IS THE OFFERED TAG THE NEWEST, and does another pin in
+# this repo already point further along the same repo? If not, close the PR and retarget all of
+# them to the furthest tag in one move. Before doing that, diff the `workflow_call` contract --
+# inputs and secrets, required-ness included -- at the old and new refs: for these three it was
+# identical at 1.0.1 and 2.3.2, which is what made a major-version jump safe to do blind.
+# A reusable-workflow pin also consumes ONE FILE, not a repo: #152 reported `ahead_by=53
+# files=24` while pinned-uses.yaml's own blob was byte-identical (09667efd, 46675 bytes) at both
+# refs, so compare the BLOB of the file you call before reading a big diff as a big change.
+#
 # [HISTORY, NOT A CURRENT RULE -- true of 2.0.0 and of the pin at aa90d48, withdrawn as a
 # standing instruction by the paragraph above] DO NOT BUMP THIS PIN UNTIL `2.1.0` EXISTS ON
 # aa90d48 -- AND THE DANGEROUS BUMP LOOKS LIKE AN UPGRADE. Dependabot does not offer newer
