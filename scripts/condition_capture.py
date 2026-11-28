@@ -64,6 +64,8 @@ MIN_CHILDREN = 1
 MIN_SAMPLES = 2          # one sample cannot show a transition
 MIN_CDC_LINES = 1
 MIN_PASSES_FOR_P = 2     # a pass interval needs two passes
+DROPPED_TICK_FACTOR = 1.5  # a gap this far above the median would be a SKIPPED pass
+ENQUEUE_CLUSTER_S = 1.0    # items of one pass share an enqueue instant to the millisecond
 
 # cdc may log several lines for one pass; lines closer than this are one pass.
 DEFAULT_PASS_GAP_S = 5.0
@@ -300,6 +302,86 @@ def configured_resync(pod, env_name):
     return {"value": "3m", "source": "code default (no arg or env set)"}
 
 
+def go_duration_s(txt):
+    """A Go duration ("3m", "180s", "1m30s") in seconds, or None if it does not parse.
+    Never guess: an unparseable value must not become a number something compares against.
+    Deliberately refuses sub-second units, so "500ms" returns None rather than 500 minutes."""
+    if not isinstance(txt, str):
+        return None
+    m = re.fullmatch(r"(?:(\d+(?:\.\d+)?)h)?(?:(\d+(?:\.\d+)?)m)?"
+                     r"(?:(\d+(?:\.\d+)?)s)?", txt.strip())
+    if not m or not any(m.groups()):
+        return None
+    h, mi, sec = (float(g) if g else 0.0 for g in m.groups())
+    return h * 3600 + mi * 60 + sec
+
+
+def enqueue_times(lines):
+    """Pass times on the ENQUEUE clock, read from `queuedAt`.
+
+    unstructured-runtime binds queuedAt onto the CONTEXT LOGGER rather than logging it
+    (worker.go:536-542 at v1.33.0, `lg.WithValues(..., "queuedAt", evt.QueuedAt)` followed by
+    BuildContext), so every later line for that event carries it AT ANY LEVEL -- no debug key
+    needed. Present at v1.27.1 (our pin) and v1.33.0 (cdc's) alike.
+
+    This matters because a log line's own timestamp is the COMPLETION clock, and the two
+    diverge under contention: a peer measured enqueue->first line at 0.18-0.31s on a quiet host
+    and 23.84s under load, with the drain smearing 0.2-0.3s -> 15.8s. Measuring cadence on the
+    completion clock made one on-time pass look like a 360.1s interval with a tick dropped.
+    Keyed on the FIELD NAME so both the JSON and logfmt envelopes work."""
+    out = []
+    for ln in lines:
+        m = re.search(r'"queuedAt"\s*:\s*"([^"]+)"', ln) or \
+            re.search(r"(?<![\w-])queuedAt=(\S+)", ln)
+        if not m:
+            continue
+        try:
+            out.append(parse_ts(m.group(1).strip('",')))
+        except ValueError:
+            continue
+    return sorted(out)
+
+
+def lag_summary(sched, done):
+    """enqueue -> first completion line, per pass. This is the contention signal: cadence is
+    set by the scheduler and is rock steady, while the WAIT before a worker picks the item up
+    is what load moves. None when either clock is unavailable."""
+    if not sched or not done:
+        return None
+    lags = []
+    for e in sched:
+        nxt = [t for t in done if t >= e]
+        if nxt:
+            lags.append(min(nxt) - e)
+    if not lags:
+        return None
+    return {"n": len(lags), "median_s": round(statistics.median(lags), 2),
+            "min_s": round(min(lags), 2), "max_s": round(max(lags), 2)}
+
+
+def gap_summary(gaps):
+    """The ACHIEVED cadence, which is not the configured one. The median is reported because
+    it is the right denominator for "should a pass have happened here" -- but it is also the
+    statistic that would HIDE a skipped pass, so the max and the dropped-pass count are
+    reported beside it.
+
+    NO MEASUREMENT OF A SKIPPED PASS EXISTS ANYWHERE, and the one apparent sighting was
+    retracted: a peer's 360.1s interval was an artefact of timing the pass by when its LINES
+    appeared. Re-measured on the enqueue clock the same run gave 32 consecutive intervals of
+    180.0s (x30) and 180.1s (x2), with no gap at or above 1.5x the median even at a 1-minute
+    host load of 50. The pass whose lines looked 360s late had fired on time and waited 23.84s
+    for a worker. So this test is kept because an absent pass has two possible causes -- a gap
+    in the LOG and a pass that never ran -- and naming an unmeasured cause is honest where
+    asserting the measured one is not. Expect it to stay at zero."""
+    if not gaps:
+        return None
+    med = statistics.median(gaps)
+    dropped = [g for g in gaps if med > 0 and g >= DROPPED_TICK_FACTOR * med]
+    return {"n": len(gaps), "median_s": round(med, 1), "min_s": round(min(gaps), 1),
+            "max_s": round(max(gaps), 1), "dropped_tick_candidates": len(dropped),
+            "dropped_tick_gaps_s": [round(g, 1) for g in dropped]}
+
+
 def build_provenance(kube, comp_summary_first):
     prov = {}
     for key, needle, repo, env_name in (
@@ -381,10 +463,22 @@ def live_capture(a):
 
 
 # ---------------------------------------------------------------------- analysis
+QUEUED_FIELD_RE = re.compile(r'"queuedAt"\s*:\s*"[^"]*"|(?<![\w-])queuedAt=\S+')
+
+
 def cdc_times(lines):
+    """The COMPLETION clock: each line's own timestamp.
+
+    queuedAt is stripped FIRST. Every line carries it -- the runtime binds it onto the context
+    logger rather than logging it once (worker.go:536-542) -- so a line whose own stamp is
+    missing or malformed would otherwise fall through to the first timestamp it does find,
+    which is the ENQUEUE time. That silently mixes the two clocks this function exists to keep
+    apart, and the mixture is invisible: every value is a real timestamp from the right run.
+    Found by a test whose own fixture dropped a trailing Z."""
     ts = []
     for ln in lines:
-        m = re.search(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)", ln)
+        m = re.search(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)",
+                      QUEUED_FIELD_RE.sub("", ln))
         if m:
             ts.append(parse_ts(m.group(0)))
     return sorted(ts)
@@ -692,8 +786,9 @@ def classify(flap, rows, passes, P, concurrent=1, margin=DEFAULT_PASS_GAP_S):
                    "upper bound that is not below P; shorten --interval")
     elif not in_win:
         verdict = ("INDETERMINATE: D >= P yet the pass log shows no pass inside the "
-                   "window; the cdc log has a gap, so neither 'not sampled' nor "
-                   "'not propagated' can be claimed")
+                   "window; either the cdc log has a gap or a pass was skipped (never "
+                   "measured anywhere; the cadence is steady at 180.0s even under load), "
+                   "so neither 'not sampled' nor 'not propagated' can be claimed")
     elif was_down:
         verdict = ("NOT ASSESSABLE: the parent was already Ready != True at flap start "
                    "(no status transition available to make) and no change attributable "
@@ -771,11 +866,22 @@ def analyse(rec, pass_gap=DEFAULT_PASS_GAP_S):
                            f"{len(times)} timestamped; expected >= {MIN_CDC_LINES}); "
                            "parent pass times cannot be derived")
     passes = passes_from(times, pass_gap)
-    P = None
-    if len(passes) >= MIN_PASSES_FOR_P:
-        P = statistics.median(b - a for a, b in zip(passes, passes[1:]))
-    report = {"passes_observed": len(passes), "P": P, "compositions": {}, "children": 0,
-              "excluded": [], "unconfirmed": []}
+    # TWO CLOCKS, and each question takes the one that answers it.
+    #   cadence / "should a pass have happened in this window"  -> the ENQUEUE clock, because
+    #       that is when the scheduler acted; the completion clock lags it by the queue wait.
+    #   "did the parent actually SAMPLE during the flap"         -> the COMPLETION clock, kept
+    #       below as `passes`, because the state a worker saw is the state at read time.
+    sched = passes_from(enqueue_times(lines), ENQUEUE_CLUSTER_S)
+    if len(sched) >= MIN_PASSES_FOR_P:
+        basis, clock = sched, "enqueue (queuedAt)"
+    else:
+        basis, clock = passes, "completion (log line timestamps; no queuedAt found)"
+    gaps = [b - a for a, b in zip(basis, basis[1:])]
+    P = statistics.median(gaps) if len(basis) >= MIN_PASSES_FOR_P else None
+    report = {"passes_observed": len(passes), "P": P, "P_clock": clock,
+              "scheduler_passes": len(sched), "pass_gaps": gap_summary(gaps),
+              "queue_lag": lag_summary(sched, times),
+              "compositions": {}, "children": 0, "excluded": [], "unconfirmed": []}
     for comp in comps:
         kids = sorted({k for s in samples for c in s["compositions"]
                        if c["composition"] == comp for k in c["children"]})
@@ -900,6 +1006,38 @@ def render(rec, rep):
     P = rep["P"]
     o.append(f"  passes observed: {rep['passes_observed']}   "
              f"P (median interval): {'%.1fs' % P if P is not None else 'UNDEFINED'}")
+    o.append(f"  P measured on the {rep.get('P_clock', 'completion')} clock   "
+             f"(scheduler passes seen: {rep.get('scheduler_passes', 0)})")
+    lag = rep.get("queue_lag")
+    if lag:
+        o.append(f"  enqueue -> first line over {lag['n']} pass(es): median "
+                 f"{lag['median_s']}s  min {lag['min_s']}s  max {lag['max_s']}s"
+                 "   (queue wait; contention moves THIS, not the cadence)")
+    gs = rep.get("pass_gaps")
+    if gs:
+        o.append(f"  achieved cadence over {gs['n']} interval(s): "
+                 f"median {gs['median_s']}s  min {gs['min_s']}s  max {gs['max_s']}s")
+        if gs["dropped_tick_candidates"]:
+            o.append(f"  DROPPED PASS CANDIDATES: {gs['dropped_tick_candidates']} gap(s) at or "
+                     f"above {DROPPED_TICK_FACTOR}x the median -> {gs['dropped_tick_gaps_s']}s. "
+                     "No skipped pass has ever been measured (the one apparent sighting was an "
+                     "artefact of the completion clock and was retracted), so treat this as a "
+                     "finding about THIS run and check the clock above before believing it")
+    conf = (((rec.get("provenance") or {}).get("cdc") or {}).get("resync") or {})
+    if conf:
+        cs = go_duration_s(conf.get("value"))
+        src = conf.get("source")
+        if cs is None:
+            o.append(f"  configured resync {conf.get('value')!r} ({src}) -- NOT compared: "
+                     "not a parseable Go duration")
+        elif P is None:
+            o.append(f"  configured resync {cs:.1f}s ({src}) -- NOT compared: no achieved "
+                     "cadence (fewer than two passes)")
+        else:
+            ratio = P / cs
+            o.append(f"  configured {cs:.1f}s ({src})  vs  achieved median {P:.1f}s   "
+                     f"ratio {ratio:.2f}x"
+                     + ("   <-- DIVERGENT" if abs(ratio - 1.0) > 0.1 else ""))
     o.append(f"== vendor GETs ==\n  {VENDOR_GETS.splitlines()[0]} (reason: see --help)")
     for comp, e in rep["compositions"].items():
         o.append(f"== {comp}   parent writes seen: {e['parent_writes_seen']} ==")
