@@ -19,6 +19,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "..", "..", "scripts", "condition_capture.py")
 FIXTURE = os.path.join(HERE, "fixture.json")
 
+sys.path.insert(0, os.path.join(HERE, "..", "..", "scripts"))
+import condition_capture as cc  # noqa: E402
+
 
 def run(path):
     return subprocess.run([sys.executable, "-I", SCRIPT, "--fixture", path],
@@ -518,6 +521,120 @@ class CrdExistsZeroInstances(unittest.TestCase):
         self.assertIn("comps.composition.krateo.io", p.stderr)
         self.assertIn("0 instances", p.stderr)
         self.assertEqual(p.stdout, "")
+
+
+class CadenceReporting(unittest.TestCase):
+    """The ACHIEVED cadence is measured; the configured value is only a claim. The median is
+    the right denominator for "should a pass have happened", and also the statistic that hides
+    a DROPPED tick -- which is the pathology producing the INDETERMINATE verdict."""
+
+    def base(self):
+        with open(FIXTURE) as f:
+            return copy.deepcopy(json.load(f))
+
+    def test_go_duration_parses_and_refuses(self):
+        self.assertEqual(cc.go_duration_s("3m"), 180.0)
+        self.assertEqual(cc.go_duration_s("180s"), 180.0)
+        self.assertEqual(cc.go_duration_s("1m30s"), 90.0)
+        self.assertEqual(cc.go_duration_s("1h"), 3600.0)
+        # "500ms" must NOT come back as 500 minutes: an unhandled unit returns None, so an
+        # unparseable value can never become a number something compares against.
+        for bad in ("500ms", "abc", "", "180", None, 180):
+            self.assertIsNone(cc.go_duration_s(bad), repr(bad))
+
+    def test_gap_summary_flags_a_dropped_tick(self):
+        g = cc.gap_summary([180.0, 179.7, 180.3, 360.1, 180.0])
+        self.assertEqual(g["median_s"], 180.0)
+        self.assertEqual(g["max_s"], 360.1)
+        self.assertEqual(g["dropped_tick_candidates"], 1)
+        self.assertEqual(g["dropped_tick_gaps_s"], [360.1])
+
+    def test_gap_summary_quiet_host_has_no_candidate(self):
+        g = cc.gap_summary([180.0, 179.7, 180.3, 179.9])
+        self.assertEqual(g["dropped_tick_candidates"], 0)
+        self.assertEqual(g["dropped_tick_gaps_s"], [])
+
+    def test_stock_fixture_reports_cadence_and_no_dropped_pass(self):
+        p = run(FIXTURE)
+        self.assertIn("achieved cadence over", p.stdout)
+        self.assertNotIn("DROPPED PASS CANDIDATES", p.stdout)
+
+    def test_no_queuedAt_falls_back_to_the_completion_clock_and_says_so(self):
+        p = run(FIXTURE)
+        self.assertIn("no queuedAt found", p.stdout)
+        self.assertIn("scheduler passes seen: 0", p.stdout)
+
+    def test_enqueue_times_reads_both_envelopes(self):
+        json_line = '{"msg":"up to date","queuedAt":"2026-11-28T18:43:53.750913346Z"}'
+        logfmt    = 'INFO up to date queuedAt=2026-11-28T18:43:53Z kind=Vpc'
+        self.assertEqual(len(cc.enqueue_times([json_line, logfmt])), 2)
+        # a field that merely ENDS in the name must not match
+        self.assertEqual(cc.enqueue_times(["notqueuedAt=2026-11-28T18:43:53Z"]), [])
+        # unparseable value is dropped, not guessed at
+        self.assertEqual(cc.enqueue_times(['{"queuedAt":"never"}']), [])
+
+    def test_lag_summary_is_enqueue_to_first_line(self):
+        g = cc.lag_summary([100.0, 280.0], [100.3, 101.0, 303.84, 319.6])
+        self.assertEqual(g["n"], 2)
+        self.assertEqual(g["min_s"], 0.3)
+        self.assertEqual(g["max_s"], 23.84)
+
+    def test_enqueue_clock_wins_and_a_smeared_pass_is_not_a_dropped_one(self):
+        """The retracted 360.1s, in one test: a pass that fired ON TIME whose LINES appeared
+        late. On the completion clock that is an oversized gap and reads as a dropped pass; on
+        the enqueue clock the cadence is unbroken. Every item of one pass shares the enqueue
+        instant (to the millisecond in the real log), which is what makes clustering sound."""
+        rec = self.base()
+        out = []
+        for ln in rec["cdc_log_lines"]:
+            stamp = ln.split()[0]                    # 2026-11-28T10:04:01Z
+            queued = stamp[:16] + ":00Z"             # one enqueue instant for the whole pass
+            if stamp[:16].endswith("10:04"):         # this pass's LINES arrive 110s late
+                ln = ln.replace(stamp, "2026-11-28T10:05:5" + stamp[-2] + "Z", 1)
+            out.append(ln + f" queuedAt={queued}")
+        rec["cdc_log_lines"] = out
+        p = run(with_record(rec))
+        self.assertIn("P measured on the enqueue (queuedAt) clock", p.stdout)
+        self.assertIn("scheduler passes seen: 9", p.stdout)
+        self.assertIn("P (median interval): 60.0s", p.stdout)
+        self.assertNotIn("DROPPED PASS CANDIDATES", p.stdout)
+        self.assertIn("max 60.0s", p.stdout)   # 10:04:00 enqueued, next line at 10:05:00
+
+    def test_a_line_with_no_own_timestamp_does_not_donate_its_queuedAt(self):
+        """The clock-mixing defect that found itself: strip queuedAt BEFORE looking for the
+        line's own stamp, or a malformed line contributes an ENQUEUE time to the COMPLETION
+        clock -- a real timestamp from the right run, in the wrong series."""
+        self.assertEqual(
+            cc.cdc_times(['chain observed queuedAt=2026-11-28T10:04:00Z']), [])
+        self.assertEqual(
+            cc.cdc_times(['{"msg":"chain","queuedAt":"2026-11-28T10:04:00Z"}']), [])
+        # the line's OWN stamp is still read, and is not displaced by queuedAt
+        self.assertEqual(
+            cc.cdc_times(['2026-11-28T10:05:50Z chain queuedAt=2026-11-28T10:04:00Z']),
+            [cc.parse_ts("2026-11-28T10:05:50Z")])
+
+    def test_missing_pass_is_reported_as_a_dropped_pass(self):
+        rec = self.base()
+        rec["cdc_log_lines"] = [ln for ln in rec["cdc_log_lines"] if "10:04" not in ln]
+        p = run(with_record(rec))
+        self.assertIn("DROPPED PASS CANDIDATES", p.stdout)
+        self.assertIn("max 120.0s", p.stdout)
+
+    def test_configured_is_printed_beside_achieved(self):
+        rec = self.base()
+        rec["provenance"] = {"cdc": {"resync": {
+            "value": "3m", "source": "code default (no arg or env set)"}}}
+        p = run(with_record(rec))
+        self.assertIn("configured 180.0s", p.stdout)
+        self.assertIn("achieved median 60.0s", p.stdout)
+        self.assertIn("DIVERGENT", p.stdout)
+
+    def test_unparseable_configured_resync_is_not_compared(self):
+        rec = self.base()
+        rec["provenance"] = {"cdc": {"resync": {"value": "500ms", "source": "arg"}}}
+        p = run(with_record(rec))
+        self.assertIn("NOT compared", p.stdout)
+        self.assertNotIn("vs  achieved median", p.stdout)
 
 
 if __name__ == "__main__":
