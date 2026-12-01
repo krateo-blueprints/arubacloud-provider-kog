@@ -248,7 +248,7 @@ jobs:
       # expired or wrongly scoped token still fails at index time. It is an ORGANISATION
       # secret, visible to this repo -- `gh secret list` shows repo secrets only and returns
       # nothing here, which is not evidence of absence.
-      charts_publish_token: ${{ secrets.CHARTS_PUBLISH_TOKEN }}
+      charts_publish_token: ${{ secrets.PACKAGES_TOKEN }}
 
   # The stamped CompositionDefinition, attached to the GitHub release. Top-level, for the
   # permissions reason in the header.
