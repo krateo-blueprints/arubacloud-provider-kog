@@ -637,5 +637,53 @@ class CadenceReporting(unittest.TestCase):
         self.assertNotIn("vs  achieved median", p.stdout)
 
 
+class EventRejections(unittest.TestCase):
+    """capture_events() cannot see Events the apiserver refused (note > 1024 bytes, below
+    oasgen-provider 1.4.0; we pin 0.84.0). The detector reads the captured controller log."""
+    REJ = ('2026-01-01T10:04:30Z E0101 event.go:368] "Server rejected event (will not '
+           'retry!)" err="Event \\"x\\" is invalid: message: Too long: may not be more than '
+           '1024 bytes" event="&Event{involvedObject:{Kind:Vpc Namespace:ns Name:chain-vpc '
+           'APIVersion:network.arubacloud.com/v1alpha1},} chain"')
+
+    def out(self, extra):
+        r = base()
+        r["cdc_log_lines"] = r["cdc_log_lines"] + extra
+        p = run(with_record(r))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return p.stdout
+
+    def test_exact_rejection_counted_and_warned(self):
+        o = self.out([self.REJ])
+        self.assertIn("events REJECTED BY THE APISERVER: 1 (1 exact, 0 looser-match only)", o)
+        self.assertIn("WARNING: THE EVENT LIST IS INCOMPLETE", o)
+        self.assertIn("1024 bytes", o)
+        self.assertIn("1.4.0", o)
+        self.assertIn("involvedObject=chain-vpc", o)
+
+    def test_zero_line_prints_and_says_seen_not_occurred(self):
+        p = run(FIXTURE)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("events captured: 0  \u00b7  events REJECTED BY THE APISERVER: none "
+                      "seen in the captured window", p.stdout)
+        self.assertIn("does NOT show that zero occurred", p.stdout)
+        self.assertNotIn("WARNING: THE EVENT LIST", p.stdout)
+
+    def test_loose_will_not_retry_is_counted_and_labelled(self):
+        # deliberate: counted, because a false negative reopens the silent hole
+        o = self.out(["2026-01-01T10:04:31Z chain event refused, will not retry"])
+        self.assertIn("REJECTED BY THE APISERVER: 1 (0 exact, 1 looser-match only)", o)
+        self.assertIn("(looser match)", o)
+        self.assertIn("WARNING: THE EVENT LIST IS INCOMPLETE", o)
+
+    def test_detector_ignores_unrelated_lines(self):
+        er = cc.event_rejections(["reconciling chain", "retry later"])
+        self.assertEqual((er["total"], er["samples"]), (0, []))
+
+    def test_samples_are_capped_but_total_is_not(self):
+        er = cc.event_rejections([self.REJ] * 8)
+        self.assertEqual(er["total"], 8)
+        self.assertEqual(len(er["samples"]), cc.REJECT_SAMPLE_CAP)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
