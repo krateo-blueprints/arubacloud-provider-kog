@@ -86,23 +86,46 @@ teardown() {
   echo
   echo "=== residue check (ground truth, allowing for async deletion) ==="
   local tok; tok=$(read_token)
+  local unverified=0 left n resp code body prov
   for attempt in 1 2 3 4 5 6; do
-    local left
-    left=$(for prov in vpcs securityGroups; do
-      curl -s -H "Authorization: Bearer ${tok}" \
-      "${API}/projects/${PROJECT}/providers/Aruba.Network/${prov}?api-version=1.0" 2>/dev/null \
-      | python3 -c "
+    left=0; unverified=0
+    for prov in vpcs securityGroups; do
+      # Status is read, not assumed: a 401 answers with a parseable JSON body that
+      # has no `values` key, which counts as 0 leftovers and prints "clean" for an
+      # instrument that never read anything. Mirrors ga_chain.py: a non-200 makes
+      # the check UNVERIFIED, never clean.
+      resp=$(curl -s -w '\n%{http_code}' -H "Authorization: Bearer ${tok}" \
+        "${API}/projects/${PROJECT}/providers/Aruba.Network/${prov}?api-version=1.0" 2>/dev/null)
+      code="${resp##*$'\n'}"; body="${resp%$'\n'*}"
+      if [ "$code" != "200" ]; then
+        echo "    UNVERIFIED: ${prov} returned HTTP ${code:-none}" >&2
+        unverified=1
+        continue
+      fi
+      n=$(printf '%s' "$body" | python3 -c "
 import json,sys
 try: d=json.load(sys.stdin)
 except Exception: print('?'); raise SystemExit
 vals=d.get('values') or d.get('value') or []
-print(len([v for v in vals if str(v.get('metadata',{}).get('name','')).startswith('ga-chain-')]))" 2>/dev/null
-    done | paste -sd+ - | bc)
-    echo "    attempt ${attempt}: ga-chain-* resources still present: ${left:-?}"
-    [ "${left:-1}" = "0" ] && { echo "    clean"; return; }
+print(len([v for v in vals if str(v.get('metadata',{}).get('name','')).startswith('ga-chain-')]))" 2>/dev/null)
+      case "$n" in
+        ''|'?') echo "    UNVERIFIED: ${prov} body was not readable JSON" >&2; unverified=1 ;;
+        *) left=$(( left + n )) ;;
+      esac
+    done
+    echo "    attempt ${attempt}: ga-chain-* resources still present: ${left} (unverified endpoints: ${unverified})"
+    if [ "$left" = "0" ] && [ "$unverified" = "0" ]; then echo "    clean"; return; fi
+    if [ "$left" = "0" ] && [ "$unverified" = "1" ]; then
+      echo "    no leftovers among the endpoints that answered, but at least one could not be read -- NOT a clean bill" >&2
+    fi
     sleep 20
   done
-  echo "    WARNING: ga-chain-* resources may remain -- check the Aruba console." >&2
+  if [ "$unverified" = "1" ]; then
+    echo "    RESIDUE UNVERIFIED: an endpoint could not be read -- check the Aruba console." >&2
+  else
+    echo "    WARNING: ga-chain-* resources may remain -- check the Aruba console." >&2
+  fi
+  exit 3
 }
 # Any exit path tears down. A chain abandoned half-built is the costly failure.
 trap teardown EXIT
