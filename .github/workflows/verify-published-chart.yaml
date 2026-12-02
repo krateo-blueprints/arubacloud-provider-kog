@@ -1,0 +1,69 @@
+# Post-release ARTIFACT GATE: after a release, asks the registry whether the chart is there, is the
+# released version, and is this repository's. Judges the artifact, never the release run.
+#
+# WHY THIS IS A SEPARATE WORKFLOW AND NOT A JOB OF release-oci.yaml. A workflow's own conclusion
+# cannot see a failure that stopped the workflow from STARTING. Measured by oasgen-provider on
+# 2026-12-02: its 0.91.0 release published two images and NONE of its three charts.
+# release-oci.yaml was byte-identical 0.90.0 -> 0.91.0 and had SUCCEEDED on 0.90.0; the reusable it
+# called was pinned @main, and that reusable's 2.0.0 tag added `index_channel` with required: true.
+# The call never started: startup_failure with ZERO jobs, which reads as "nothing happened", not as
+# an error. A later job of that same workflow would never have run either. It was found by a
+# DIFFERENT repo's artifact gate. This workflow is triggered by the same tag push but is its own
+# run, so release-oci failing to start does not stop it.
+#
+# THE CHART NAME IS READ FROM chart/Chart.yaml, not typed here. It is `aruba-network-environment`,
+# NOT the repository name: ghcr.io/krateo-blueprints/charts/arubacloud-provider-kog does not exist
+# (measured 2026-12-02: 0.2.0..0.6.0 are published under aruba-network-environment). A hardcoded
+# repo-named path would have failed every release, "correctly" and uselessly.
+#
+# RACE: the tag push starts this and release-oci together, so "absent" in the first minutes is
+# normal. The gate polls for ATTEMPTS x INTERVAL (20 x 30s) before calling it absent. Only "absent"
+# is retried to completion; "could not check" fails with its own message (exit 2, see the script).
+#
+# The logic lives in hack/verify-published-chart.sh: negative control (99.99.99 must be absent),
+# presence, `version` identity, `sources` attribution, and absent vs could-not-check.
+name: verify-published-chart
+
+on:
+  push:
+    tags: ["[0-9]+.[0-9]+.[0-9]+"]
+  workflow_dispatch:
+    inputs:
+      chart_version:
+        description: "Plain X.Y.Z already published, to check by hand (e.g. 0.6.0)."
+        required: true
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Resolve version
+        id: v
+        env:
+          INPUT: ${{ inputs.chart_version }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ]; then v="$INPUT"; else v="$REF_NAME"; fi
+          printf '%s' "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::version '$v' is not plain X.Y.Z"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "chart=$(sed -n 's/^name: *//p' chart/Chart.yaml | head -1)" >> "$GITHUB_OUTPUT"
+      - name: Verify the published chart
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_ACTOR: ${{ github.actor }}
+          SOURCE_REPO: ${{ github.repository }}
+          ATTEMPTS: ${{ github.event_name == 'push' && '20' || '1' }}
+          INTERVAL: "30"
+          CHART: ${{ steps.v.outputs.chart }}
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          [ -n "$CHART" ] || { echo "::error::could not read chart name from chart/Chart.yaml"; exit 2; }
+          bash hack/verify-published-chart.sh oci://ghcr.io/krateo-blueprints/charts "$CHART" "$VERSION"
