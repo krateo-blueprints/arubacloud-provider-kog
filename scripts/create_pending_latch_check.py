@@ -198,21 +198,23 @@ def main(argv):
         print("COULD NOT TELL: the kinds are served but no CR exists, so nothing was tested.",
               file=sys.stderr)
         return 2
+    # The controls run BEFORE the result line. `latched (#818) : 0` printed first and
+    # `COULD NOT TELL` after it left a zero in the log that a reader (or a grep) cannot
+    # tell from a real one. A latch found anyway is still a latch, so it is reported.
+    if unorderable:
+        print("CONTROL: %d CR(s) carry a stamp that could not be ordered:" % len(unorderable))
+        for kind, ns, name, why in unorderable:
+            print("  %s/%s/%s: %s" % (kind, ns, name, why))
+    if (unparsable or unorderable) and not latched:
+        print("COULD NOT TELL: a 'no latch' verdict that skipped %s is a false zero."
+              % ("those CRs" if unorderable else "those kinds"), file=sys.stderr)
+        return 2
     print("latched (#818) : %d" % len(latched))
     for kind, ns, name, pend, others in latched:
         print("  %s/%s/%s" % (kind, ns, name))
         print("    pending       %s" % pend)
         for k, v in others.items():
             print("    %-13s %s" % (k, v))
-
-    if unorderable:
-        print("CONTROL: %d CR(s) carry a stamp that could not be ordered:" % len(unorderable))
-        for kind, ns, name, why in unorderable:
-            print("  %s/%s/%s: %s" % (kind, ns, name, why))
-        if not latched:
-            print("COULD NOT TELL: a 'no latch' verdict that skipped those CRs is a false "
-                  "zero.", file=sys.stderr)
-            return 2
     return 1 if latched else 0
 
 

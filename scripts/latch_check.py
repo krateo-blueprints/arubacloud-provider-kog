@@ -140,6 +140,15 @@ def main():
         else:
             mismatches.append((name, path, stored, want))
 
+    # The control runs BEFORE the counts. `MISMATCH (latched) : 0` printed ahead of
+    # "NOTHING WAS CHECKED" is a zero a grep cannot tell from a real one. The definition
+    # count and the skip reasons stay: they are the cause, not a result.
+    if agree == 0 and not mismatches:
+        print(f"  definitions          : {len(rds)}")
+        for n, why in skipped:
+            print(f"      skip {n}: {why}")
+        print("\n  NOTHING WAS CHECKED. This is not 'no latch' -- it is no measurement.")
+        return 2
     print(f"  definitions          : {len(rds)}")
     print(f"  stored hash AGREES   : {agree}")
     print(f"  MISMATCH (latched)   : {len(mismatches)}")
@@ -150,9 +159,6 @@ def main():
         print(f"      LATCHED {n}\n        oasPath    {p}\n        stored     {s}\n"
               f"        recomputed {w}")
 
-    if agree == 0 and not mismatches:
-        print("\n  NOTHING WAS CHECKED. This is not 'no latch' -- it is no measurement.")
-        return 2
     if agree == 0 and mismatches:
         print("\n  EVERY definition mismatched and NONE agreed. Suspect this script rather\n"
               "  than the cluster: with a correct algorithm some would agree. Do not report\n"
