@@ -73,14 +73,20 @@ GKE_DISK_GB="${GKE_DISK_GB:-100}"   # node BOOT disk; counts against the region'
                                     # arithmetic below used it and the create did not, so
                                     # lowering it made the GUARD pass and left the ACTION
                                     # asking for GKE's 100GB default. See the create.
-# The boot disk TYPE decides WHICH regional quota the disk spends, and the two have very
-# different headroom. Measured 2026-12-02, europe-west3 in operations-dev-krateo-io:
-#   SSD_TOTAL_GB     limit  500   usage 382   headroom  118   <- pd-balanced spends THIS
-#   DISKS_TOTAL_GB   limit 4096   usage 440   headroom 3656   <- pd-standard spends THIS
+# The boot disk TYPE decides WHICH regional quota the disk spends. The LIMITS are durable
+# (europe-west3 in operations-dev-krateo-io):
+#   SSD_TOTAL_GB     limit  500   <- pd-balanced / pd-ssd / pd-extreme spend THIS
+#   DISKS_TOTAL_GB   limit 4096   <- pd-standard spends THIS
+# The HEADROOM is NOT durable: usage is shared with every other session's clusters and
+# moves by hundreds of GB in days. Two readings of the same project and region:
+#   2026-11-29   SSD usage 382 (headroom 118)   DISKS usage 440 (headroom 3656)
+#   2026-12-02   SSD usage 170 (headroom 330)   DISKS usage 640 (headroom 3456)
+# Do not reason from a remembered headroom, these included: the preflight reads it live,
+# which is the whole point of reading it rather than assuming it.
 # The create passed no --disk-type until now, so every cluster took GKE's pd-balanced
-# default and competed for the scarce 118GB while 3656GB sat unused; the defaults
-# (2 nodes x 100GB = 200GB) do not fit in 118GB at all. The default stays pd-balanced so
-# an unset knob behaves exactly as before. The preflight below selects the quota BY TYPE
+# default and competed for the scarcer of the two ceilings while the larger one sat
+# largely unused. The default stays pd-balanced so an unset knob behaves exactly as
+# before. The preflight below selects the quota BY TYPE
 # (gke_disk_quota_metric): adding the flag without that would refuse a pd-standard
 # cluster for a ceiling it never touches -- the mirror image of the bug the --disk-size
 # fix above closed (a guard and an action that disagree about what is being asked for).
