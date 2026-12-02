@@ -685,5 +685,72 @@ class EventRejections(unittest.TestCase):
         self.assertEqual(len(er["samples"]), cc.REJECT_SAMPLE_CAP)
 
 
+class EventRejectionSource(unittest.TestCase):
+    """event_rejection_lines is read from the UNFILTERED controller log; records without the
+    key fall back to the composition-filtered cdc_log_lines, whose count is only a floor."""
+    # involvedObject is a child and no composition name appears anywhere in the line
+    NONAME = ('2026-01-01T10:04:30Z E0101 event.go:368] "Server rejected event (will not '
+              'retry!)" err="Too long: may not be more than 1024 bytes" '
+              'event="&Event{involvedObject:{Kind:Disk Namespace:ns Name:zz-orphan-disk},}"')
+
+    def rep(self, mutate):
+        r = base()
+        mutate(r)
+        p = run(with_record(r))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return p.stdout
+
+    def test_unfiltered_rejection_counted_and_source_stated(self):
+        o = self.rep(lambda r: r.update(event_rejection_lines=[EventRejections.REJ]))
+        self.assertIn("APISERVER: 1 (1 exact, 0 looser-match only)", o)
+        self.assertIn("WARNING: THE EVENT LIST IS INCOMPLETE", o)
+        self.assertIn("count source: the UNFILTERED controller log", o)
+        self.assertNotIn("FLOOR", o)
+
+    def test_empty_unfiltered_is_a_real_zero(self):
+        o = self.rep(lambda r: r.update(event_rejection_lines=[]))
+        self.assertIn("APISERVER: 0 in the captured window (REAL zero", o)
+        self.assertIn("UNFILTERED controller log", o)
+        self.assertIn("bounded by --since", o)
+        self.assertNotIn("FLOOR", o)
+        self.assertNotIn("none seen", o)
+        self.assertNotIn("WARNING: THE EVENT LIST", o)
+
+    def test_old_record_falls_back_and_says_floor(self):
+        o = self.rep(lambda r: r.pop("event_rejection_lines", None))
+        self.assertIn("none seen in the captured window (FLOOR, not a zero", o)
+        self.assertIn("no event_rejection_lines", o)
+        self.assertIn("does NOT show that zero occurred", o)
+        self.assertNotIn("REAL zero", o)
+
+    def test_old_record_with_rejection_labels_count_a_floor(self):
+        def m(r):
+            r["cdc_log_lines"] = r["cdc_log_lines"] + [EventRejections.REJ]
+        o = self.rep(m)
+        self.assertIn("APISERVER: 1 (1 exact", o)
+        self.assertIn("count source: FLOOR", o)
+
+    def test_child_only_rejection_counted_unfiltered_missed_by_fallback(self):
+        names = [c for s in base()["samples"] for c in
+                 (x["composition"] for x in s["compositions"])]
+        self.assertFalse(any(n.split("/")[-1] in self.NONAME for n in names))
+        # filter_cdc_lines drops it, which is the defect
+        self.assertEqual(cc.filter_cdc_lines([self.NONAME],
+                         [n.split("/")[-1] for n in names]), [])
+        # unfiltered source: counted
+        u = self.rep(lambda r: r.update(event_rejection_lines=[self.NONAME]))
+        self.assertIn("APISERVER: 1 (1 exact", u)
+        self.assertIn("involvedObject=zz-orphan-disk", u)
+        # filtered fallback sees only the filtered lines: missed, and labelled a floor
+        f = self.rep(lambda r: r.update(cdc_log_lines=r["cdc_log_lines"] +
+                     cc.filter_cdc_lines([self.NONAME], [n.split("/")[-1] for n in names])))
+        self.assertIn("none seen in the captured window (FLOOR", f)
+        self.assertNotIn("zz-orphan-disk", f)
+
+    def test_rejection_lines_helper_ignores_composition_filter(self):
+        raw = ["unrelated", self.NONAME, "x retry later"]
+        self.assertEqual(cc.rejection_lines(raw), [self.NONAME])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
