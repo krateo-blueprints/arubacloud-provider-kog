@@ -73,6 +73,37 @@ GKE_DISK_GB="${GKE_DISK_GB:-100}"   # node BOOT disk; counts against the region'
                                     # arithmetic below used it and the create did not, so
                                     # lowering it made the GUARD pass and left the ACTION
                                     # asking for GKE's 100GB default. See the create.
+# The boot disk TYPE decides WHICH regional quota the disk spends. The LIMITS are durable
+# (europe-west3 in operations-dev-krateo-io):
+#   SSD_TOTAL_GB     limit  500   <- pd-balanced / pd-ssd / pd-extreme spend THIS
+#   DISKS_TOTAL_GB   limit 4096   <- pd-standard spends THIS
+# The HEADROOM is NOT durable: usage is shared with every other session's clusters and
+# moves by hundreds of GB in days. Two readings of the same project and region:
+#   2026-11-29   SSD usage 382 (headroom 118)   DISKS usage 440 (headroom 3656)
+#   2026-12-02   SSD usage 170 (headroom 330)   DISKS usage 640 (headroom 3456)
+# Do not reason from a remembered headroom, these included: the preflight reads it live,
+# which is the whole point of reading it rather than assuming it.
+# The create passed no --disk-type until now, so every cluster took GKE's pd-balanced
+# default and competed for the scarcer of the two ceilings while the larger one sat
+# largely unused. The default stays pd-balanced so an unset knob behaves exactly as
+# before. The preflight below selects the quota BY TYPE
+# (gke_disk_quota_metric): adding the flag without that would refuse a pd-standard
+# cluster for a ceiling it never touches -- the mirror image of the bug the --disk-size
+# fix above closed (a guard and an action that disagree about what is being asked for).
+GKE_DISK_TYPE="${GKE_DISK_TYPE:-pd-balanced}"
+
+# Map a GKE boot-disk type to the regional Compute quota metric it spends. pd-balanced,
+# pd-ssd and pd-extreme are SSD-backed and count against SSD_TOTAL_GB; pd-standard is
+# HDD-backed and counts against DISKS_TOTAL_GB. Anything else is refused rather than
+# guessed: a wrong guess reads the wrong headroom and the guard then admits or refuses
+# on a number that has nothing to do with the create.
+gke_disk_quota_metric() {
+  case "$1" in
+    pd-balanced|pd-ssd|pd-extreme) echo SSD_TOTAL_GB ;;
+    pd-standard)                   echo DISKS_TOTAL_GB ;;
+    *) return 1 ;;
+  esac
+}
 # The chart needs Kubernetes 1.36 (see NODE_IMAGE above). On GKE the patch is SELECTED at run
 # time rather than pinned: a pinned patch silently vanishes from GKE's available list as
 # versions roll, while accepting whatever GKE defaults to is how you get a 1.35 cluster and a
@@ -428,8 +459,13 @@ cluster_create() {
   belong to other sessions. Set GKE_ZONE to a zone with room, or delete one of yours."
       fi
       # (b) the regional disk quota, measured rather than assumed.
-      local region need have
+      local region need have quota
       region="${GKE_ZONE%-*}"
+      # The quota is chosen by disk type -- see GKE_DISK_TYPE at the top. Reading
+      # SSD_TOTAL_GB for a pd-standard cluster would refuse it for a limit it doesn't spend.
+      quota=$(gke_disk_quota_metric "$GKE_DISK_TYPE") \
+        || die "GKE_DISK_TYPE=${GKE_DISK_TYPE} is not one of pd-balanced, pd-ssd, pd-extreme,
+  pd-standard, so there is no way to know which regional quota it spends."
       need=$(( GKE_NODES * GKE_DISK_GB ))
       # `describe` has no --filter and its value() form emits every metric on ONE line
       # joined by ';', so a per-row awk match can never fire -- the first version of this
@@ -437,16 +473,17 @@ cluster_create() {
       have=$(gcloud compute regions describe "$region" --project "$GKE_PROJECT" \
                --flatten='quotas[]' \
                --format='csv[no-heading](quotas.metric,quotas.limit,quotas.usage)' 2>/dev/null \
-             | LC_ALL=C awk -F, '$1=="SSD_TOTAL_GB"{printf "%d", $2-$3}')
+             | LC_ALL=C awk -F, -v q="$quota" '$1==q{printf "%d", $2-$3}')
       if [ -z "$have" ]; then
-        echo "    could not read SSD_TOTAL_GB for ${region}; proceeding, but a quota failure"
+        echo "    could not read ${quota} for ${region}; proceeding, but a quota failure"
         echo "    here will look like a cluster defect rather than a limit"
       else
-        echo "    ${region} SSD_TOTAL_GB headroom ${have}GB, this cluster needs ${need}GB"
+        echo "    ${region} ${quota} headroom ${have}GB, this cluster needs ${need}GB (${GKE_DISK_TYPE})"
         if [ "$have" -lt "$need" ]; then
-          die "regional SSD quota in ${region} has ${have}GB free and this cluster needs
-  ${need}GB (${GKE_NODES} nodes x ${GKE_DISK_GB}GB). The per-zone cluster count was fine;
+          die "regional ${quota} quota in ${region} has ${have}GB free and this cluster needs
+  ${need}GB (${GKE_NODES} nodes x ${GKE_DISK_GB}GB ${GKE_DISK_TYPE}). The per-zone cluster count was fine;
   the REGION is full. Pick a zone in another region, lower GKE_NODES or GKE_DISK_GB, or
+  set GKE_DISK_TYPE=pd-standard to spend DISKS_TOTAL_GB instead, or
   wait for another session to tear down. Failing before the create, because a create that
   fails this way leaves a cluster in ERROR state still holding quota."
         fi
@@ -461,7 +498,7 @@ cluster_create() {
       [ -n "$ver" ] || die "GKE in ${GKE_ZONE} offers no ${GKE_K8S_MINOR}.x master version,
   and the chart requires ${GKE_K8S_MINOR} (see NODE_IMAGE). Choose another zone, or raise
   GKE_K8S_MINOR once the chart supports a newer one."
-      echo "    version ${ver}, ${GKE_NODES}x${GKE_MACHINE} in ${GKE_ZONE}, ${GKE_DISK_GB}GB boot disk"
+      echo "    version ${ver}, ${GKE_NODES}x${GKE_MACHINE} in ${GKE_ZONE}, ${GKE_DISK_GB}GB ${GKE_DISK_TYPE} boot disk"
       # --disk-size IS LOAD-BEARING AND WAS MISSING. GKE_DISK_GB fed the SSD quota
       # preflight above and nothing else, so the preflight was computing a number the
       # create did not honour: with GKE_DISK_GB=50 and GKE_NODES=2 the guard computed
@@ -476,7 +513,7 @@ cluster_create() {
       if ! gcloud container clusters create "$CLUSTER" \
              --project "$GKE_PROJECT" --zone "$GKE_ZONE" \
              --cluster-version "$ver" --num-nodes "$GKE_NODES" --machine-type "$GKE_MACHINE" \
-             --disk-size "$GKE_DISK_GB" \
+             --disk-size "$GKE_DISK_GB" --disk-type "$GKE_DISK_TYPE" \
              --no-enable-autoupgrade --no-enable-autorepair \
              --labels=owner=aruba-provider-kog,purpose=pin-verify; then
         # A FAILED create still leaves a cluster object -- in ERROR state, holding its
