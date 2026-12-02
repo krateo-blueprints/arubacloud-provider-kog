@@ -415,7 +415,12 @@ def build_provenance(kube, comp_summary_first):
     return prov
 
 
-def capture_cdc_lines(kube, comp_names, since):
+def read_cdc_logs(kube, since):
+    """One `kubectl logs --since=<since>s` per controller pod; returns every raw line.
+
+    Fetched once and filtered twice (filter_cdc_lines for the cadence analysis,
+    rejection_lines for the Event-rejection count) so both see the identical window.
+    """
     pods = pods_by_image(kube, "composition-dynamic-controller")
     if not pods:
         raise NothingFound("no composition-dynamic-controller pod found on the cluster; "
@@ -425,10 +430,13 @@ def capture_cdc_lines(kube, comp_names, since):
         ns, nm = p["metadata"]["namespace"], p["metadata"]["name"]
         r = kube.run("logs", "-n", ns, nm, "--timestamps", f"--since={since}s",
                      check=False)
-        for ln in r.stdout.splitlines():
-            if any(n in ln for n in comp_names):
-                lines.append(ln)
+        lines += r.stdout.splitlines()
     return lines
+
+
+def filter_cdc_lines(lines, comp_names):
+    """The lines that mention a composition name; the cadence analysis reads only these."""
+    return [ln for ln in lines if any(n in ln for n in comp_names)]
 
 
 def capture_events(kube, comps):
@@ -440,7 +448,7 @@ def capture_events(kube, comps):
     show it. We pin 0.84.0, so the long notes, which are the ones on stuck or errored
     resources, are exactly what is missing. A missing event is therefore NOT evidence that
     nothing happened. No verdict reads this list; event_rejections() counts the rejections
-    that reached the captured controller log so the hole is reported, not silent.
+    in the captured controller log so the hole is reported, not silent.
     """
     ev = []
     for res, ns, name in comps:
@@ -458,18 +466,32 @@ REJECT_EXACT = "Server rejected event"
 REJECT_LOOSE = "will not retry"
 REJECT_SAMPLE_CAP = 5
 REJECT_LINE_CHARS = 300
+SRC_UNFILTERED = "unfiltered"
+SRC_FILTERED = "filtered"
 _INVOLVED = re.compile(r'involvedObject:\{[^}]*?Name:"?([A-Za-z0-9._-]+)')
 
 
-def event_rejections(lines):
+def rejection_lines(lines):
+    """Every raw line holding a rejection string, with NO composition-name filter.
+
+    A client-go rejection line carries the Event's involvedObject, which may be a CHILD
+    resource, and its text is client-go's, so it need not contain a composition name and
+    filter_cdc_lines drops it.
+    """
+    return [ln for ln in lines if REJECT_EXACT in ln or REJECT_LOOSE in ln]
+
+
+def event_rejections(lines, source=SRC_FILTERED):
     """Scan captured controller log lines for apiserver refusals of an Event.
 
     A line counts if it holds the exact client-go text `Server rejected event`, or the
     looser `will not retry`. Loose-only lines ARE counted in `total` and reported in
     `loose_only`; that is deliberate: a false positive costs one warning a reader can
     dismiss, a false negative reopens the silent hole.
-    Only lines already kept by capture_cdc_lines (those naming a composition) within its
-    --since window are seen, so `total` is a count of SEEN rejections, never of all.
+    `source` says what `lines` was. SRC_UNFILTERED (record key event_rejection_lines, all
+    controller log lines in the --since window): `total` is the full count for that window.
+    SRC_FILTERED (cdc_log_lines of a record captured before that key existed: only lines
+    naming a composition): `total` is a FLOOR, since a rejection naming only a child is gone.
     """
     hits = [ln for ln in lines if REJECT_EXACT in ln or REJECT_LOOSE in ln]
     exact = sum(1 for ln in hits if REJECT_EXACT in ln)
@@ -480,7 +502,7 @@ def event_rejections(lines):
                         "exact": REJECT_EXACT in ln,
                         "line": ln[:REJECT_LINE_CHARS]})
     return {"total": len(hits), "exact": exact, "loose_only": len(hits) - exact,
-            "samples": samples}
+            "samples": samples, "source": source}
 
 
 def live_capture(a):
@@ -495,10 +517,11 @@ def live_capture(a):
             break
         time.sleep(a.interval)
     first = samples[0]["compositions"][0]["parent"] if samples[0]["compositions"] else {}
-    cdc = capture_cdc_lines(kube, [c[2] for c in comps],
-                            int(time.time() - started) + 60)
+    raw = read_cdc_logs(kube, int(time.time() - started) + 60)
     return {"provenance": build_provenance(kube, first), "samples": samples,
-            "events": capture_events(kube, comps), "cdc_log_lines": cdc}
+            "events": capture_events(kube, comps),
+            "cdc_log_lines": filter_cdc_lines(raw, [c[2] for c in comps]),
+            "event_rejection_lines": rejection_lines(raw)}
 
 
 # ---------------------------------------------------------------------- analysis
@@ -905,7 +928,10 @@ def analyse(rec, pass_gap=DEFAULT_PASS_GAP_S):
                            f"{len(times)} timestamped; expected >= {MIN_CDC_LINES}); "
                            "parent pass times cannot be derived")
     passes = passes_from(times, pass_gap)
-    rejections = event_rejections(lines)
+    if rec.get("event_rejection_lines") is not None:
+        rejections = event_rejections(rec["event_rejection_lines"], SRC_UNFILTERED)
+    else:
+        rejections = event_rejections(lines, SRC_FILTERED)
     # TWO CLOCKS, and each question takes the one that answers it.
     #   cadence / "should a pass have happened in this window"  -> the ENQUEUE clock, because
     #       that is when the scheduler acted; the completion clock lags it by the queue wait.
@@ -1050,6 +1076,10 @@ def render(rec, rep):
         o.append(f"  events captured: {rep['events_captured']}  \u00b7  events REJECTED BY THE "
                  f"APISERVER: {er['total']} ({er['exact']} exact, {er['loose_only']} "
                  "looser-match only)")
+        o.append("  count source: the UNFILTERED controller log (every line in the --since "
+                 "window)" if er["source"] == SRC_UNFILTERED else
+                 "  count source: FLOOR, from composition-named lines only (record has no "
+                 "event_rejection_lines); rejections naming only a child are not counted")
         o.append("  WARNING: THE EVENT LIST IS INCOMPLETE. Known limitation of the pin: "
                  "below oasgen-provider 1.4.0 (we pin 0.84.0) an Event note over the "
                  "apiserver's 1024 bytes is refused with 'Server rejected event (will not "
@@ -1061,10 +1091,17 @@ def render(rec, rep):
         if er["total"] > len(er["samples"]):
             o.append(f"    ... {er['total'] - len(er['samples'])} more not shown")
     else:
-        o.append(f"  events captured: {rep['events_captured']}  \u00b7  events REJECTED BY THE "
-                 "APISERVER: none seen in the captured window "
-                 "(this does NOT show that zero occurred: the window is bounded by --since "
-                 "and only log lines naming a composition are kept)")
+        head = (f"  events captured: {rep['events_captured']}  \u00b7  events REJECTED BY "
+                "THE APISERVER: ")
+        if er["source"] == SRC_UNFILTERED:
+            o.append(head + "0 in the captured window (REAL zero: counted over the "
+                     "UNFILTERED controller log, so a rejection naming only a child would "
+                     "have been seen; the window is still bounded by --since)")
+        else:
+            o.append(head + "none seen in the captured window (FLOOR, not a zero: this "
+                     "record has no event_rejection_lines, so only log lines naming a "
+                     "composition were scanned and the window is bounded by --since; this "
+                     "does NOT show that zero occurred)")
         o.append("  a thin event list is still not proof that nothing happened: below oasgen-provider "
                  "1.4.0 (we pin 0.84.0) notes over 1024 bytes are dropped by the apiserver")
     o.append("== parent passes (from cdc log timestamps) ==")
