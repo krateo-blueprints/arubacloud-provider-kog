@@ -432,6 +432,16 @@ def capture_cdc_lines(kube, comp_names, since):
 
 
 def capture_events(kube, comps):
+    """Read Kubernetes Events for each composition. THE LIST IS A LOWER BOUND.
+
+    Below oasgen-provider 1.4.0 (event_clamp.go is first present there) an Event whose note
+    exceeded the apiserver's 1024-byte limit was refused with "Server rejected event (will
+    not retry!)" and lost permanently; `kubectl get events` and `kubectl describe` never
+    show it. We pin 0.84.0, so the long notes, which are the ones on stuck or errored
+    resources, are exactly what is missing. A missing event is therefore NOT evidence that
+    nothing happened. No verdict reads this list; event_rejections() counts the rejections
+    that reached the captured controller log so the hole is reported, not silent.
+    """
     ev = []
     for res, ns, name in comps:
         nsarg = ["-n", ns] if ns else ["-A"]
@@ -442,6 +452,35 @@ def capture_events(kube, comps):
                 "lastTimestamp": e.get("lastTimestamp") or e.get("eventTime")}
                for e in d["items"]]
     return ev
+
+
+REJECT_EXACT = "Server rejected event"
+REJECT_LOOSE = "will not retry"
+REJECT_SAMPLE_CAP = 5
+REJECT_LINE_CHARS = 300
+_INVOLVED = re.compile(r'involvedObject:\{[^}]*?Name:"?([A-Za-z0-9._-]+)')
+
+
+def event_rejections(lines):
+    """Scan captured controller log lines for apiserver refusals of an Event.
+
+    A line counts if it holds the exact client-go text `Server rejected event`, or the
+    looser `will not retry`. Loose-only lines ARE counted in `total` and reported in
+    `loose_only`; that is deliberate: a false positive costs one warning a reader can
+    dismiss, a false negative reopens the silent hole.
+    Only lines already kept by capture_cdc_lines (those naming a composition) within its
+    --since window are seen, so `total` is a count of SEEN rejections, never of all.
+    """
+    hits = [ln for ln in lines if REJECT_EXACT in ln or REJECT_LOOSE in ln]
+    exact = sum(1 for ln in hits if REJECT_EXACT in ln)
+    samples = []
+    for ln in hits[:REJECT_SAMPLE_CAP]:
+        m = _INVOLVED.search(ln)
+        samples.append({"involved_object": m.group(1) if m else None,
+                        "exact": REJECT_EXACT in ln,
+                        "line": ln[:REJECT_LINE_CHARS]})
+    return {"total": len(hits), "exact": exact, "loose_only": len(hits) - exact,
+            "samples": samples}
 
 
 def live_capture(a):
@@ -866,6 +905,7 @@ def analyse(rec, pass_gap=DEFAULT_PASS_GAP_S):
                            f"{len(times)} timestamped; expected >= {MIN_CDC_LINES}); "
                            "parent pass times cannot be derived")
     passes = passes_from(times, pass_gap)
+    rejections = event_rejections(lines)
     # TWO CLOCKS, and each question takes the one that answers it.
     #   cadence / "should a pass have happened in this window"  -> the ENQUEUE clock, because
     #       that is when the scheduler acted; the completion clock lags it by the queue wait.
@@ -881,6 +921,8 @@ def analyse(rec, pass_gap=DEFAULT_PASS_GAP_S):
     report = {"passes_observed": len(passes), "P": P, "P_clock": clock,
               "scheduler_passes": len(sched), "pass_gaps": gap_summary(gaps),
               "queue_lag": lag_summary(sched, times),
+              "events_captured": len(rec.get("events") or []),
+              "event_rejections": rejections,
               "compositions": {}, "children": 0, "excluded": [], "unconfirmed": []}
     for comp in comps:
         kids = sorted({k for s in samples for c in s["compositions"]
@@ -1002,6 +1044,29 @@ def render(rec, rep):
     o.append("== provenance ==")
     for k, v in (rec.get("provenance") or {}).items():
         o.append(f"  {k}: {json.dumps(v, sort_keys=True)}")
+    o.append("== events ==")
+    er = rep["event_rejections"]
+    if er["total"]:
+        o.append(f"  events captured: {rep['events_captured']}  \u00b7  events REJECTED BY THE "
+                 f"APISERVER: {er['total']} ({er['exact']} exact, {er['loose_only']} "
+                 "looser-match only)")
+        o.append("  WARNING: THE EVENT LIST IS INCOMPLETE. Known limitation of the pin: "
+                 "below oasgen-provider 1.4.0 (we pin 0.84.0) an Event note over the "
+                 "apiserver's 1024 bytes is refused with 'Server rejected event (will not "
+                 "retry!)' and lost permanently, so the LONG notes (stuck/errored "
+                 "resources) are the ones missing. `kubectl describe` will not show them.")
+        for sm in er["samples"]:
+            o.append(f"    rejected: involvedObject={sm['involved_object'] or 'not in line'}"
+                     f"{'' if sm['exact'] else ' (looser match)'}: {sm['line']}")
+        if er["total"] > len(er["samples"]):
+            o.append(f"    ... {er['total'] - len(er['samples'])} more not shown")
+    else:
+        o.append(f"  events captured: {rep['events_captured']}  \u00b7  events REJECTED BY THE "
+                 "APISERVER: none seen in the captured window "
+                 "(this does NOT show that zero occurred: the window is bounded by --since "
+                 "and only log lines naming a composition are kept)")
+        o.append("  a thin event list is still not proof that nothing happened: below oasgen-provider "
+                 "1.4.0 (we pin 0.84.0) notes over 1024 bytes are dropped by the apiserver")
     o.append("== parent passes (from cdc log timestamps) ==")
     P = rep["P"]
     o.append(f"  passes observed: {rep['passes_observed']}   "
