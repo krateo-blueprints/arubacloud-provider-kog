@@ -352,6 +352,26 @@ def main(argv):
                     "%s.%s: the runtime annotation reported %s as unmodelled and this walk "
                     "did NOT: missing %s" % (kind, obj, keys, missing))
 
+    # THE CONTROLS GATE THE OUTPUT. They used to be reported after the table and the totals,
+    # so a census that read zero RestDefinitions had already printed `unmodelled paths, all
+    # depths 0` by the time it said VOID. A VOID census prints no result line at all.
+    if problems:
+        print("CONTROL FAILED: %d resolution problem(s). Each is a stage that could not be"
+              " read, NEVER a report of zero unmodelled keys:" % len(problems))
+        for p in problems:
+            print("  ! %s" % p)
+    if control_fail:
+        print("CONTROL FAILED: the reconstruction does NOT match the measured runtime"
+              " annotation:")
+        for c in control_fail:
+            print("  ! %s" % c)
+    if read == 0:
+        print("CONTROL FAILED: zero RestDefinitions read -- the walk broke rather than the"
+              " repository being empty.")
+    if problems or control_fail or read == 0:
+        print("\nVERDICT: VOID -- the census means nothing until these are fixed")
+        return 2
+
     if not quiet:
         print("=== unmodelled-key census, offline, from the vendored OAS documents")
         print("    RestDefinitions read   %d" % read)
@@ -383,22 +403,6 @@ def main(argv):
     print("                                       annotation reports these as unmodelled too")
 
     print()
-    if problems:
-        print("CONTROL FAILED: %d resolution problem(s). Each is a stage that could not be"
-              " read, NEVER a report of zero unmodelled keys:" % len(problems))
-        for p in problems:
-            print("  ! %s" % p)
-    if control_fail:
-        print("CONTROL FAILED: the reconstruction does NOT match the measured runtime"
-              " annotation:")
-        for c in control_fail:
-            print("  ! %s" % c)
-    if read == 0:
-        print("CONTROL FAILED: zero RestDefinitions read -- the walk broke rather than the"
-              " repository being empty.")
-    if problems or control_fail or read == 0:
-        print("\nVERDICT: VOID -- the census means nothing until these are fixed")
-        return 2
     print("CONTROL HELD: the one-level reconstruction reproduces the measured runtime")
     print("    annotation for %d kind(s) (%s), so the method matches the runtime it"
           % (len(RUNTIME_CONTROL), ", ".join(sorted(RUNTIME_CONTROL))))
