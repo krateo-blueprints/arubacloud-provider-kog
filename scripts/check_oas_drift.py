@@ -43,13 +43,21 @@ def vendored():
     checksum updated is caught by validate.py, and this script stays about upstream.
     """
     out = {}
-    with open(os.path.join(OASDIR, "CHECKSUMS.txt")) as fh:
+    manifest = os.path.join(OASDIR, "CHECKSUMS.txt")
+    with open(manifest) as fh:
         for line in fh:
             line = line.strip()
             if not line:
                 continue
             digest, name = line.split(None, 1)
             out[name.strip()] = digest
+    # An empty manifest iterates nothing, fills none of the result lists, and would print
+    # "unchanged: 0/0 ... No drift." -- a clean result from a check that compared nothing.
+    # Zero entries means the instrument did not run; fail before anything is fetched.
+    if not out:
+        print(f"ERROR: {manifest} yielded {len(out)} entries -- nothing to compare. "
+              "This is not 'no drift'; the check did not run.", file=sys.stderr)
+        sys.exit(2)
     return out
 
 

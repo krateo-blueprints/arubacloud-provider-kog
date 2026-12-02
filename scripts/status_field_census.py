@@ -22,7 +22,7 @@ READ-ONLY: GET only, nothing created, nothing billed.
 
     KUBE_CONTEXT=<ctx> PROJECT=<id> python3 -I scripts/status_field_census.py
 """
-import base64, glob, json, os, subprocess, sys, urllib.request, yaml
+import base64, glob, json, os, pathlib, subprocess, sys, urllib.request, yaml
 
 API = "https://api.arubacloud.com"
 PROJECT = os.environ["PROJECT"]
@@ -35,6 +35,14 @@ def token():
                          capture_output=True, text=True, check=True).stdout
     return base64.b64decode(out).decode().strip()
 
+# Anchored to this file, not the cwd (a relative glob from elsewhere matched nothing and the
+# census printed "collections read: 0 of 0" with exit 0).
+_PATTERN = str(pathlib.Path(__file__).resolve().parent.parent / "restdefinitions" / "*" / "*.yaml")
+_FILES = sorted(glob.glob(_PATTERN))
+if not _FILES:
+    print(f"ERROR: {_PATTERN} matched {len(_FILES)} files -- nothing to census. A zero "
+          "population is not a result; the instrument did not run.", file=sys.stderr)
+    sys.exit(2)
 TOK = token()
 
 def get(path):
@@ -59,7 +67,7 @@ def dig(o, dotted):
 
 # kind -> (findby path, declared fields)
 kinds = {}
-for f in sorted(glob.glob("restdefinitions/*/*.yaml")):
+for f in _FILES:
     d = yaml.safe_load(open(f)) or {}
     if d.get("kind") != "RestDefinition":
         continue

@@ -22,6 +22,7 @@ a leftover or an unreadable collection is found, so CI or a wrapper can gate on 
 """
 import base64
 import glob
+import pathlib
 import json
 import os
 import re
@@ -66,10 +67,23 @@ def api(path, tok):
         return 0, None
 
 
+# Anchored to this file, not the cwd: a relative glob run from any other directory matches
+# nothing and used to print "no fixture-named resources remain" -- a false clean on billable
+# residue from a sweep that never looked.
+REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+
 def collections():
     """Project-level findby paths, read from the RestDefinitions."""
     sweepable, skipped = {}, {}
-    for f in sorted(glob.glob("restdefinitions/*/*.yaml")):
+    pattern = str(REPO_ROOT / "restdefinitions" / "*" / "*.yaml")
+    files = sorted(glob.glob(pattern))
+    if not files:
+        print(f"ERROR: {pattern} matched {len(files)} RestDefinitions -- the sweep has "
+              "nothing to sweep. A zero population is not a clean result; the instrument "
+              "did not run.", file=sys.stderr)
+        sys.exit(2)
+    for f in files:
         res = yaml.safe_load(open(f))["spec"]["resource"]
         for v in res.get("verbsDescription", []):
             if v.get("action") != "findby":
@@ -85,8 +99,8 @@ def collections():
 
 def main():
     show_all = "--all" in sys.argv
+    sweepable, skipped = collections()   # population check first: it needs no credential
     tok = token()
-    sweepable, skipped = collections()
     print(f"sweeping {len(sweepable)} project-level collections "
           f"({len(skipped)} are child collections, listed at the end)\n")
 
