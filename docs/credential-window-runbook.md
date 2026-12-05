@@ -21,29 +21,47 @@ Three things need the same Aruba credential, and the window is the scarce resour
 
 Run every block below in **bash** (`bash -l`), not zsh: the loops rely on bash word splitting and `PIPESTATUS`.
 
-**Use one continuous shell for the whole window, or re-source.** `run_chain` (W5) and the helpers (0.5) are shell functions, and `KUBE_CONTEXT`, `ARUBA_PROJECT` and the rest come from `~/.aruba-window.env`. A new terminal has none of them. Run `source ~/.aruba-window.env; source ~/.aruba-window-helpers.sh` at the start of every new shell, and W6 and W7 begin with it for that reason: in a fresh shell the variables are empty, and checks that read them would otherwise inspect nothing and still look green.
+**Use one continuous shell for the whole window, or re-source.** `run_chain`, `run_probe`, `sweep_residue` and the other helpers (0.5) are shell functions, and `KUBE_CONTEXT`, `ARUBA_PROJECT` and the rest come from `~/.aruba-window.env`. A new terminal has none of them. Run `source ~/.aruba-window.env; source ~/.aruba-window-helpers.sh` at the start of every new shell, and W6 and W7 begin with it for that reason: in a fresh shell the variables are empty, and checks that read them would otherwise inspect nothing and still look green. The helpers use **repo-relative paths** (`scripts/ga_chain.py`, `tests/ga/chains/`), so the shell must also be in the `kog-window` worktree from 0.1; `tracked_changes` and `sweep_residue` refuse, rather than read nothing, when it is not.
+
+**A STOP flag outlives the shell.** Any failure inside the window records a STOP in `~/aruba-window-logs/STOP` (and in `$WINDOW_STOP`); `run_chain` refuses to start any chain while it exists. It is a file for the same reason the ids in 1.2 are: a dead shell loses a variable. It is cleared only by hand, with `window_clear`, after W6.
 
 Steps marked **HUMAN ONLY** supply the credential. `scripts/eso-bootstrap.sh` reads the client secret from `/dev/tty`, so an agent cannot run it.
 
 ---
 
-## Part 0: Before the window (no credentials, no cluster, no network)
+## Part 0: Before the window (no credentials; 0.1 needs the network)
+
+"No credentials" and "no network" are different claims. Everything in Part 0 needs **no Aruba credential**, and everything but 0.1 (`git fetch`) needs **no network** either. Nothing in Part 0 reads a cluster except 0.4's `kubectl config get-contexts`, which reads the local kubeconfig only. The two `cloudserver` prerequisites need a cluster, so they cannot be checked here; see 0.6.
 
 Everything here must be green before Part 1. If any item fails, fix it now; do not open the window.
 
-### 0.1 Get the right code
+### 0.1 Get the right code (needs the network, no credentials)
 
-`scripts/ga_chain.py` is not on `main`; the tip of its stack is `origin/ga-chain-teardown-verify` (it carries the teardown and delete-path preflight work, #171 included). `scripts/path_b_probe.py` lives on a separate branch, `origin/scripts-path-b-probe`, and is **not** on the stack tip. Build one throwaway worktree holding both. If either branch has since merged to `main`, branch from `origin/main` instead and skip the `git show`.
+`scripts/ga_chain.py` is not on `main`; the tip of its stack is `origin/ga-chain-teardown-verify` (it carries the teardown and delete-path preflight work, #171 included). `scripts/path_b_probe.py` lives on a separate branch, `origin/scripts-path-b-probe`, and is **not** on the stack tip. Build one throwaway worktree holding both.
+
+**Both are pinned to a SHA, not to a branch name.** Every count in Part 0 (19 chain files / 18 empty `PROJECT`, 31/31 chain arms, 37/37 probe arms) was measured against exactly these two commits, which were the branch tips when this was written:
+
+| file | branch | pinned SHA |
+|---|---|---|
+| `scripts/ga_chain.py` (and the chain files) | `ga-chain-teardown-verify` | `cf8019b856fb6967efd0535d93ff1cd2e17b9b8a` |
+| `scripts/path_b_probe.py` | `scripts-path-b-probe` | `985007a4db42035b263a3a6f7b543cd3341c177b` |
+
+**If you build from any other SHA, the counts in Part 0 describe different code and must be re-measured**; a "mismatch" in 0.2 or 0.3 is then not evidence of a fault. If either branch has since merged to `main`, you may branch from `origin/main` instead and skip the `git show`, on the same terms: re-measure.
 
 ```bash
+GA_CHAIN_SHA=cf8019b856fb6967efd0535d93ff1cd2e17b9b8a   # ga-chain-teardown-verify
+PROBE_SHA=985007a4db42035b263a3a6f7b543cd3341c177b      # scripts-path-b-probe
 git fetch origin
-git worktree add --detach ../kog-window origin/ga-chain-teardown-verify
+git worktree add --detach ../kog-window "$GA_CHAIN_SHA"
 cd ../kog-window
-git show origin/scripts-path-b-probe:scripts/path_b_probe.py > scripts/path_b_probe.py
+test "$(git rev-parse HEAD)" = "$GA_CHAIN_SHA" && echo GA-CHAIN-PINNED
+git show "$PROBE_SHA:scripts/path_b_probe.py" > scripts/path_b_probe.py && test -s scripts/path_b_probe.py && echo PROBE-PINNED
 git status --short    # expect exactly: ?? scripts/path_b_probe.py
+# informational: has either branch moved since the pins were written? (a moved tip is NOT an error)
+for b in ga-chain-teardown-verify scripts-path-b-probe; do printf '%s tip: %s\n' "$b" "$(git rev-parse --short "origin/$b")"; done
 ```
 
-Expect: one untracked file, nothing modified. **Stop** if anything else is dirty.
+Expect `GA-CHAIN-PINNED`, `PROBE-PINNED`, one untracked file and nothing modified. **Stop** if either marker is missing or anything else is dirty. A tip other than `cf8019b` / `985007a` means newer commits exist that this runbook was not measured against; run the pinned SHAs anyway and say so in the record, or re-measure Part 0 on the new tip.
 
 ### 0.2 Compile and self-test both scripts
 
@@ -79,9 +97,10 @@ other = {f.split("/")[-1]: [k for k, v in vars_of(f).items() if v in ("", None) 
 print("other empty vars:", {k: v for k, v in other.items() if v})
 PY
 sed -n 116p tests/ga/chains/registry.yaml
+grep -c '^# REQUIRES' tests/ga/chains/cloudserver.yaml    # expect 2: the two prerequisites W2B checks
 ```
 
-Expect `chain files: 19 | empty vars.PROJECT: 18`, and the registry line reads `        size: Small`. `project-folder.yaml` is the 19th: it creates its own project and has no `PROJECT` var.
+Expect `chain files: 19 | empty vars.PROJECT: 18`, the registry line reads `        size: Small`, and the last command prints `2`. If it prints anything else, the `cloudserver` fixture's stated prerequisites changed since this runbook was written: read its header before running it. `project-folder.yaml` is the 19th: it creates its own project and has no `PROJECT` var.
 
 The "other empty vars" line matters. `PROJECT` is **not** the only input the chains need:
 
@@ -170,8 +189,158 @@ window_guard () {   # proves the instruments can fire before anything relies on 
   done
   echo "GUARD OK: redaction and both scans fire and clear on controls"
 }
+
+# ---- added for the window sequence (W2B, W4, W5, 6.3, 1.3, W7) --------------------------
+
+# Words that mark a chain run as failed. NOT the bare words: a clean run prints
+# "attempt N: leftovers = 0" and may print "leftover: ..." on an early attempt that later resolves.
+BAD_RE='run FAILED|DELETE\(S\) UNATTRIBUTED|^ +(unconfirmed|unattributed) |UNVERIFIED|INSTRUMENT DISAGREEMENT|WARNING: resources may remain'
+
+window_stop_file () { echo "$HOME/aruba-window-logs/STOP"; }
+window_stop () {   # window_stop <reason>: set the flag in the shell AND on disk (a dead shell loses a variable)
+  WINDOW_STOP=1
+  mkdir -p "$HOME/aruba-window-logs" && printf '%s\n' "$*" >> "$(window_stop_file)"
+  echo "== WINDOW STOP: $*. No further chain will start. Go to Step W6."
+}
+window_ok () {     # true only when no STOP is recorded, in this shell or on disk
+  [ "${WINDOW_STOP:-0}" = 0 ] && [ ! -e "$(window_stop_file)" ]
+}
+window_clear () {  # deliberate: after W6 is done and you know why it stopped
+  rm -f "$(window_stop_file)"; WINDOW_STOP=0; echo "STOP flag cleared"
+}
+
+eso_fresh () {     # the ExternalSecret must be Ready AND refreshed recently. Cluster read, no Aruba credential.
+  local es="${ARUBA_ES:-$ARUBA_TOKEN_SECRET}" ns="$ARUBA_TOKEN_SECRET_NS" ready rt
+  ready=$(kubectl --context "$KUBE_CONTEXT" get externalsecret "$es" -n "$ns" \
+            -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null)
+  rt=$(kubectl --context "$KUBE_CONTEXT" get externalsecret "$es" -n "$ns" \
+            -o jsonpath='{.status.refreshTime}' 2>/dev/null)
+  [ "$ready" = True ] || { echo "ESO NOT READY: ExternalSecret $ns/$es Ready='${ready:-<unreadable>}'"; return 1; }
+  python3 -I -c '
+import sys, datetime as d
+try:
+    t = d.datetime.strptime(sys.argv[1], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=d.timezone.utc)
+except ValueError:
+    print("ESO STALE?: refreshTime unreadable"); sys.exit(1)
+age = (d.datetime.now(d.timezone.utc) - t).total_seconds()
+if age > int(sys.argv[2]):
+    print("ESO STALE: last refresh %ds ago (limit %s; refreshInterval is 20m)" % (age, sys.argv[2])); sys.exit(1)
+print("ESO OK: Ready, refreshed %ds ago" % age)' "$rt" "${ESO_MAX_AGE:-1800}"
+}
+
+run_chain () {     # run_chain <name> [flags...]
+  local name="$1" log rc; shift
+  log="$HOME/aruba-window-logs/${name}.log"
+  window_ok || { echo "REFUSING ${name}: a STOP is recorded ($(window_stop_file)). Finish W6, then window_clear."; return 5; }
+  window_guard || { window_stop "window_guard failed before ${name}"; return 3; }
+  eso_fresh    || { window_stop "ExternalSecret not fresh before ${name}"; return 4; }
+  python3 scripts/ga_chain.py "tests/ga/chains/${name}.yaml" "$@" 2>&1 | redact | tee -i "$log"
+  rc=${PIPESTATUS[0]}
+  echo "== ${name} rc=${rc}"
+  [ "$rc" = 0 ] || window_stop "${name} rc=${rc}"
+  if grep -Eq "$BAD_RE" "$log"; then
+    window_stop "${name} log matches a failure marker"
+    [ "$rc" != 0 ] || rc=6
+  fi
+  return "$rc"
+}
+
+tracked_changes () {   # number of changed lines under the three tracked paths. Refuses if a path is missing.
+  local p miss=0
+  for p in tests/ga/chains openapi restdefinitions; do
+    [ -e "$p" ] || { echo "tracked_changes: MISSING PATH $p (wrong directory? run it from the kog-window worktree)" >&2; miss=1; }
+  done
+  [ "$miss" = 0 ] || return 2
+  git status --short -- tests/ga/chains openapi restdefinitions | wc -l | tr -d ' '
+}
+
+run_probe () {     # run_probe <name>: the path-B probe. <name>.json is REDACTED here, not trusted to the probe's own claim.
+  local d="$HOME/aruba-window-logs" n="$1" rc
+  window_guard || return 3
+  python3 scripts/path_b_probe.py --out "$d/$n.raw.json" 2>&1 | redact | tee -i "$d/$n.log"
+  rc=${PIPESTATUS[0]}
+  if [ -f "$d/$n.raw.json" ]; then
+    { redact < "$d/$n.raw.json" > "$d/$n.json" \
+      && python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$d/$n.json" \
+      && [ "$(leaks_in ARUBA_PROJECT < "$d/$n.json")" = 0 ] \
+      && [ "$(TOK=$(_tok); leaks_in TOK < "$d/$n.json")" = 0 ]; } \
+      || { echo "run_probe: $n.json failed redaction or parse; the RAW file is kept, inspect and delete it: $d/$n.raw.json" >&2; return 4; }
+    rm -f "$d/$n.raw.json"
+  else
+    echo "run_probe: the probe wrote no output file"; [ "$rc" != 0 ] || rc=7
+  fi
+  echo "probe ${n} rc=${rc}"
+  return "$rc"
+}
+
+sweep_residue () {   # GET every chain's own residue: collection, list ga-* entries. Needs the token. Never prints the project id.
+  python3 -I - 3< <(printf '%s\n' "$ARUBA_PROJECT"; _tok) <<'PY'
+import glob, os, sys, json, urllib.request, urllib.error, yaml
+fd = os.fdopen(3); project = fd.readline().strip(); token = fd.readline().strip()
+if not project or not token:
+    print("CANNOT LOOK: project id or token empty"); sys.exit(2)
+api = os.environ.get("ARUBA_API", "https://api.arubacloud.com")
+class NoRedirect(urllib.request.HTTPRedirectHandler):     # the API root redirects cross-origin; never forward the token
+    def redirect_request(self, *a, **k): return None
+op = urllib.request.build_opener(NoRedirect)
+paths = {}
+for f in sorted(glob.glob("tests/ga/chains/*.yaml")):
+    for ep in (yaml.safe_load(open(f)).get("residue") or []):
+        paths.setdefault(ep, []).append(os.path.basename(f))
+read = unread = skipped = hits = 0
+for ep in sorted(paths):
+    shown = ep.replace("${PROJECT}", "<PROJECT>")
+    if "${" in ep.replace("${PROJECT}", ""):
+        skipped += 1; print("SKIPPED  %s  (child collection, or needs another var)" % shown); continue
+    url = api + ep.replace("${PROJECT}", project) + ("&" if "?" in ep else "?") + "api-version=1.0"
+    req = urllib.request.Request(url, headers={"Authorization": "Bearer " + token})
+    try:
+        with op.open(req, timeout=30) as r:
+            code, body = r.status, json.loads(r.read() or b"null")
+    except urllib.error.HTTPError as e:
+        code, body = e.code, None
+    except Exception:
+        code, body = 0, None
+    vals = body.get("values") if isinstance(body, dict) else None
+    if code != 200 or vals is None:
+        unread += 1; print("UNREAD   %s  HTTP %s" % (shown, code)); continue
+    total = body.get("total")
+    if isinstance(total, int) and total > len(vals):
+        unread += 1; print("UNREAD   %s  PAGED: saw %d of %d" % (shown, len(vals), total)); continue
+    read += 1
+    ga = [((v.get("metadata") or {}).get("name") or v.get("name") or "") for v in vals]
+    ga = [n for n in ga if n.startswith("ga-")]
+    hits += len(ga)
+    print("%s  %s  HTTP 200  items=%d  ga-*=%d" % ("LEFT    " if ga else "ok      ", shown, len(vals), len(ga)))
+    for n in ga: print("           ga-* entry: %s" % n)
+print("collections read: %d | unread: %d | skipped: %d | ga-* entries: %d" % (read, unread, skipped, hits))
+if read == 0 or unread: print("CANNOT LOOK: this is NOT a clean result"); sys.exit(2)
+if hits: print("ga-* ENTRIES REMAIN: treat each as billing until a GET by id reads 404"); sys.exit(1)
+print("NO ga-* ENTRIES in the %d collections read (skipped ones were not looked at)" % read)
+PY
+}
+
+cloudserver_preflight () {   # cloudserver's two hard prerequisites. Cluster reads only; rc 0 only if EVERY item was positively observed.
+  local ns="${KOG_NS:-krateo-system}" rel="${OASGEN_RELEASE:-oasgen-provider}" bad=0 n vals ver k
+  n=$(kubectl --context "$KUBE_CONTEXT" get pods -n "$ns" -l app.kubernetes.io/name=snowplow \
+        --field-selector=status.phase=Running --no-headers 2>/dev/null | grep -c .)
+  if [ "$n" -ge 1 ]; then echo "snowplow: $n Running pod(s)"; else echo "snowplow: NO Running pod found (absent, or kubectl could not look)"; bad=1; fi
+  vals=$(helm --kube-context "$KUBE_CONTEXT" get values "$rel" -n "$ns" -o json 2>/dev/null)
+  for k in URL_SNOWPLOW URL_AUTHN; do
+    if printf '%s' "$vals" | python3 -I -c 'import json,sys; sys.exit(0 if (((json.load(sys.stdin) or {}).get("rdc") or {}).get("env") or {}).get(sys.argv[1]) else 1)' "$k" 2>/dev/null
+    then echo "rdc.env.$k: set"; else echo "rdc.env.$k: EMPTY, or the release values were unreadable"; bad=1; fi
+  done
+  ver=$(helm --kube-context "$KUBE_CONTEXT" list -n "$ns" -f "^${rel}\$" -o json 2>/dev/null \
+        | python3 -I -c 'import json,sys; print(json.load(sys.stdin)[0]["chart"].rsplit("-",1)[1])' 2>/dev/null)
+  if python3 -I -c 'import sys; v=tuple(int(x) for x in sys.argv[1].split(".")); sys.exit(0 if v>=(0,34,0) else 1)' "$ver" 2>/dev/null
+  then echo "oasgen-provider chart: $ver (>= 0.34.0)"; else echo "oasgen-provider chart: '${ver:-<unreadable>}' is not provably >= 0.34.0"; bad=1; fi
+  if [ "$bad" = 0 ]; then echo "CLOUDSERVER PREFLIGHT OK"; else echo "CLOUDSERVER PREFLIGHT FAILED: do NOT run the cloudserver chain"; fi
+  [ "$bad" = 0 ]
+}
 EOF
 ```
+
+What the added helpers are for, so the later steps can be short: `run_chain` (W4, W5) runs one chain behind `window_guard` and `eso_fresh` and records a STOP on any failure; `run_probe` (W3, 6.3) redacts the probe's JSON on the way out; `sweep_residue` (6.3) lists every chain's own `residue:` collections and any `ga-*` entry in them; `tracked_changes` (1.3, W7) is the "nothing tracked changed" check, refusing when a path is missing; `cloudserver_preflight` (W2B) checks `cloudserver`'s two prerequisites. `BAD_RE` is the one failure pattern W4, W5 and 6.1 share. It deliberately omits the bare words `unconfirmed`, `unattributed` and `leftover`: a clean run prints `attempt N: leftovers = 0`, and an early residue attempt can print `leftover: ...` and then resolve.
 
 Self-test with **dummy** values; `_tok` is overridden, so no cluster is read and nothing real is used:
 
@@ -183,14 +352,24 @@ Self-test with **dummy** values; `_tok` is overridden, so no cluster is read and
   printf 'GET /projects/%s/vpcs\n' "$ARUBA_PROJECT" | redact   # expect: GET /projects/<PROJECT>/vpcs
   ARUBA_PROJECT=''
   window_guard; echo "empty-var rc=$?"      # expect: GUARD FAILED: ARUBA_PROJECT is empty ... then rc=1
+  # the added helpers' own controls (no cluster, no credential):
+  ( cd "$(mktemp -d)" && tracked_changes; echo "wrong-dir rc=$?" )   # expect: three MISSING PATH lines, then rc=2
+  printf '    attempt 1: leftovers = 0\n    clean\n'  | grep -Ec "$BAD_RE"   # expect 0: a clean run must not match
+  printf '=== run FAILED: 1 unconfirmed, 0 unattributed ===\n' | grep -Ec "$BAD_RE"   # expect 1: a failure must match
 )
 ```
 
-Expect exactly those three outcomes. **Stop** on any other result.
+Expect exactly those three outcomes from the first block, then the four extra lines above (`rc=2`, `0`, `1`). **Stop** on any other result.
 
 *Status of this step:* the block was run offline with dummy values under bash on macOS (BSD `sed`), including a value with `[ ] * #`, and a pipeline test showed the redactor keeps running and still redacts after a SIGINT to the process group. The GNU `sed -u` branch has **not** been run. The real-token path (`_tok` reading the live Secret) cannot be exercised offline; it is first exercised by `window_guard` in W2A.
 
-**Part 0 is green when:** 0.2 passes with both counts, 0.3 prints 19 / 18, `PROJECT-SET`, `BOTH-VARS-AGREE` and `CONTEXT-EXISTS` printed, and 0.5 gave its three expected outcomes. Only then open the window.
+The added helpers were exercised offline under bash on macOS against **stubs**: a stub `ga_chain.py` (clean, failing, and printing a failure marker with rc 0), stub `kubectl` and `helm` functions (Ready / not Ready / stale refresh; snowplow absent; empty URL; chart 0.33.9; unreadable values), and a local HTTP server standing in for the API (ga-* entry present, paged collection, a 302, clean). They behaved as described: the STOP flag was set on rc 1, on a marker with rc 0 and on a stale ESO, was seen from a fresh shell through the file, and made the next `run_chain` refuse. `sweep_residue` never printed the project id, and refused to follow the 302. **Not exercised:** any real cluster, any real ESO status field (the `Ready` condition and `status.refreshTime` are the standard ExternalSecret fields, but I did not read them from a live object), any real Aruba response shape beyond the `{total, values[]}` envelope `ga_chain.py` itself parses, and a real Ctrl-C through `run_chain`.
+
+### 0.6 What Part 0 cannot check: `cloudserver`'s two hard prerequisites
+
+`tests/ga/chains/cloudserver.yaml` opens with two `REQUIRES` lines, quoted in full in W2B. Both are facts about the **cluster** (snowplow present with `URL_SNOWPLOW` set; oasgen-provider >= 0.34.0), so they cannot be checked offline. They are checked in **Step W2B**, before any chain, and the Tier B script in W5 will not start `cloudserver` unless that check passes. Part 0 can only confirm, as 0.3 does, that the fixture still states them.
+
+**Part 0 is green when:** 0.1 printed `GA-CHAIN-PINNED` and `PROBE-PINNED`, 0.2 passes with both counts, 0.3 prints 19 / 18 and `2`, `PROJECT-SET`, `BOTH-VARS-AGREE` and `CONTEXT-EXISTS` printed, and 0.5 gave its expected outcomes. Only then open the window.
 
 ---
 
@@ -272,10 +451,13 @@ and are sequenced last (see Optional chains):
 There is no undo step, because nothing is changed. That is the point — verify it rather than trust it:
 
 ```bash
-git status --short -- tests/ga/chains/ openapi restdefinitions | wc -l   # expect 0, at any time
+source ~/.aruba-window-helpers.sh
+tracked_changes     # expect: 0, at any time
 ```
 
-**Expect `0` before, during and after the window.** If it is ever non-zero, something wrote to
+`tracked_changes` first checks that `tests/ga/chains`, `openapi` and `restdefinitions` all exist, and **refuses (rc 2, a `MISSING PATH` line, no number) if any does not**. The bare `git status --short -- <paths> | wc -l` it replaces printed `0` for a pathspec that matches nothing, so run from the wrong directory it reported success forever: a check that could not fail.
+
+**Expect `0` before, during and after the window.** If it is ever non-zero, or the check refuses, something wrote to
 tracked content and the run should stop until you know what. A real project id must never reach a
 commit, and the surest way to guarantee that is for no file to contain one.
 
@@ -339,20 +521,43 @@ source ~/.aruba-window-helpers.sh
 window_guard
 ```
 
-Expect `GUARD OK: ...`. `window_guard` runs the controls against the live values (a line containing the value must be counted, a line without it must not, and the redactor must remove it), and it **refuses and prints `GUARD FAILED` rather than reporting a leak** if the project id or token is empty. **Stop** on `GUARD FAILED`. `run_chain` calls it again before every chain. Never run `_tok` on its own: it prints the token.
+Expect `GUARD OK: ...`. `window_guard` runs the controls against the live values (a line containing the value must be counted, a line without it must not, and the redactor must remove it), and it **refuses and prints `GUARD FAILED` rather than reporting a leak** if the project id or token is empty. **Stop** on `GUARD FAILED`. `run_chain` calls it again before every chain, and also `eso_fresh` (see W5). Never run `_tok` on its own: it prints the token.
 
 **Why every log pipe below is `| redact | tee -i`.** Ctrl-C goes to every process in the foreground pipeline, not only to Python. A plain `tee` dies at once while `ga_chain.py` is still running its teardown in a `finally` block, and the teardown's next `print` then writes to a closed pipe. Measured on a minimal reproduction carrying `ga_chain.py`'s signal handlers and its print-after-delete ordering (not on `ga_chain.py` itself): with plain `tee` the log kept only the line printed before the interrupt and the teardown output was lost; with `tee -i` the log was complete. `redact` ignores SIGINT for the same reason (checked offline with a pipeline test). **Do not "clean up" the `-i`.**
 
 **Residual risk, stated plainly.** `tee -i` keeps the pipe open; it does not make the teardown interrupt-proof. `scripts/ga_chain.py` at the stack tip contains no `BrokenPipeError` or `except OSError` handler (a `grep` count of 0 for each), and it prints `delete verified: ...` after each delete. If a print ever raises, the teardown stops after the delete in progress and the remaining resources of that chain would not be deleted. That is inferred from the code and the reproduction; no real run was observed stranding anything, so which resources would be left is not stated here. A comment in the script mentions an `atexit` net, but `atexit` is imported and never used, so **do not rely on any such net**. The script fix is separate from this document.
 
-**After any interrupted run (Ctrl-C, a closed terminal, a killed shell), do not start the next chain.** Go to Step W6 and run all of 6.1 to 6.3 by hand, and treat every resource that chain creates as possibly still alive until you have seen a 404 or an absent list entry for it. The saved log may be incomplete; the API is the record.
+**After any interrupted run (Ctrl-C, a closed terminal, a killed shell), do not start the next chain.** An interrupt does **not** set the STOP flag by itself (I did not build or test an interrupt trap), so set it yourself first: `window_stop "interrupted <chain>"`. Then go to Step W6 and run all of 6.1 to 6.3 by hand, and treat every resource that chain creates as possibly still alive until you have seen a 404 or an absent list entry for it. The saved log may be incomplete; the API is the record.
+
+### Step W2B: `cloudserver`'s two hard prerequisites (seconds; reads the cluster, no Aruba credential)
+
+This is the check Part 0 cannot do (0.6). It is here, before any chain, because the failure it prevents is not "the chain failed". The fixture header says:
+
+> *"REQUIRES a cluster built with WITH_SNOWPLOW=1. CloudServer's update and delete are delegated to Snowplow RESTActions via \*ApiRef; without snowplow and URL_SNOWPLOW the controller hard-errors with "no snowplow client is configured" and the CR wedges on its finalizer with a live billable server behind it."*
+>
+> *"REQUIRES oasgen-provider >= 0.34.0. The create verb carries a per-verb `oasPath` onto compute-provider_v1.1.json, because the POST exists in NO other document. Below 0.34.0 that field parses and is silently ignored (oasgen#220/#227), and the create resolves against the 1.0 document, which has no POST for this path."*
+> — `tests/ga/chains/cloudserver.yaml`, header
+
+So a missed prerequisite leaves **a CR wedged on its finalizer and an hourly server still charging**, which is the worst outcome in this window. The check:
+
+```bash
+source ~/.aruba-window.env; source ~/.aruba-window-helpers.sh
+cloudserver_preflight
+```
+
+Expect `CLOUDSERVER PREFLIGHT OK`, after four positive lines: a Running snowplow pod, `rdc.env.URL_SNOWPLOW` set, `rdc.env.URL_AUTHN` set, and the oasgen-provider chart version >= 0.34.0. It returns 0 only if **every** item was positively observed; a kubectl or helm that cannot look is a failure, never a pass. `URL_AUTHN` is checked as well because `scripts/pin_verify.sh` documents that setting `URL_SNOWPLOW` alone gets as far as a 401 from snowplow.
+
+**If it fails, do not run `cloudserver`.** Nothing else in the window depends on it: skip that one chain and continue (the Tier B script in W5 runs the same function again and skips `cloudserver` on a failure, so you do not have to remember).
+
+What this does **not** establish, stated plainly. It was run offline against stubbed `kubectl` and `helm` only, never a real cluster. It assumes the stack was installed the way `scripts/pin_verify.sh` installs it: the Helm release is named `oasgen-provider` in `krateo-system` (override with `OASGEN_RELEASE` / `KOG_NS`), snowplow carries the label `app.kubernetes.io/name=snowplow`, and the URLs were set through the chart's `rdc.env` values. A stack built another way fails the check even if it is fine; that fails safe, and is not evidence the server would wedge. It also assumes the chart version equals the oasgen-provider version, which is how `pin_verify.sh` pins it. It does not prove snowplow *answers*, only that a pod is Running.
 
 ### Step W3: the path-B probe (read-only, cannot bill)
 
 ```bash
-window_guard && python3 scripts/path_b_probe.py --out ~/aruba-window-logs/path-b.json 2>&1 | redact | tee -i ~/aruba-window-logs/path-b.log
-echo "probe rc=${PIPESTATUS[0]}"
+run_probe path-b      # window_guard, the probe through redact | tee -i, then path-b.json redacted by us
 ```
+
+`run_probe` writes the probe's JSON to `path-b.raw.json`, passes it through `redact` into `path-b.json`, checks that the result parses and contains neither the project id nor the token, and only then deletes the raw file. The probe also writes `project_redacted: true` into its own output; that is **the probe's claim, and this runbook does not rely on it**. If the redaction or the parse fails, the raw file is kept (and W7 will flag it); inspect and delete it by hand, and do not attach it anywhere.
 
 The probe runs its own self-test first and refuses to probe if it fails. Every request is a GET on a collection path; nothing is created, modified or deleted, so it is safe to re-run.
 
@@ -361,29 +566,29 @@ Expect:
 - `token source: secret default/arubacloud-token (N bytes, value never printed)`
 - `probeable with a project id alone : N`, plus a `SKIPPED` list for kinds that need a parent resource
 - an outcome tally whose total equals the probed count, and no `WARNING:` line
-- `probe rc=0`
+- `probe path-b rc=0`
 
-**Stop** if `rc` is not 0, if any `WARNING:` line prints, if the tally is dominated by `UNREAD_*` rows (a 401 or 5xx is not body-shape evidence), or if the token source is not the Secret you expect. Do not start chains on a window where the read-only probe could not read.
+**Stop** if `rc` is not 0, if `run_probe` reports a redaction or parse failure, if any `WARNING:` line prints, if the tally is dominated by `UNREAD_*` rows (a 401 or 5xx is not body-shape evidence), or if the token source is not the Secret you expect. Do not start chains on a window where the read-only probe could not read.
 
-*What we learn:* the answer to the 1.8.2 question, and only if the key check produced answers. A kind with no live resource reports `KEYS_UNANSWERED`, which is not agreement, because zero items is not evidence. Read the per-kind `case_mismatch`, `sent_not_declared` and `declared_not_sent` fields. A run that completes with every kind `KEYS_UNANSWERED` has answered nothing about `nodecidr` versus `nodeCidr`; record that explicitly rather than writing "clear". Keep `~/aruba-window-logs/path-b.json` (it records `project_redacted: true`).
+*What we learn:* the answer to the 1.8.2 question, and only if the key check produced answers. A kind with no live resource reports `KEYS_UNANSWERED`, which is not agreement, because zero items is not evidence. Read the per-kind `case_mismatch`, `sent_not_declared` and `declared_not_sent` fields. A run that completes with every kind `KEYS_UNANSWERED` has answered nothing about `nodecidr` versus `nodeCidr`; record that explicitly rather than writing "clear". Keep `~/aruba-window-logs/path-b.json` (the copy this runbook redacted and re-scanned; the probe's own `project_redacted: true` is not what makes it safe).
 
 ### Step W4: Registry chain (first billable run, the 29th GA kind)
 
 Run the chain whose result matters most first, so a window that dies early still got it. `registry.yaml` builds its own prerequisites (ElasticIp, a 20 GB BlockStorage, VPC and subnet) and is billable, so it needs `--with-billable`. Before anything is created, the preflight checks that every `configurationRef` exists and that every kind has a delete path.
 
 ```bash
-window_guard && python3 scripts/ga_chain.py tests/ga/chains/registry.yaml --with-billable \
-  2>&1 | redact | tee -i ~/aruba-window-logs/registry.log
-echo "registry rc=${PIPESTATUS[0]}"
+run_chain registry --with-billable
 ```
 
-Expect, in order: `token OK`, `preflight OK`, per-resource create and Ready lines, `drift summary: ...`, `=== teardown (reverse dependency order) ===`, `=== residue check ... ===`, `=== transport census: ... ===`, and `registry rc=0`.
+`run_chain` is defined in 0.5; it runs `window_guard`, then `eso_fresh`, then the chain through `redact | tee -i`, and records a STOP if the rc is not 0 **or** the log matches `BAD_RE`.
 
-**Stop (run no further chain)** if:
+Expect, in order: `token OK`, `preflight OK`, per-resource create and Ready lines, `drift summary: ...`, `=== teardown (reverse dependency order) ===`, `=== residue check ... ===`, `=== transport census: ... ===`, and `== registry rc=0` with no `WINDOW STOP` line.
 
-- `PREFLIGHT FAILED`: nothing was created, nothing was billed. Fix what it names and re-run W4 only.
+**Stop (run no further chain)** if a `WINDOW STOP` line printed, which means any of:
+
+- `PREFLIGHT FAILED`: nothing was created, nothing was billed. Fix what it names, then `window_clear` and re-run W4 only.
 - `registry rc` is not 0. Go straight to **Step W6**.
-- the log contains `unconfirmed` or `unattributed` (see W6).
+- the log contains a **failure marker** (`BAD_RE`: `run FAILED`, `DELETE(S) UNATTRIBUTED`, an indented `unconfirmed ` or `unattributed ` line, `UNVERIFIED`, `INSTRUMENT DISAGREEMENT`, `WARNING: resources may remain`). The earlier stop condition, "the log contains `unconfirmed` or `unattributed`", could fire on a clean run if any summary line carries those words. In `ga_chain.py` at `cf8019b` (read, not run) they are printed only inside the failure branches, so a clean run is not expected to contain them; I cannot prove that without a run, so the stop condition is now the specific failure markers instead. A false stop costs minutes; a false pass costs money, so the pattern errs toward stopping. Read the hit in W6 before deciding it was false.
 - the Registry did not reach Ready. The `size: Small` fix is the claim under test; a failure here is the finding, not a reason to retry blindly.
 
 *What we learn:* whether Registry creates, observes, corrects drift and deletes through the controller, which is the GA bar. A run whose drift summary says `0 corrected` or `skipped` proves create and delete only; do not record the drift bar as met.
@@ -392,36 +597,42 @@ Expect, in order: `token OK`, `preflight OK`, per-resource create and Ready line
 
 Only if W4 returned 0. Billable resources are skipped unless `--with-billable` is passed, so the non-billable tier is the cheap way to exercise the hardening before paying for anything.
 
-- **Tier A, no billable resources:** `compute-keypair`, `network-adoption`, `network-security`, `schedule-metering`, `project-folder`. `project-folder` creates a project and a folder at account level; its residue check matches the names it created, so the real project is not touched, but it is the one chain that acts above `${ARUBA_PROJECT}`.
-- **Tier B, billable (add `--with-billable`):** `backup-assignment`, `cloudserver-prereqs`, `cloudserver`, `network-extra`, `peering-route`, `security-key`, `security`, `storage-image`, `storage`.
+- **Tier A, no billable resources:** `compute-keypair`, `network-adoption`, `network-security`, `schedule-metering`, `project-folder`. **Free is not harmless for `project-folder`:** it acts at **account level**, above `${ARUBA_PROJECT}`. It creates a Folder `ga-pf-folder` (`/folders`) and a Project `ga-pf-project` (`/projects`), and during its drift probe renames the folder to `ga-pf-folder-drifted` and expects the controller to put it back (it never touches the folder's account-wide `default` flag, per the fixture). Its residue endpoints are the account-wide collections `/projects` and `/folders`, and the check matches on the names it created, so the real project is not touched. An interrupted run could leave `ga-pf-folder-drifted` or `ga-pf-project` in the **account**, not in the project; both match `ga-*` in 6.2 and 6.3, but a project or folder you create by hand must not be named `ga-*`.
+- **Tier B, billable (add `--with-billable`):** `backup-assignment`, `cloudserver-prereqs`, `network-extra`, `peering-route`, `security-key`, `security`, `storage-image`, `storage`, **then `cloudserver` last, and only if W2B passed.** `cloudserver` runs last because its failure mode is the worst one (a wedged finalizer with a billable server behind it, W2B), so a wedge must not strand the chains that would have run after it.
+
+**One script, one flag.** The two tiers used to be two pasted blocks separated by a sentence ("only if that loop finished without a STOP"); a reader who missed the sentence would start billable creates after a failure. Now there is a flag. `run_chain` records a STOP, in the shell and in `~/aruba-window-logs/STOP`, on any non-zero rc, on a failure marker in the log, on a failed `window_guard`, and on a stale ExternalSecret; **and it refuses to start any chain while a STOP exists**, so even a re-pasted block cannot start a billable create. Paste the whole script or none of it:
 
 ```bash
-run_chain () {   # run_chain <name> [flags...]
-  local name="$1"; shift
-  window_guard || return 3        # never start a billable chain with a broken redactor
-  python3 scripts/ga_chain.py "tests/ga/chains/${name}.yaml" "$@" 2>&1 | redact | tee -i "$HOME/aruba-window-logs/${name}.log"
-  local rc=${PIPESTATUS[0]}
-  echo "== ${name} rc=${rc}"
-  return "$rc"
-}
+source ~/.aruba-window.env; source ~/.aruba-window-helpers.sh
 
 for c in compute-keypair network-adoption network-security schedule-metering project-folder; do
-  run_chain "$c" || { echo "STOP at $c: go to Step W6"; break; }
+  run_chain "$c" || break
 done
+
+if window_ok; then
+  for c in backup-assignment cloudserver-prereqs network-extra peering-route \
+           security-key security storage-image storage; do
+    run_chain "$c" --with-billable || break
+  done
+else
+  echo "STOP recorded: Tier B NOT started. Go to Step W6."
+fi
+
+# cloudserver is last, and has its own gate (W2B). Skipping it is not a failure of the window.
+if window_ok && cloudserver_preflight; then
+  run_chain cloudserver --with-billable
+else
+  echo "cloudserver NOT started (a STOP is recorded, or its preflight failed)."
+fi
+
+if window_ok; then echo "W5 finished with no STOP."; else echo "W5 STOPPED: $(cat "$(window_stop_file)")"; fi
 ```
 
-Then, only if that loop finished without a STOP:
+Each `break` still ends its loop, but it is no longer the only thing between a failure and the next billable create: `run_chain` itself refuses. Each chain's teardown runs from a `finally`, so a failure still removes what that chain created; that does not make starting the next chain safe. If you interrupt a run with Ctrl-C, set the flag by hand (`window_stop "interrupted"`) and follow the "after any interrupted run" rule in W2A: the `finally` teardown is not guaranteed to complete (see the residual risk there).
 
-```bash
-for c in backup-assignment cloudserver-prereqs cloudserver network-extra peering-route \
-         security-key security storage-image storage; do
-  run_chain "$c" --with-billable || { echo "STOP at $c: go to Step W6"; break; }
-done
-```
+**ExternalSecret health, between chains.** The token lasts about an hour and the ExternalSecret refreshes it every 20 minutes (`eso/externalsecret.yaml`), while this window is up to 15 chains of tens of minutes each. `ga_chain.py`'s `api()` re-reads the Secret once on a 401 and replays the call, which **assumes ESO is still running**; with a stalled ESO, teardown DELETEs and the residue check answer 401 and leave fates unknown mid-window. So `run_chain` calls `eso_fresh` before every chain: the `ExternalSecret` named by `$ARUBA_ES` (default: the Secret's name, `arubacloud-token`, which is what `eso/externalsecret.yaml` calls it) must have `Ready=True` **and** a `status.refreshTime` no older than `ESO_MAX_AGE` seconds (default 1800, so it fails if two refreshes were missed). A stalled controller can leave `Ready=True` for a long time, which is why the age is checked as well. If it fails, a STOP is recorded **before** the next chain starts anything. **Limits, stated plainly:** this checks *between* chains, not during one, so a single chain that runs past the token's life is still exposed (the 401 re-read in `api()` is then the only protection); it reads the standard `Ready` condition and `refreshTime` fields, which I did not verify against a live object; and a green check does not prove the Secret's token is accepted by Aruba, which only W2's GET does.
 
-The `break` is the stop-point: one failing chain must not start the next chain's billable creates. Each chain's teardown runs from a `finally`, so a failure still removes what that chain created; that does not make starting the next chain safe. If you interrupt a run with Ctrl-C, stop the loop too and follow the "after any interrupted run" rule in W2A: the `finally` teardown is not guaranteed to complete (see the residual risk there).
-
-*What we learn:* per chain, the drift line. The hardening is evidenced only where you can see it act: the delete-path preflight ran, drift is reported as `corrected` / `failed` / `skipped` rather than a bare pass, and teardown printed explicit `unconfirmed` / `unattributed` counts. A chain that exits 0 with drift `skipped` completed; it did not meet the GA bar.
+*What we learn:* per chain, the drift line. The hardening is evidenced only where you can see it act: the delete-path preflight ran, drift is reported as `corrected` / `failed` / `skipped` rather than a bare pass, and teardown reported its `unconfirmed` / `unattributed` outcome (in the code at `cf8019b` those two are printed only when non-empty, as a `run FAILED` banner; a clean run is not shown to print `0 unconfirmed`). A chain that exits 0 with drift `skipped` completed; it did not meet the GA bar.
 
 ### Optional chains: need account-specific inputs
 
@@ -454,7 +665,7 @@ grep -Ec '^export GA_(DB_USER_PASSWORD_B64|PSK_SECRET)=' ~/.aruba-window.env   #
 
 The file is created under `umask 077` in 0.4, and `mv` keeps the new file's own mode, so run `umask 077` in this shell first. The chains in this block were not run (they need the live account). The `read -s`, `%q`, `base64`, `source` and `grep -Ev` mechanics were run offline under bash on macOS with dummy strings containing spaces, `$` and `'`, and the values round-tripped; that test fed `read` from a pipe, not a terminal, so the interactive prompt itself was not exercised. Whether a chain accepts a given password or key is not checked here. A secret is also **not** in `redact`'s pattern set (only the project id and the token are), so it is **not** scrubbed from a log if a chain were to print it: do not assume it is. If you stop between the `printf` and the removal line, remove the lines by hand before you close the window; W7 counts them.
 
-`ga_chain.py` refuses to start, before any network call and before any create, with `needs these vars supplied from the environment: ...` if one is missing. That refusal is cheap and safe.
+These use `run_chain`, so they too refuse while a STOP is recorded and run the ExternalSecret check first. `ga_chain.py` refuses to start, before any network call and before any create, with `needs these vars supplied from the environment: ...` if one is missing. That refusal is cheap and safe.
 
 ### Step W6: teardown and verify (NOT OPTIONAL, even if everything printed rc=0)
 
@@ -465,7 +676,7 @@ Money depends on this step. Each chain verifies its own teardown, but you must i
 ```bash
 source ~/.aruba-window.env; source ~/.aruba-window-helpers.sh
 test -n "$KUBE_CONTEXT" && test -n "$ARUBA_PROJECT" && echo VARS-SET
-type run_chain >/dev/null 2>&1 || echo "run_chain not defined in this shell (only needed if you will run another chain)"
+test -f ~/aruba-window-logs/STOP && { echo "STOP recorded:"; cat ~/aruba-window-logs/STOP; }   # why the window stopped, if it did
 ```
 
 Expect `VARS-SET`. **Stop** if it does not print.
@@ -476,10 +687,14 @@ Expect `VARS-SET`. **Stop** if it does not print.
 **6.1 Scan the logs for the bad words:**
 
 ```bash
-window_guard && grep -nE 'unconfirmed|unattributed|run FAILED|leftover|UNVERIFIED' ~/aruba-window-logs/*.log | redact
+window_guard && {
+  grep -nE "$BAD_RE" ~/aruba-window-logs/*.log | redact          # failure markers: any hit is a stop
+  echo "--- informational: residue attempts that saw a leftover (may have resolved on a later attempt)"
+  grep -nE 'leftover:|leftover \(id|leftovers = [1-9]' ~/aruba-window-logs/*.log | redact
+}
 ```
 
-The logs were redacted when written, and the output is passed through `redact` again, so a hit cannot print the project id or the token (a log that predates W2A, or a line from outside a chain, is covered by the second pass). A clean run is **not** expected to be silent: W5 says teardown prints explicit `unconfirmed` and `unattributed` counts, so those words appear even when the count is 0. Read every hit and look for a non-zero count or a line that is not a count. The exact wording of those count lines was not checked offline for this document; if every hit is a count of 0, that is the clean result.
+The logs were redacted when written, and the output is passed through `redact` again, so a hit cannot print the project id or the token (a log that predates W2A, or a line from outside a chain, is covered by the second pass). **Expect the first list to be empty on a clean run.** That is a claim from reading `ga_chain.py` at `cf8019b`, not from a run: `unconfirmed` and `unattributed` are printed only in the failure branches, there as indented `unconfirmed  Kind/name: url` lines and a `run FAILED` banner. The earlier version of this step said a clean run prints those words as zero counts and told you to read every hit; the first half was not supported by the code, and the bare word `leftover` is not a failure marker either (a clean run prints `attempt N: leftovers = 0`), which is why `BAD_RE` omits it. Any hit in the first list is a real failure to read in full; the second list is context, since an early attempt can see a leftover that a later one does not.
 
 **6.2 No fixture CRs left in the cluster:**
 
@@ -502,13 +717,27 @@ else echo "ga-* CRs REMAIN: delete or investigate each"; fi
 
 Expect a non-zero `CRDs scanned` (compare it with the number of kinds you expect), `failed to list: 0`, and then `NO ga-* CRs REMAIN`. A wrong context, an expired credential or an RBAC denial now ends in `CANNOT LOOK`, never in the all-clear: a CRD count of 0 or any CRD that fails to list is a failure, not a pass. `CRs seen` may legitimately be 0 on a clean cluster. The verdict logic was exercised offline against a stubbed `kubectl` (broken, clean, a `ga-*` hit, one failing list); the real command was not run. Every fixture is named `ga-*` (all 56 resources across the 19 chain files, as measured by the reviewer), so the filter is sound. A CR stuck in `Deleting` may still be holding an upstream resource.
 
-**6.3 No resources left upstream.** Re-run the read-only probe as a sweep and compare with W3:
+**6.3 No resources left upstream.** Two reads, and neither is independent of the scripts.
+
+First, list every collection the chains themselves checked and report any `ga-*` entry in it. `sweep_residue` takes each chain file's `residue:` paths, substitutes the project id **inside the process** (it never prints it; paths are shown as `<PROJECT>`), sends a GET with the token read from a file descriptor rather than an argument, and refuses to follow a redirect (the API root redirects cross-origin, and a followed redirect would forward the token):
 
 ```bash
-python3 scripts/path_b_probe.py --out ~/aruba-window-logs/path-b-after.json | tail -20
+source ~/.aruba-window.env; source ~/.aruba-window-helpers.sh   # a new shell has neither
+window_guard && sweep_residue
+echo "sweep rc=$?"
 ```
 
-Then list, for each billable collection the chains used (block storage, elastic IPs, VPCs, cloud servers, registries, key pairs), whether any `ga-*` entry remains. The paths are in each chain file's `residue:` block; those are the ones `ga_chain.py` checked.
+Expect `NO ga-* ENTRIES in the N collections read` and `sweep rc=0`. rc 1 means a `ga-*` entry remains (listed by name); **rc 2 is `CANNOT LOOK`**: an unreadable collection (401, 5xx, a redirect, or more entries than one page returned) is never counted as clean, and neither is zero collections read. `SKIPPED` lines are child collections such as `.../kaas/${id:...}/backups` (their parent id is gone with the parent) and are **not looked at**.
+
+**This is not independent ground truth, and I will not pretend it is.** It reads the same `residue:` lists that `ga_chain.py` checked, with the same token source and the same `api-version=1.0`, so a collection no chain lists is invisible to both, and a bug in how a path is written would be shared. What it does differ in: it is separate code run after the fact, it keys on the **name** prefix `ga-` rather than on the ids the chain recorded (so it catches a leftover whose id was never captured, and cannot tell a leftover from a pre-existing `ga-*` resource), and it reads the **final** state rather than retrying. A resource created by hand in the console is outside every one of these. It was run offline only against a local stub server, never the real API.
+
+Second, the probe again as a plain read-only sweep, kept for the record and compared with W3:
+
+```bash
+run_probe path-b-after
+```
+
+This answers "did the API still answer on every collection the probe covers", which `sweep_residue` does not. I did not verify that the probe's output names `ga-*` entries, so **do not read a clean probe as evidence that nothing is left**; only `sweep_residue` and the by-id GETs below speak to that. (The earlier version piped this through `| tail -20`, which discarded the rc and printed unredacted output; `run_probe` keeps the rc and redacts.)
 
 **If anything is reported unconfirmed or unattributed, or a `ga-*` object remains:**
 
@@ -581,11 +810,14 @@ grep -Ec '^export GA_(VPC|SUBNET|SG|CS|PREREQ_BS)_ID=' ~/.aruba-window.env   # e
 ```bash
 source ~/.aruba-window.env; source ~/.aruba-window-helpers.sh   # a new shell has neither
 test -n "$ARUBA_PROJECT" && test -n "$KUBE_CONTEXT" && echo VARS-SET   # expect VARS-SET
-git status --short -- tests/ga/chains/  # Part 1.3 — expect 0, nothing was edited
+tracked_changes                         # Part 1.3 — expect 0, nothing was edited; refuses if a path is missing
 git status --short                      # expect only: ?? scripts/path_b_probe.py
-grep -Ec '^export GA_(VPC|SUBNET|SG|CS|PREREQ_BS)_ID=' ~/.aruba-window.env   # expect 0: W6A done
-grep -Ec '^export GA_(DB_USER_PASSWORD_B64|PSK_SECRET)=' ~/.aruba-window.env # expect 0: no secret left in the file
+grep -cF -e 'export GA_VPC_ID=' -e 'export GA_SUBNET_ID=' -e 'export GA_SG_ID=' -e 'export GA_CS_ID=' -e 'export GA_PREREQ_BS_ID=' ~/.aruba-window.env   # expect 0: W6A done
+grep -cF -e 'export GA_DB_USER_PASSWORD_B64=' -e 'export GA_PSK_SECRET=' ~/.aruba-window.env   # expect 0: no secret left in the file
+ls ~/aruba-window-logs/*.raw.json 2>/dev/null   # expect nothing: a kept raw probe file means a redaction failed
 ```
+
+(`grep -cF` with several `-e` patterns is a fixed-string match: no pattern is read as a regex. The earlier `^export` anchor is gone, so a comment line that merely contains one of those strings would also count; the file holds none.)
 
 **Stop** if `VARS-SET` did not print: the scan below would be running on empty values (it refuses, but fix the shell first). Then scan every kept log for the project id **and** the token. The scan refuses to run on an empty value and proves it can fire first, so a count of 0 means something:
 
@@ -612,15 +844,17 @@ Expect `scanned N file(s), 0 with a leak` with N above 0 (the last test fails if
 | # | Step | Fails in | Credential | Stop if |
 |---|---|---|---|---|
 | 0.2 | compile and both self-tests | seconds | no | any arm count other than 31 and 37 |
-| 0.3 | chain census (19 files / 18 empty) | seconds | no | any other count |
+| 0.1 | pinned worktree (`cf8019b`, `985007a`; needs network) | seconds | no | a missing `*-PINNED` marker or a dirty tree |
+| 0.3 | chain census (19 files / 18 empty); `cloudserver` header still has 2 `REQUIRES` | seconds | no | any other count |
 | 1.1-1.3 | export `GA_PROJECT` + `ARUBA_PROJECT`; confirm no tracked file changed | seconds | no | `git status` on tracked content is not empty |
 | W1 | token key present | seconds | yes (HUMAN ONLY if absent) | no `token` key |
 | W2 | one authenticated GET | seconds | yes | not HTTP 200 |
 | 0.5 | install and self-test the log helpers (dummy values) | seconds | no | any outcome other than the three expected |
 | W2A | arm redaction, prove the scans can fire | seconds | yes (reads the token) | `GUARD FAILED` |
-| W3 | path-B probe (read-only) | about a minute | yes | rc not 0, `WARNING:`, mostly `UNREAD_*` |
-| W4 | Registry chain `--with-billable` | tens of minutes | yes, bills | rc not 0, `unconfirmed`, not Ready |
-| W5 | other chains, non-billable first | tens of minutes each | yes, bills | first failing chain |
-| W6 | teardown and verify | minutes | yes | any unconfirmed object: act before anything else |
+| W2B | `cloudserver` prerequisites: snowplow + `URL_SNOWPLOW`, oasgen-provider >= 0.34.0 | seconds | no (cluster read) | `CLOUDSERVER PREFLIGHT FAILED`: skip `cloudserver` only |
+| W3 | path-B probe (read-only), JSON redacted on the way out | about a minute | yes | rc not 0, `WARNING:`, mostly `UNREAD_*`, a redaction failure |
+| W4 | Registry chain `--with-billable` | tens of minutes | yes, bills | a `WINDOW STOP` line: rc not 0, a `BAD_RE` marker, a stale ExternalSecret; or not Ready |
+| W5 | other chains, non-billable first, `cloudserver` last; one flag, `run_chain` refuses after a STOP | tens of minutes each | yes, bills | the first `WINDOW STOP` |
+| W6 | teardown and verify (6.3 is not independent of the scripts) | minutes | yes | any failure marker, `sweep_residue` rc 1 or 2: act before anything else |
 | W6A | delete hand-made optional-chain prerequisites by id, verify 404 | minutes | yes | any id not reading `HTTP 404`; mandatory if any id is recorded |
 | W7 | close out: nothing tracked changed, no recorded ids, project-id and token scan of logs, record results | seconds | yes (reads the token) | `git status` not empty, a `LEAK` line, or `scanned 0 file(s)` |
