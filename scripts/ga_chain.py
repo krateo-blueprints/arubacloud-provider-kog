@@ -1657,9 +1657,26 @@ def drop_secrets(secrets_created, problems):
             secrets_created.remove(sname)
             n += 1
         else:
-            flag_residue(problems, f"chain Secret {sname} could NOT be removed "
-                         f"(kubectl exit {rc if rc is not None else 'did not run'}) "
-                         f"— it holds credentials and is still in the cluster")
+            # State the condition, disclaim what it does not establish. This used
+            # to assert "is still in the cluster": a non-zero exit does not show
+            # presence (the delete may have landed before an unrelated error, or
+            # another actor removed it), and rc None (kubectl never ran) shows
+            # nothing about the Secret at all. Still flagged, so it still fails the
+            # run: an unknown-state credential Secret is not a pass.
+            check = f"kubectl get secret {sname} -n {NS}"
+            if rc is None:
+                flag_residue(problems,
+                             f"chain Secret {sname}: kubectl did NOT run, so its state is "
+                             f"UNKNOWN (nothing was measured about it). It may hold "
+                             f"credentials: once kubectl works, check by hand with "
+                             f"`{check}` and delete it if present")
+            else:
+                flag_residue(problems,
+                             f"chain Secret {sname}: kubectl delete exited {rc}, so its "
+                             f"removal is NOT established (this is not evidence that it is "
+                             f"still present: the delete may have taken effect before the "
+                             f"error). It may hold credentials: check by hand with "
+                             f"`{check}` and delete it if present")
     if n:
         print(f"    removed {n} chain Secret(s)")
     return n
@@ -2125,6 +2142,30 @@ def self_test():
             assert "removed 1 chain Secret" in out and len(problems) == 1, (out, problems)
             assert "SECRETBODY" not in out + err + "".join(problems)
             assert teardown_rc_for([], [], problems) == 1, "a surviving Secret passed"
+            # Message-level (these asserted only the return value / count before):
+            # the ran-and-failed message names the exit code and the Secret, disclaims
+            # presence, and says to check by hand; it must not claim presence.
+            m = problems[0]
+            assert "b" in m and "exited 1" in m and "NOT established" in m, m
+            assert "check by hand" in m and "kubectl get secret b -n" in m, m
+            assert "is still in the cluster" not in m and "still present:" in m
+            assert "did NOT run" not in m, "ran-and-failed collapsed into never-ran"
+            # never-ran: kubectl raises -> rc None. State unknown, distinct wording,
+            # same severity (flagged, exit 1, name kept for the retry).
+            def _boom(*a, **k):
+                raise FileNotFoundError("kubectl")
+            globals()["kubectl"] = _boom
+            nn, np_ = ["c"], []
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    assert drop_secrets(nn, np_) == 0 and nn == ["c"]
+            finally:
+                globals()["kubectl"] = real_k
+            assert len(np_) == 1, np_
+            m2 = np_[0]
+            assert "did NOT run" in m2 and "UNKNOWN" in m2 and "check by hand" in m2, m2
+            assert "still in the cluster" not in m2 and "exited" not in m2, m2
+            assert teardown_rc_for([], [], np_) == 1, "an unknown-state Secret passed"
             # the atexit retry has something to retry, and succeeds once kubectl does
             globals()["kubectl"] = lambda *a, **k: types.SimpleNamespace(
                 returncode=0, stdout="", stderr="")
