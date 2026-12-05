@@ -50,6 +50,36 @@
 # `if ! helm template` failure branch, so on a chart that renders its silence is control
 # flow, not evidence.
 #
+# PIN MOVED 2.3.2 -> 3.8.1 (ce078932 -> b963a32a), 2026-12-05; the 2.3.2 entry below is kept
+# as written. The standing instruction's gate, THIS PIN AS BASE:
+#   compare/ce078932...3.8.1  status=ahead  ahead_by=67  behind_by=0   -> strict descendant
+#   compare/3.8.1...ce078932  status=behind ahead_by=0   behind_by=67  -> reads as REFUSE
+# Same two commits, opposite conclusion; the natural argument order is the wrong one. This
+# repo's measurement of that is now in the shared workflow's own header (f0408c5a, upstream).
+#
+# WHY `# 3.8.1` AND NOT `# 3.8.0`: both tags are the SAME commit b963a32a7dc993fb2b342f4b5caed
+# 765e6ec2fea with the same tree, so the SHA is identical either way and only the comment
+# differs. Dependabot compares against the comment, so the newer of two true labels is the
+# one to write. 3.8.1 is the ANNOTATED tag on that commit; 3.8.0 is lightweight.
+#
+# WHAT WAS CHECKED, per input, by the workflow's owner rather than inferred here:
+#   `index_channel: blueprints` (below) means at 3.8.x exactly what it meant at 2.3.2 -- the
+#   org check is unchanged and the enum widened only by `auto`. `index_charts` is a NEW input
+#   we do not set; unset it defaults to every discovered chart, which equals 2.3.2 membership,
+#   so it neither narrows nor widens. The called file DID change (blob 9abc3c30 -> 744a7425).
+#
+# ONE THING THIS BUMP MAKES WORSE, and it is ours not theirs: `release-assets` below is
+# `needs: [release]`, and NO job in this file carries `if:` or `always()`. So any new red step
+# in the called workflow now also stops the asset attach, with no job left running to say why.
+# 3.8.x adds red paths (appVersion read-back, repo visibility, anonymous pull); all three pass
+# for this chart today. A brand-new chart name fails the anonymous-pull check until its
+# package is made public -- that is the one to remember when adding a chart.
+#
+# NOT TAKEN IN THE SAME MOVE: `release-notes.yaml` stays at 2.3.2. Its blob dd32d31e is
+# IDENTICAL across 2.0.0/2.2.0/2.3.2/3.1.0/3.2.0/3.3.0; a step that ends the job red when note
+# generation falls back to a factual body arrives exactly at 3.4.0 and is still present at
+# 3.8.1. There is no conservative 3.x for that file -- only pre-3.4.0, which is what we run.
+#
 # PIN MOVED 2.3.0 -> 2.3.2 (5787de78 -> ce078932), 2026-11-28; the 2.3.0 entry above is kept as
 # written. `2.3.2` dereferences to ce0789323d6a51a9928d574b420a0e57385c1498. compare API with
 # THIS PIN AS BASE (5787de78...ce078932): status=ahead, ahead_by=5, behind_by=0 -- a strict
@@ -186,7 +216,7 @@ on:
 
 jobs:
   release:
-    uses: krateo-platformops/.github/.github/workflows/release-oci.yaml@ce0789323d6a51a9928d574b420a0e57385c1498 # 2.3.2
+    uses: krateo-platformops/.github/.github/workflows/release-oci.yaml@b963a32a7dc993fb2b342f4b5caed765e6ec2fea # 3.8.1
     # REQUIRED, AND ITS ABSENCE IS A STARTUP FAILURE, NOT A PUSH FAILURE.
     #
     # A called workflow's permissions are CAPPED AT ITS CALLER'S -- which the header of
