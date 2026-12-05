@@ -151,7 +151,11 @@ say "observing the PRE-EXISTING CRs through the upgraded controllers"
 # --existing, so the chain observes what is already there instead of creating anything;
 # it then drifts and deletes those same CRs, which is the half a snapshot cannot show.
 chain_rc=0
-PROJECT="$PROJECT" python3 -u scripts/ga_chain.py "$CHAIN" --existing || chain_rc=$?
+# Tee'd so the GA_DRIFT counts line can be read afterwards; pipefail (set above) keeps
+# the chain's own exit code as the pipeline's, so chain_rc means what it meant before.
+CHAIN_OUT="${W}/upgrade-axis-chain.out"
+PROJECT="$PROJECT" python3 -u scripts/ga_chain.py "$CHAIN" --existing 2>&1 | tee "$CHAIN_OUT" || chain_rc=$?
+DRIFT_LINE="$(grep '^GA_DRIFT ' "$CHAIN_OUT" | tail -n 1 || true)"
 
 say "VERDICT"
 printf '    snapshot diff   exit %s\n' "$diff_rc"
@@ -159,8 +163,11 @@ printf '    chain --existing exit %s\n' "$chain_rc"
 printf '    before          %s\n' "$BEFORE"
 printf '    after           %s\n' "$AFTER"
 if [ "$diff_rc" -eq 0 ] && [ "$chain_rc" -eq 0 ]; then
-  echo "    IN-PLACE UPGRADE ${FROM} -> ${TO} PASSES: the stored CRs survived the"
-  echo "    re-render, still observe, still correct drift, and still delete upstream."
+  # The exit code cannot tell "drift corrected" from "drift never tested" (SKIPPED and
+  # undeclared both pass), so the drift half of the claim is made from the GA_DRIFT counts.
+  # shellcheck source=drift_claim.sh
+  . "$(dirname "$0")/drift_claim.sh"
+  drift_claim "$DRIFT_LINE" "$FROM" "$TO"
   exit 0
 fi
 echo "    IN-PLACE UPGRADE ${FROM} -> ${TO} DID NOT PASS -- read both results above."
