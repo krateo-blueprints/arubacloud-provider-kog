@@ -64,7 +64,7 @@ condition — and it sits in the branch the controller takes when a CR *cannot y
 identifier*. So a kind whose findby did not resolve would take this path on its **first** observe
 (for 33 of our 36 kinds — see the correction below), report that the resource already exists, and
 the runtime would never dispatch Create at all: nothing provisioned, while the CR reports
-`Ready=True/Available` and `Synced=ReconcileSuccess`. Returning `exists: false` instead is not the
+`Ready=True`. Returning `exists: false` instead is not the
 fix — it would dispatch a create on every reconcile — so **the 36/36 above is what rules this out
 here, not anything in the version we pin.**
 
@@ -269,3 +269,43 @@ property, unlike the lifecycle phase it sits inside.
 Both halves still rest on the 36/36 resolution result above: with every findby resolvable, neither
 group reaches the path at all. The split matters for how much the measurement was worth, not for
 whether it holds.
+
+### What the asserted condition actually looks like, and why the exact reason matters
+
+An earlier revision of this section said such a CR reports `Ready=True/Available` and
+`Synced=ReconcileSuccess`. **The first half is wrong and is corrected here**, because the difference
+decides whether the state is detectable at all.
+
+The condition constructor sets:
+
+```go
+metav1.Condition{
+    Type:   condition.TypeReady,
+    Status: metav1.ConditionTrue,
+    Reason: ReasonAssumedUpToDate,     // <- NOT "Available"
+    Message: "...assumed to be up-to-date. API call not found for FindBy." (or "...Returned body is nil.")
+}
+```
+
+So it is `Ready=True` with reason **`AssumedUpToDate`** — a distinct, greppable reason, not the
+ordinary `Available`. `Synced=ReconcileSuccess` is separately plausible because the path returns a
+nil error, but it comes from the runtime rather than from this condition, and we have not measured
+it.
+
+**That changes the shape of the problem in a useful direction.** The assertion is not
+indistinguishable from an observed ready state — the reason names itself, and the message names
+which of the two paths produced it. What makes it dangerous is that **a consumer reading only
+`status: True` cannot tell the difference**, which is precisely what an upstream rollup does. So the
+signal already exists and nothing reads it; the gap is a consumer, not a condition.
+
+Anyone checking a cluster for this state should therefore select on the reason rather than on
+health:
+
+```
+kubectl get <kind> -A -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.conditions[?(@.type=="Ready")].reason}{"\n"}{end}'
+```
+
+A row reading `AssumedUpToDate` is a resource the controller never actually compared against the
+vendor. **None are expected here** — the 36/36 findby resolution above and the zero `tolerateCodes`
+together mean neither path can fire — so this is the negative check that would catch the assumption
+being wrong, not a diagnosis of a known problem.
