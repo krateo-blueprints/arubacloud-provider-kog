@@ -58,6 +58,21 @@ resolvable in exactly one document   36 / 36   (with the declared GET verb)
 resolvable in no document             0
 ```
 
+**What that measurement buys, stated plainly, because "inert" undersells it.** This path does not
+merely skip a drift comparison. It returns `ResourceExists: true` alongside the assumed-up-to-date
+condition — and it sits in the branch the controller takes when a CR *cannot yet address itself by
+identifier*, which is the state of **every freshly created CR**. So a kind whose findby did not
+resolve would take this path on its **first** observe, report that the resource already exists, and
+the runtime would never dispatch Create at all: nothing provisioned, while the CR reports
+`Ready=True/Available` and `Synced=ReconcileSuccess`. Returning `exists: false` instead is not the
+fix — it would dispatch a create on every reconcile — so **the 36/36 above is what rules this out
+here, not anything in the version we pin.**
+
+Which verb a CR observes through is therefore a **lifecycle phase, not a property of the kind**: no
+identifier yet means findby, a populated identifier means get from then on, and a kind declaring no
+`get` verb means findby forever. That is why the measurement had to cover all 36 rather than the
+subset that "uses findby" — every one of them does, once per CR.
+
 The second fires when the observed response body is nil, which the controller was treating as
 agreement. **There are two routes to a nil body, and only one of them depends on the vendor:**
 
