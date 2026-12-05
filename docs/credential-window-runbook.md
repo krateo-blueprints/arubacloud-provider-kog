@@ -23,7 +23,7 @@ Run every block below in **bash** (`bash -l`), not zsh: the loops rely on bash w
 
 **Use one continuous shell for the whole window, or re-source.** `run_chain`, `run_probe`, `sweep_residue` and the other helpers (0.5) are shell functions, and `KUBE_CONTEXT`, `ARUBA_PROJECT` and the rest come from `~/.aruba-window.env`. A new terminal has none of them. Run `source ~/.aruba-window.env; source ~/.aruba-window-helpers.sh` at the start of every new shell, and W6 and W7 begin with it for that reason: in a fresh shell the variables are empty, and checks that read them would otherwise inspect nothing and still look green. The helpers use **repo-relative paths** (`scripts/ga_chain.py`, `tests/ga/chains/`), so the shell must also be in the `kog-window` worktree from 0.1; `tracked_changes` and `sweep_residue` refuse, rather than read nothing, when it is not.
 
-**A STOP flag outlives the shell.** Any failure inside the window records a STOP in `~/aruba-window-logs/STOP` (and in `$WINDOW_STOP`); `run_chain` refuses to start any chain while it exists. It is a file for the same reason the ids in 1.2 are: a dead shell loses a variable. It is cleared only by hand, with `window_clear`, after W6.
+**A STOP flag outlives the shell.** Any failure inside the window records a STOP in `~/aruba-window-logs/STOP` (and in `$WINDOW_STOP`); `run_chain` refuses to start any chain while it exists. It is a file for the same reason the ids in 1.2 are: a dead shell loses a variable. An interrupt of a chain (Ctrl-C) sets it too, after the chain's own teardown has finished (W2A). It is cleared only by hand, with `window_clear`, after W6.
 
 Steps marked **HUMAN ONLY** supply the credential. `scripts/eso-bootstrap.sh` reads the client secret from `/dev/tty`, so an agent cannot run it.
 
@@ -229,15 +229,29 @@ print("ESO OK: Ready, refreshed %ds ago" % age)' "$rt" "${ESO_MAX_AGE:-1800}"
 }
 
 run_chain () {     # run_chain <name> [flags...]
-  local name="$1" log rc; shift
+  local name="$1" log rc sigs=0 oldtraps; shift
   log="$HOME/aruba-window-logs/${name}.log"
   window_ok || { echo "REFUSING ${name}: a STOP is recorded ($(window_stop_file)). Finish W6, then window_clear."; return 5; }
   window_guard || { window_stop "window_guard failed before ${name}"; return 3; }
   eso_fresh    || { window_stop "ExternalSecret not fresh before ${name}"; return 4; }
+  # Interrupt trap, scoped to this one pipeline. Its job is to keep THIS function alive: without a trap an
+  # interactive bash 5.x ABORTS run_chain when the chain dies of SIGINT, and the lines below never run.
+  # It only counts; ga_chain.py's own handler and finally-teardown finish first, the STOP is recorded last.
+  # The traps are restored below, so none outlives the chain in your shell.
+  oldtraps=$(trap -p INT TERM HUP)
+  trap 'sigs=$((sigs+1))' INT TERM HUP
   python3 scripts/ga_chain.py "tests/ga/chains/${name}.yaml" "$@" 2>&1 | redact | tee -i "$log"
   rc=${PIPESTATUS[0]}
+  trap - INT TERM HUP; [ -z "$oldtraps" ] || eval "$oldtraps"
   echo "== ${name} rc=${rc}"
-  [ "$rc" = 0 ] || window_stop "${name} rc=${rc}"
+  # An interactive shell often never sees the signal itself (the chain runs in its own process group), so
+  # the exit status is the second witness: 129/130/143 = died of HUP/INT/TERM.
+  case "$rc" in 129|130|143) [ "$sigs" -gt 0 ] || sigs=1 ;; esac
+  if [ "$sigs" -gt 0 ]; then
+    window_stop "INTERRUPTED ${name} (rc=${rc}; the chain's own teardown had finished, or been cut short by a second Ctrl-C, before this was written: treat every resource of this chain as alive until W6 shows 404); an interrupt, not a chain failure"
+    [ "$rc" != 0 ] || rc=130
+  fi
+  [ "$rc" = 0 ] || [ "$sigs" -gt 0 ] || window_stop "${name} rc=${rc}"
   if grep -Eq "$BAD_RE" "$log"; then
     window_stop "${name} log matches a failure marker"
     [ "$rc" != 0 ] || rc=6
@@ -363,7 +377,18 @@ Expect exactly those three outcomes from the first block, then the four extra li
 
 *Status of this step:* the block was run offline with dummy values under bash on macOS (BSD `sed`), including a value with `[ ] * #`, and a pipeline test showed the redactor keeps running and still redacts after a SIGINT to the process group. The GNU `sed -u` branch has **not** been run. The real-token path (`_tok` reading the live Secret) cannot be exercised offline; it is first exercised by `window_guard` in W2A.
 
-The added helpers were exercised offline under bash on macOS against **stubs**: a stub `ga_chain.py` (clean, failing, and printing a failure marker with rc 0), stub `kubectl` and `helm` functions (Ready / not Ready / stale refresh; snowplow absent; empty URL; chart 0.33.9; unreadable values), and a local HTTP server standing in for the API (ga-* entry present, paged collection, a 302, clean). They behaved as described: the STOP flag was set on rc 1, on a marker with rc 0 and on a stale ESO, was seen from a fresh shell through the file, and made the next `run_chain` refuse. `sweep_residue` never printed the project id, and refused to follow the 302. **Not exercised:** any real cluster, any real ESO status field (the `Ready` condition and `status.refreshTime` are the standard ExternalSecret fields, but I did not read them from a live object), any real Aruba response shape beyond the `{total, values[]}` envelope `ga_chain.py` itself parses, and a real Ctrl-C through `run_chain`.
+The added helpers were exercised offline under bash on macOS against **stubs**: a stub `ga_chain.py` (clean, failing, and printing a failure marker with rc 0), stub `kubectl` and `helm` functions (Ready / not Ready / stale refresh; snowplow absent; empty URL; chart 0.33.9; unreadable values), and a local HTTP server standing in for the API (ga-* entry present, paged collection, a 302, clean). They behaved as described: the STOP flag was set on rc 1, on a marker with rc 0 and on a stale ESO, was seen from a fresh shell through the file, and made the next `run_chain` refuse. `sweep_residue` never printed the project id, and refused to follow the 302. **Not exercised:** any real cluster, any real ESO status field (the `Ready` condition and `status.refreshTime` are the standard ExternalSecret fields, but I did not read them from a live object), any real Aruba response shape beyond the `{total, values[]}` envelope `ga_chain.py` itself parses, and `ga_chain.py` itself under a real Ctrl-C (see the interrupt test below for what was run instead).
+
+**The interrupt trap, tested offline with a control.** A stub `ga_chain.py` (the same handlers as the real one: SIGINT, SIGTERM and SIGHUP raise `KeyboardInterrupt`; a `finally:` printing three teardown lines one second apart, then `teardown COMPLETE`) ran under `run_chain` in a real pseudo-terminal, an **interactive** bash, with Ctrl-C sent mid-chain; `window_guard`, `eso_fresh` and `redact` were stubbed, everything else in `run_chain` was the real text above. Then `run_chain beta` was typed.
+
+| arm | shell | flag after the interrupt | `run_chain beta` | teardown lines |
+|---|---|---|---|---|
+| unfixed (no trap) | bash 5.3 | **absent**: `run_chain` was aborted, no `== alpha rc=` line | **started** (`chain start ... beta`) | all 3 + COMPLETE |
+| unfixed (no trap) | macOS `/bin/bash` 3.2 | present, `alpha rc=130` (3.2 continues the function) | refused | all 3 + COMPLETE |
+| fixed (trap) | bash 5.3 and 3.2 | present: `INTERRUPTED alpha (rc=130; ...)` | **refused** (rc 5) | all 3 + COMPLETE |
+| fixed, Ctrl-C twice | bash 5.3 and 3.2 | present, `INTERRUPTED` | refused | **line 3 and COMPLETE missing** |
+
+So the unfixed arm **does fail** on the shell this runbook assumes you may have (bash 5.x): that is the control, and it shows the old text "an interrupt does not set the flag" was true there and false on 3.2, which is why the fix does not depend on the version. After the chain `trap -p` printed nothing: no trap lingers. A second, non-interactive run (the signal sent to the whole process group) with a stub that **catches** the interrupt and exits 2, so the exit status carries no hint, confirmed the trap itself counts the signal: INT, TERM and HUP each produced `INTERRUPTED` and a refusal; in that run TERM and HUP also killed the log pipe, so the teardown lines were lost (only INT is shielded by `-i`). Not verified: `ga_chain.py` itself, a real teardown, a closed terminal emulator, and zsh (the helpers are bash).
 
 ### 0.6 What Part 0 cannot check: `cloudserver`'s two hard prerequisites
 
@@ -527,7 +552,13 @@ Expect `GUARD OK: ...`. `window_guard` runs the controls against the live values
 
 **Residual risk, stated plainly.** `tee -i` keeps the pipe open; it does not make the teardown interrupt-proof. `scripts/ga_chain.py` at the stack tip contains no `BrokenPipeError` or `except OSError` handler (a `grep` count of 0 for each), and it prints `delete verified: ...` after each delete. If a print ever raises, the teardown stops after the delete in progress and the remaining resources of that chain would not be deleted. That is inferred from the code and the reproduction; no real run was observed stranding anything, so which resources would be left is not stated here. A comment in the script mentions an `atexit` net, but `atexit` is imported and never used, so **do not rely on any such net**. The script fix is separate from this document.
 
-**After any interrupted run (Ctrl-C, a closed terminal, a killed shell), do not start the next chain.** An interrupt does **not** set the STOP flag by itself (I did not build or test an interrupt trap), so set it yourself first: `window_stop "interrupted <chain>"`. Then go to Step W6 and run all of 6.1 to 6.3 by hand, and treat every resource that chain creates as possibly still alive until you have seen a 404 or an absent list entry for it. The saved log may be incomplete; the API is the record.
+**An interrupt of `run_chain` sets the STOP flag by itself, after the teardown.** `run_chain` (0.5) installs a trap on INT, TERM and HUP for the one pipeline it runs and removes it when the pipeline ends, so nothing lingers in your login shell and `window_clear` has no trap to remove. The order is fixed by how bash treats traps: the trap runs only **after** the foreground pipeline has finished, so `ga_chain.py`'s own handler raises `KeyboardInterrupt`, its `finally:` teardown runs (to the end, if you pressed Ctrl-C once) with `tee -i` still holding the log open, and only then does `run_chain` record `INTERRUPTED <chain> (rc=...)` in the flag. The shell never kills or outruns the script. The trap does one more job that matters as much: without any trap, an **interactive bash 5.x aborts `run_chain` at once** when the chain dies of SIGINT, so the lines that record the flag never run (measured, see 0.5); with the trap the function survives and records it. Because an interactive shell often never receives the signal itself (the chain runs in its own process group), `run_chain` also treats an exit status of 129, 130 or 143 as an interrupt. Step W6 and W7 tell an interrupt from a failure by the word `INTERRUPTED` at the start of the flag line, versus `<chain> rc=N` or `... failure marker`.
+
+**A second Ctrl-C is not absorbed, on purpose.** It reaches `ga_chain.py` directly and raises `KeyboardInterrupt` again inside the `finally:`, which **cuts the teardown short** (measured on the stub: after the second Ctrl-C the remaining teardown lines never printed). The shell could only intercept it by running the chain in its own process group and forwarding the first signal by hand; that is an untested process-group arrangement standing between you and a billable teardown, and I did not build it. So: **press Ctrl-C once and wait** for `== <chain> rc=...` and the `WINDOW STOP: INTERRUPTED` line. If you pressed it twice, the flag is still set, and the rule below applies with full force.
+
+**Limits of the trap, stated plainly.** (1) An interrupt **before** the chain starts (during `window_guard` or `eso_fresh`) is not covered, but nothing billable has been created then. (2) A terminal closing (HUP) or a `kill` (TERM) of the whole group also kills `redact` and `tee`, which ignore only INT, so the log and the teardown output can be lost; the flag is still set in the non-interactive test, but whether a **closed terminal** leaves a shell alive to write it was not tested. (3) A `kill` aimed only at the shell is deferred until the chain ends. (4) A script that catches the interrupt and exits 1 is recorded as an ordinary `rc=1` failure with a flag: still stopped, only not labelled. (5) The trap was tested against a stub of `ga_chain.py`, not against `ga_chain.py` or a real teardown.
+
+**After any interrupted run (Ctrl-C, a closed terminal, a killed shell), do not start the next chain.** For a Ctrl-C through `run_chain` the flag is already set; check with `cat ~/aruba-window-logs/STOP`. If the shell itself died, or the interrupt was outside `run_chain` (a hand-run script), set it yourself: `window_stop "interrupted <chain>"`. Then go to Step W6 and run all of 6.1 to 6.3 by hand, and treat every resource that chain creates as possibly still alive until you have seen a 404 or an absent list entry for it. The saved log may be incomplete; the API is the record.
 
 ### Step W2B: `cloudserver`'s two hard prerequisites (seconds; reads the cluster, no Aruba credential)
 
@@ -628,7 +659,7 @@ fi
 if window_ok; then echo "W5 finished with no STOP."; else echo "W5 STOPPED: $(cat "$(window_stop_file)")"; fi
 ```
 
-Each `break` still ends its loop, but it is no longer the only thing between a failure and the next billable create: `run_chain` itself refuses. Each chain's teardown runs from a `finally`, so a failure still removes what that chain created; that does not make starting the next chain safe. If you interrupt a run with Ctrl-C, set the flag by hand (`window_stop "interrupted"`) and follow the "after any interrupted run" rule in W2A: the `finally` teardown is not guaranteed to complete (see the residual risk there).
+Each `break` still ends its loop, but it is no longer the only thing between a failure and the next billable create: `run_chain` itself refuses. Each chain's teardown runs from a `finally`, so a failure still removes what that chain created; that does not make starting the next chain safe. A Ctrl-C through `run_chain` sets the flag by itself, after the teardown (see W2A, including why a second Ctrl-C is not absorbed); follow the "after any interrupted run" rule there, because the `finally` teardown is not guaranteed to complete (see the residual risk).
 
 **ExternalSecret health, between chains.** The token lasts about an hour and the ExternalSecret refreshes it every 20 minutes (`eso/externalsecret.yaml`), while this window is up to 15 chains of tens of minutes each. `ga_chain.py`'s `api()` re-reads the Secret once on a 401 and replays the call, which **assumes ESO is still running**; with a stalled ESO, teardown DELETEs and the residue check answer 401 and leave fates unknown mid-window. So `run_chain` calls `eso_fresh` before every chain: the `ExternalSecret` named by `$ARUBA_ES` (default: the Secret's name, `arubacloud-token`, which is what `eso/externalsecret.yaml` calls it) must have `Ready=True` **and** a `status.refreshTime` no older than `ESO_MAX_AGE` seconds (default 1800, so it fails if two refreshes were missed). A stalled controller can leave `Ready=True` for a long time, which is why the age is checked as well. If it fails, a STOP is recorded **before** the next chain starts anything. **Limits, stated plainly:** this checks *between* chains, not during one, so a single chain that runs past the token's life is still exposed (the 401 re-read in `api()` is then the only protection); it reads the standard `Ready` condition and `refreshTime` fields, which I did not verify against a live object; and a green check does not prove the Secret's token is accepted by Aruba, which only W2's GET does.
 
