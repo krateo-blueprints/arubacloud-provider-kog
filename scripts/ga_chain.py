@@ -96,6 +96,19 @@ def kubectl(*args, check=False, stdin=None):
 _TOKEN = None
 
 
+class TokenUnavailable(Exception):
+    """The credential could not be read. An ORDINARY exception, on purpose.
+
+    token() used to raise SystemExit, which is not an Exception: the teardown's
+    `except Exception   # never block the teardown` did not catch it, so a failed Secret
+    read mid-teardown (api() re-reads it on every 401) abandoned the loop at the current
+    resource and left every remaining billable CR undeleted, with no inventory. Same
+    class as the BrokenPipeError _PipeSafeStream absorbs, through a different exception
+    type. It is converted to a clean process exit in exactly one place, the `__main__`
+    block, after any teardown has run.
+    """
+
+
 def token(force=False):
     """Read the ESO-managed Secret, which is the only copy anything keeps fresh.
 
@@ -121,7 +134,7 @@ def token(force=False):
     # exist` -- a message about the credential for a failure about the cluster, which cost
     # a measurement on the upgrade axis. KUBE_CONTEXT defaults to a kind context, so any
     # caller against a different cluster that forgets to set it lands here.
-    raise SystemExit(
+    raise TokenUnavailable(
         f"no token in {TOKEN_SECRET_NS}/{TOKEN_SECRET} via context '{CONTEXT}'"
         + (f": {r.stderr.strip()[:200]}" if r.stderr.strip() else
            " (the Secret read returned nothing; KUBE_CONTEXT is "
@@ -1329,6 +1342,97 @@ def verify_delete(kind, name, url, wait_timed_out, unconfirmed, unattributed,
                             f"— the resource was NOT verified"))
 
 
+def teardown_one(kind, name, url, readable_before, unconfirmed, unattributed):
+    """Delete one CR and prove its upstream resource gone. May raise; teardown_all is
+    what makes a raise from here unable to stop the deletions that follow."""
+    r = kubectl("delete", f"{kind}.{GROUP}", name, "-n", NS,
+                "--wait=true", f"--timeout={TIMEOUT}s")
+    out = (r.stdout + r.stderr).strip().splitlines()
+    print("   ", out[-1][:160] if out else "(no output)")
+    # Did the CONTROLLER release the finalizer within the timeout? If
+    # `kubectl delete --wait` timed out, it did not -- and a later 404 then
+    # proves only that the resource is GONE, not that this controller
+    # removed it. Tonight that distinction was the entire finding: the
+    # delegated delete sent nothing across 23 attempts, I removed the server
+    # by hand to stop it billing, the verify loop saw 404 on its 7th check,
+    # and the run printed "delete verified" and exited 0. The harness
+    # recorded the defect it had just produced as a success.
+    wait_timed_out = "timed out waiting for the condition" in (
+        r.stdout + r.stderr)
+
+    # Prove the DELETE individually, here, while this resource's parent is
+    # still alive. The residue check at the end cannot do it: by then the
+    # parent is gone too, and a child that vanished with its parent is
+    # indistinguishable from one the controller actually deleted. That
+    # distinction is the whole difference between "delete proven" and
+    # "delete assumed" for every resource that hangs off another.
+    #
+    # Wrapped, and deliberately so: the first version of this check raised
+    # on a bad path expansion and ABORTED THE REST OF THE TEARDOWN, leaving
+    # a live Dbaas billing. A verification step must never be able to stop
+    # the deletions it is verifying -- the whole point of this block is to
+    # report, and a reporter that can halt the cleanup is worse than no
+    # reporter at all.
+    verify_delete(kind, name, url, wait_timed_out,
+                  unconfirmed, unattributed,
+                  seen_readable=url in readable_before)
+
+
+def teardown_all(created, self_urls, readable_before, unconfirmed, unattributed):
+    """Delete every created CR, reverse dependency order; return a deferred exception.
+
+    NOTHING raised by one resource's teardown may stop the next resource's: this is the
+    only thing standing between a failed step and a billable resource left running. So
+    the catch is BaseException, not Exception -- the first version caught Exception and
+    a SystemExit from token() (a failed credential read) walked straight through it, then
+    BrokenPipeError the same way. Every failure becomes an `unconfirmed` entry, which is
+    the inventory of what was NOT proven deleted and reaches the exit code through
+    teardown_rc_for.
+
+    A control-flow exception (SystemExit, KeyboardInterrupt) is not swallowed: the first
+    one is RETURNED so the caller re-raises it once the whole teardown, the inventory
+    and the Secret cleanup are done. An operator interrupt therefore still ends the run;
+    it just cannot end it before the deletes it was asked to survive.
+    """
+    deferred = None
+    for kind, name in reversed(created):
+        print(f"--- deleting {kind}/{name}")
+        url = self_urls.get(name)
+        try:
+            teardown_one(kind, name, url, readable_before, unconfirmed, unattributed)
+        except BaseException as e:
+            print(f"    teardown of {kind}/{name} raised {type(e).__name__}: {e} -- "
+                  f"continuing with the remaining resources", file=sys.stderr)
+            unconfirmed.append((kind, name, url,
+                                f"its teardown raised {type(e).__name__}: {e} — the "
+                                f"delete was NOT confirmed and the resource may still "
+                                f"be running"))
+            if not isinstance(e, Exception) and deferred is None:
+                deferred = e
+    return deferred
+
+
+def ignore_signals_for_teardown():
+    """Replace the raise-on-signal handler with one that only RECORDS; return the list.
+
+    main()'s handler turns the first SIGTERM/SIGINT/SIGHUP into the KeyboardInterrupt
+    that makes the `finally:` teardown run. A second signal arriving inside that block
+    would raise again and abandon the remaining deletions, so the teardown installs this
+    first. It must not print (a print inside a handler can re-enter the stream the
+    interrupted print was using); the caller reports the recorded signals afterwards.
+    """
+    got = []
+
+    def _record(signum, frame):
+        got.append(signum)
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        try:
+            signal.signal(sig, _record)
+        except Exception:
+            pass
+    return got
+
+
 def flag_residue(problems, message):
     """The ONLY way to say "resources may remain": prints it AND records it.
 
@@ -1412,7 +1516,7 @@ def self_test():
     Each arm is a control that FAILS if the unreadable-field fix is reverted. The number of
     arms run is asserted, so a self-test that silently skips arms cannot report success.
     """
-    EXPECTED_ARMS = 41
+    EXPECTED_ARMS = 45
     results = []
 
     def arm(name, fn):
@@ -1877,6 +1981,148 @@ def self_test():
         arm("drift poll: every GET non-200 -> None (skipped), no NameError", poll_all_non200)
         arm("drift poll: a real read of non-empty tags -> False, tags named", poll_still_drifted)
         arm("GA_DRIFT line parses to the numbers it was built from", line_roundtrip)
+        def token_failure_is_catchable():
+            # FIXTURE: kubectl stubbed to fail, as when the context is wrong or the Secret
+            # is gone. CONTROL first: the same stub succeeding must still return a token.
+            import types
+            real_k, real_t = globals()["kubectl"], globals()["_TOKEN"]
+            try:
+                globals()["_TOKEN"] = None
+                globals()["kubectl"] = lambda *a, **k: types.SimpleNamespace(
+                    returncode=0, stdout=base64.b64encode(b"tok-123").decode(), stderr="")
+                assert token(force=True) == "tok-123", "control: a readable Secret"
+                globals()["kubectl"] = lambda *a, **k: types.SimpleNamespace(
+                    returncode=1, stdout="", stderr="no such context")
+                try:
+                    token(force=True)
+                except Exception as e:      # NOT SystemExit: that is the defect
+                    assert isinstance(e, TokenUnavailable), type(e)
+                    assert "tok-123" not in str(e), "the message carries the credential"
+                else:
+                    raise AssertionError("token() did not raise")
+                assert not issubclass(TokenUnavailable, SystemExit)
+            finally:
+                globals()["kubectl"], globals()["_TOKEN"] = real_k, real_t
+
+        def _run_teardown_all(kubectl_fn, api_fn, created):
+            import contextlib, io
+            real_t, real_s, real_k, real_a = (time.time, time.sleep, globals()["kubectl"],
+                                              globals()["api"])
+            real_dvs = globals()["DELETE_VERIFY_SECONDS"]
+            clock = [1000.0]
+            time.time = lambda: clock[0]
+            time.sleep = lambda n: clock.__setitem__(0, clock[0] + n)
+            globals()["kubectl"], globals()["api"] = kubectl_fn, api_fn
+            globals()["DELETE_VERIFY_SECONDS"] = 30
+            unc, una, out, err = [], [], io.StringIO(), io.StringIO()
+            try:
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    urls = {n: f"/x/{n}" for _, n in created}
+                    # every URL "was seen to work before", so a 404 is a real confirmation
+                    deferred = teardown_all(created, urls, set(urls.values()), unc, una)
+            finally:
+                time.time, time.sleep = real_t, real_s
+                globals()["kubectl"], globals()["api"] = real_k, real_a
+                globals()["DELETE_VERIFY_SECONDS"] = real_dvs
+            return deferred, unc, una, err.getvalue()
+
+        def teardown_survives_control_flow_exceptions():
+            import types
+            created = [("Vpc", "a"), ("Subnet", "b"), ("Vm", "c")]   # deleted c, b, a
+            deleted = []
+
+            def k(*a, **kw):
+                if a[0] == "delete":
+                    deleted.append(a[2])
+                return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+            gone = lambda m, u, body=None, _retried=False: (404, None)
+            # CONTROL: nothing raises -> every CR attempted, no inventory, no deferred.
+            d, unc, una, err = _run_teardown_all(k, gone, created)
+            assert d is None and unc == [] and deleted == ["c", "b", "a"], (d, unc, deleted)
+            # The defect: b's check raises what token() used to raise (SystemExit), and
+            # c's what the stream could (BrokenPipeError). a must STILL be deleted.
+            deleted.clear()
+
+            def api_x(m, u, body=None, _retried=False):
+                if u.endswith("/c"):
+                    raise BrokenPipeError("pipe")
+                if u.endswith("/b"):
+                    raise SystemExit("no token")
+                return 404, None
+            d, unc, una, err = _run_teardown_all(k, api_x, created)
+            assert deleted == ["c", "b", "a"], f"a later resource was abandoned: {deleted}"
+            assert sorted(n for _, n, _, _ in unc) == ["b", "c"], unc
+            assert teardown_rc_for(unc, una, []) == 1, "inventory did not reach the exit code"
+            assert isinstance(d, SystemExit), f"control-flow exception not deferred: {d!r}"
+            # An operator interrupt is deferred, not swallowed, and not early.
+            deleted.clear()
+            ki = lambda m, u, body=None, _retried=False: (_ for _ in ()).throw(KeyboardInterrupt())
+            d, unc, una, err = _run_teardown_all(k, ki, created)
+            assert isinstance(d, KeyboardInterrupt) and deleted == ["c", "b", "a"], (d, deleted)
+            assert len(unc) == 3 and teardown_rc_for(unc, una, []) == 1
+
+        def teardown_survives_token_failure_through_api():
+            # The REAL path: real api() -> 401 -> token(force=True) -> failed read.
+            import types
+            real_urlopen = urllib.request.urlopen
+            real_t = globals()["_TOKEN"]
+            globals()["_TOKEN"] = "x"
+
+            def urlopen(req, timeout=None):
+                raise urllib.error.HTTPError(req.full_url, 401, "unauthorized", {}, None)
+            urllib.request.urlopen = urlopen
+            deleted = []
+
+            def k(*a, **kw):
+                if a[0] == "delete":
+                    deleted.append(a[2])
+                    return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+                return types.SimpleNamespace(returncode=1, stdout="", stderr="ctx gone")
+            try:
+                d, unc, una, err = _run_teardown_all(
+                    k, globals()["api"], [("Vpc", "a"), ("Subnet", "b")])
+            finally:
+                urllib.request.urlopen = real_urlopen
+                globals()["_TOKEN"] = real_t
+            assert deleted == ["b", "a"], deleted
+            assert d is None and len(unc) == 2 and teardown_rc_for(unc, una, []) == 1, (d, unc)
+            assert "Bearer" not in err
+
+        def second_signal_does_not_interrupt_teardown():
+            import os
+            saved = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGINT,
+                                                      signal.SIGHUP)}
+
+            def _raise(signum, frame):
+                raise KeyboardInterrupt(f"received signal {signum}")
+            try:
+                for s in saved:
+                    signal.signal(s, _raise)
+                # CONTROL: with main()'s handler a signal DOES raise (the instrument works).
+                try:
+                    os.kill(os.getpid(), signal.SIGTERM)
+                    time.sleep(0.05)
+                except KeyboardInterrupt:
+                    pass
+                else:
+                    raise AssertionError("control: the raising handler did not raise")
+                got = ignore_signals_for_teardown()
+                for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGTERM):
+                    os.kill(os.getpid(), s)
+                time.sleep(0.05)     # delivery is asynchronous to the Python-level handler
+                assert len(got) == 4, got
+            finally:
+                for s, h in saved.items():
+                    signal.signal(s, h)
+
+        arm("token(): a failed Secret read raises a catchable TokenUnavailable, not SystemExit",
+            token_failure_is_catchable)
+        arm("teardown: SystemExit/BrokenPipe/KeyboardInterrupt in one resource never skips the "
+            "rest; inventory reaches rc", teardown_survives_control_flow_exceptions)
+        arm("teardown: a real api() 401 with an unreadable Secret leaves no CR undeleted",
+            teardown_survives_token_failure_through_api)
+        arm("teardown: signals after the first are recorded, not raised, and the control "
+            "raises", second_signal_does_not_interrupt_teardown)
         arm("delete path: a kind with a delete verb is not refused", deletable_verb)
         arm("delete path: CloudServer (deleteApiRef, NO delete verb) is NOT refused -- the trap",
             cloudserver_deleteapiref_no_delete_verb_not_refused)
@@ -2238,6 +2484,21 @@ def main():
         drift_rc = 0 if all(v is not False for v in drift_results.values()) else 1
 
     finally:
+        # FIRST, before anything that can take time: stop a further signal from raising
+        # inside this block. The handler above turned the FIRST signal into the
+        # KeyboardInterrupt that brought us here; left installed, a second one raises
+        # again inside the teardown and abandons the remaining deletions of billable
+        # resources. The teardown is the one section that must not be interruptible by
+        # a signal, so from here the handler only RECORDS (it must not print: a print
+        # inside a handler can re-enter the stream the interrupted print was using).
+        # Still available to an operator who really means it: SIGQUIT (Ctrl-\) and
+        # SIGKILL are untouched. Every wait in the teardown is bounded
+        # (--timeout=TIMEOUT, DELETE_VERIFY_SECONDS), so "wait" has an end.
+        # docs/credential-window-runbook.md still says a second Ctrl-C "cuts the
+        # teardown short"; that was true before this and describes the old behaviour.
+        signals_during_teardown = ignore_signals_for_teardown()
+        deferred = None
+
         # Before the first teardown print: see _PipeSafeStream. Installed here rather
         # than at startup so a closed pipe during the run itself still fails loudly.
         sys.stdout = _PipeSafeStream(sys.stdout)
@@ -2293,39 +2554,8 @@ def main():
                 if read_ok_before(_u):
                     readable_before.add(_u)
             print("\n=== teardown (reverse dependency order) ===")
-            for kind, name in reversed(created):
-                print(f"--- deleting {kind}/{name}")
-                r = kubectl("delete", f"{kind}.{GROUP}", name, "-n", NS,
-                            "--wait=true", f"--timeout={TIMEOUT}s")
-                out = (r.stdout + r.stderr).strip().splitlines()
-                print("   ", out[-1][:160] if out else "(no output)")
-                # Did the CONTROLLER release the finalizer within the timeout? If
-                # `kubectl delete --wait` timed out, it did not -- and a later 404 then
-                # proves only that the resource is GONE, not that this controller
-                # removed it. Tonight that distinction was the entire finding: the
-                # delegated delete sent nothing across 23 attempts, I removed the server
-                # by hand to stop it billing, the verify loop saw 404 on its 7th check,
-                # and the run printed "delete verified" and exited 0. The harness
-                # recorded the defect it had just produced as a success.
-                wait_timed_out = "timed out waiting for the condition" in (
-                    r.stdout + r.stderr)
-
-                # Prove the DELETE individually, here, while this resource's parent is
-                # still alive. The residue check at the end cannot do it: by then the
-                # parent is gone too, and a child that vanished with its parent is
-                # indistinguishable from one the controller actually deleted. That
-                # distinction is the whole difference between "delete proven" and
-                # "delete assumed" for every resource that hangs off another.
-                #
-                # Wrapped, and deliberately so: the first version of this check raised
-                # on a bad path expansion and ABORTED THE REST OF THE TEARDOWN, leaving
-                # a live Dbaas billing. A verification step must never be able to stop
-                # the deletions it is verifying -- the whole point of this block is to
-                # report, and a reporter that can halt the cleanup is worse than no
-                # reporter at all.
-                verify_delete(kind, name, self_urls.get(name), wait_timed_out,
-                              unconfirmed, unattributed,
-                              seen_readable=self_urls.get(name) in readable_before)
+            deferred = teardown_all(created, self_urls, readable_before,
+                                    unconfirmed, unattributed)
 
             print("\n=== residue check (ground truth, async deletion allowed for) ===")
             # Match leftovers by ID, not by name. A fixture name is not unique on the
@@ -2340,8 +2570,19 @@ def main():
             # but whose id was never captured (a create that timed out before the id
             # could be read); there, a same-named pre-existing resource is the lesser
             # risk against missing a genuine leak.
-            left = residue_check(chain.get("residue", []), variables, ids, created,
-                                 readable_before, residue_problems)
+            left = []
+            try:
+                left = residue_check(chain.get("residue", []), variables, ids, created,
+                                     readable_before, residue_problems)
+            except BaseException as e:
+                # An unreadable credential (or anything else) mid-check is NOT a clean
+                # bill: record it where the exit code reads it, and carry on to the
+                # Secret cleanup. Control-flow exceptions are deferred, as in teardown_all.
+                flag_residue(residue_problems,
+                             f"the residue check itself raised {type(e).__name__}: {e} "
+                             f"-- NOT a clean bill; resources may remain")
+                if not isinstance(e, Exception) and deferred is None:
+                    deferred = e
 
             # CROSS-CHECK the two instruments against each other. The per-resource
             # check above does an item GET while the parent is alive; the residue
@@ -2371,7 +2612,13 @@ def main():
                     # the item GET read 200 at ~23:32 and the listing was empty at
                     # ~23:41, nine minutes later, because the delete had succeeded in
                     # between. So RE-READ THE ITEM NOW and compare like with like.
-                    code_now, _ = api("GET", url)
+                    try:
+                        code_now, _ = api("GET", url)
+                    except Exception as e:
+                        print(f"    {kind}/{name}: item GET raised {type(e).__name__}: "
+                              f"{e} -- cannot compare instruments; treat as unread.",
+                              file=sys.stderr)
+                        continue
                     if code_now == 404:
                         print(f"    resolved since teardown: {kind}/{name} (id={rid}) "
                               f"read 200 during its own delete but is 404 now — it went "
@@ -2419,6 +2666,19 @@ def main():
             # a live billable run, which is the only reason I saw it.
             teardown_rc = 1
 
+        if signals_during_teardown:
+            print(f"\n    {len(signals_during_teardown)} signal(s) "
+                  f"({sorted(set(signals_during_teardown))}) arrived during the teardown "
+                  f"and were ignored so it could finish. The teardown ran to its end.",
+                  file=sys.stderr)
+
+        if deferred is not None:
+            # A SystemExit / KeyboardInterrupt raised inside the teardown: everything
+            # above has now run (every delete, the inventory, the Secrets, the rc), so it
+            # may end the run. Raising here is not a `return`: it does not hide the
+            # failure, it is the failure.
+            raise deferred
+
     # The attempt census, printed unconditionally. A transport-failure count without
     # a denominator is not a rate, and the per-resource lines above only appear when a
     # state CHANGES -- so the failures are visible and the successes are not. This is
@@ -2431,4 +2691,9 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main() or 0)
+    try:
+        sys.exit(main() or 0)
+    except TokenUnavailable as _e:
+        # The one place a credential failure becomes a process exit: any teardown in
+        # main()'s `finally:` has already run to the end by the time it gets here.
+        sys.exit(f"{_e}")
