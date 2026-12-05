@@ -1,0 +1,123 @@
+---
+type: Runbook
+title: oasgen-provider pin plan
+description: Which oasgen-provider version this repo pins, the two-step path forward, and the evidence each step rests on.
+tags: [aruba, kog, oasgen-provider, pin, upgrade]
+timestamp: 2026-12-05T00:00:00Z
+---
+
+# The oasgen-provider pin, and the path forward
+
+The pinned version lives in one place: `PIN="${OASGEN_VERSION:-0.84.0}"` in
+`scripts/pin_verify.sh`. Nothing else in the repo names a version, so this document is the only
+record of *why* that number is what it is and what it moves to next.
+
+**Current pin: `0.84.0`.** Moved there on 2026-11-18 on three measured axes.
+
+## The two steps
+
+| step | target | status |
+|---|---|---|
+| one | `0.86.0` | not yet run |
+| two | `1.8.3` | re-targeted from `1.8.2` on 2026-12-05 |
+
+Step two was `1.8.2` until 2026-12-05. **The reasoning that kept it there was wrong and is
+retracted here rather than quietly replaced:** the argument was "1.8.3 does not resolve #1093, so
+1.8.2 remains step two". That does not follow. Both versions carry the same plumbing
+(`v1.116.0` for rest-dynamic-controller, `v1.102.0` for oasgen-provider — byte-identical go.mod
+lines), so #1093 is unresolved in *both* and is **neutral between them**. "1.8.3 does not fix it"
+had been read as "1.8.3 is worse on it". **A defect shared by two candidates is not a
+differentiator.**
+
+## Why `1.8.3` rather than `1.8.2`
+
+There is no axis on which `1.8.2` is better, which makes this a dominance argument rather than a
+preference:
+
+| axis | 1.8.2 | 1.8.3 | effect here |
+|---|---|---|---|
+| plumbing pins | v1.116.0 / v1.102.0 | byte-identical | #1093 neutral |
+| #1080 "findby unresolvable" observe path | asserts up-to-date without comparing | compares | **inert** — see below |
+| #1080 "nil response body" observe path | asserts up-to-date without comparing | compares | can only **add** a comparison |
+| #1084 generated CRD `categories` | `[<kind>, restresources, rr]` | `[restresources, rdr]` | **no exposure** — see below |
+| #1092 bare `oneOf`/`anyOf` | — | emits a `warning` entry | **cannot occur** — see below |
+
+### #1080, and why half of it is inert here
+
+`1.8.3` makes the spec-change assessment run on two observe paths that previously returned
+up-to-date without comparing anything.
+
+The first fires when the findby API call cannot be found. **It cannot fire for any of our
+resources.** Every restdefinition's findby `method` + `path` was resolved against the vendored
+documents' `paths` maps — not merely checked for the presence of a `findby` action, because
+*declaring* a findby and the call being *findable* are different claims:
+
+```
+findby declared                      36 / 36
+resolvable in exactly one document   36 / 36   (with the declared GET verb)
+resolvable in no document             0
+```
+
+The second fires when a GET returns a nil body, which the controller was treating as agreement.
+**Whether this reaches us is not determinable from the OAS** — it depends on what Aruba actually
+sends. It is the one axis still unmeasured, and it is answered by capturing one raw GET body per
+runnable resource. Because #1080 can only add comparisons and never remove them, this affects *how
+much* `1.8.3` helps, not whether it beats `1.8.2`.
+
+### #1084 changes CRD short names, and a short name in automation is the real risk
+
+```
+1.8.2 emitted   [<kind>, restresources, rr]   [<kind>, restconfigs, rc]
+1.8.3 emitted   [restresources, rdr]          [restconfigs, rdc]
+```
+
+Three changes: the kind name is dropped, `rr` becomes `rdr`, and `rc` becomes `rdc`. The last is a
+genuine collision — `rc` is the core short name of `replicationcontrollers`, so `kubectl get rc`
+was returning generated resources beside core ones.
+
+**`kubectl get rr` against a renamed category returns empty rather than erroring**, so a script
+built on a short name loses its resources silently. This repo has no exposure: `rr`, `rdr` and
+`restconfigs` appear nowhere, and the scripts name resources fully qualified
+(`arubacloud.ogen.krateo.io`) or discover them with `api-resources --api-group=`. **Keep it that
+way — a short name is a UI affordance, and using one in automation couples a script to a constant
+the generator owns.**
+
+**Carry this caveat into step two:** `#1084` means the "36 CRDs render byte-identical" control used
+for the `1.8.2` assessment **will not reproduce at `1.8.3`**. The CRDs change by design. Anyone
+re-running that control must confirm the diff is confined to `categories` before reading it as
+drift.
+
+### #1092 cannot occur against these documents
+
+The new `warning` entry is emitted for a bare `oneOf`/`anyOf`. There are **zero** `oneOf` or
+`anyOf` constructs in any of the 13 vendored documents. Since
+[the OAS is never modified](oas-patches.md), that stays true.
+
+Related: the warning is currently emitted twice for a single field (an upstream double-emission).
+It cannot reach us at zero occurrences, but **a gate that counts warnings rather than reading
+`errors[].severity` would over-report** — worth knowing if such a gate is ever added.
+
+## Versions to avoid
+
+A retraction gate runs before every pin verification and asks upstream directly, so this list is a
+convenience and not the authority:
+
+- **`0.66.0`** — deliberately skipped: a write loop delivering 2839 updates.
+- **`0.92.0` and `0.93.0`** — step two must never land on these.
+- Retracted as of 2026-12-05: `0.53.0`, `0.54.0`, `0.66.0`, `0.69.0`, `0.70.0`, `0.77.0`,
+  `0.83.0`, `0.85.0`, `0.85.1`, `0.91.0`, `1.0.1`, `1.8.0`.
+
+**`0.83.0` and `0.91.0` are absent from the registry while `0.83.1` and `0.91.1` pull normally**, so
+there is no gap in the pinnable sequence — an earlier claim of one was wrong.
+
+## Verifying a pin
+
+`scripts/pin_verify.sh` builds a cluster, installs the pinned stack and drives a chain through it.
+Two things about it are easy to get wrong:
+
+- **It refuses to start without the chain's required variables**, deliberately, so that a credential
+  window is not spent on an unset variable. `SKIP_CHAIN=1` bypasses that and stops after the
+  cluster is ready.
+- **`CLUSTER_PROVIDER=kind` enforces a host-load gate; `gke` skips it** because the compute is
+  remote. On a loaded workstation the kind path will wait and then fail by design, and GKE is the
+  intended escape — at real cost, and the cluster must be deleted afterwards.
