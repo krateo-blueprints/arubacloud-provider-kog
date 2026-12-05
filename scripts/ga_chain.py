@@ -1015,13 +1015,56 @@ def drift_check(kind, name, url, spec=None, drift_body=None, drift_assert=None):
     return False
 
 
+def drift_tally(observed, drift_results):
+    """Count the four drift outcomes over the resources that were actually observed.
+
+    `drift_check` returns True (corrected), False (not corrected) or None (SKIPPED), and a
+    chain resource with no `drift:` key never calls it at all. The exit code folds all of
+    that into one bit that fails only on False, so a run in which NOTHING was drift-tested
+    exits 0 exactly like one where everything was corrected. These counts are what lets a
+    caller say which of the two happened. `observed` is the chain resources that reached
+    Ready (billable ones skipped without --with-billable are not in it); `drift_results`
+    is keyed "Kind/name". Returns corrected/failed/skipped/undeclared/total.
+    """
+    corrected = sum(1 for v in drift_results.values() if v is True)
+    failed = sum(1 for v in drift_results.values() if v is False)
+    skipped = sum(1 for v in drift_results.values() if v is None)
+    undeclared = sum(1 for r in observed if not r.get("drift"))
+    return {"corrected": corrected, "failed": failed, "skipped": skipped,
+            "undeclared": undeclared, "total": len(observed)}
+
+
+def drift_tally_consistent(t):
+    """The four counts must add up to the total; anything else is a bug in the tally."""
+    return t["corrected"] + t["failed"] + t["skipped"] + t["undeclared"] == t["total"]
+
+
+# Machine-readable drift line. Why it exists: the exit code is the whole verdict of this
+# script and it cannot tell "drift corrected" from "drift never tested" (SKIPPED and
+# undeclared both pass, deliberately: a transport-level skip is not a drift failure). A
+# shell caller such as upgrade_axis.sh would otherwise have to claim drift coverage from
+# an exit code that does not carry it. One line, `GA_DRIFT k=N ...`, printed at the end of
+# the observe phase; a caller greps `^GA_DRIFT ` and, if the line is ABSENT (the run died
+# before the summary), must treat drift as NOT established.
+def drift_line(t):
+    return ("GA_DRIFT corrected=%(corrected)d failed=%(failed)d skipped=%(skipped)d "
+            "undeclared=%(undeclared)d total=%(total)d" % t)
+
+
+def parse_drift_line(line):
+    """Inverse of drift_line, for the self-test (shell callers parse it with sed)."""
+    parts = line.split()
+    assert parts and parts[0] == "GA_DRIFT", f"not a GA_DRIFT line: {line!r}"
+    return {k: int(v) for k, v in (p.split("=", 1) for p in parts[1:])}
+
+
 def self_test():
     """Offline controls for the field-reading helpers and the adopt functions.
 
     Each arm is a control that FAILS if the unreadable-field fix is reverted. The number of
     arms run is asserted, so a self-test that silently skips arms cannot report success.
     """
-    EXPECTED_ARMS = 9
+    EXPECTED_ARMS = 15
     results = []
 
     def arm(name, fn):
@@ -1114,6 +1157,39 @@ def self_test():
             state["get"] = (200, {"values": items})
             adopt_assert("K", "n", "A", pre, "/c", "metadata.id", "metadata.name", "web-1", ad)
 
+        def tally_all_four():
+            obs = [{"kind": "A", "name": "a", "drift": "/x"}, {"kind": "B", "name": "b", "drift": "/x"},
+                   {"kind": "C", "name": "c", "drift": "/x"}, {"kind": "D", "name": "d", "drift": "/x"},
+                   {"kind": "E", "name": "e"}, {"kind": "F", "name": "f"}]
+            res = {"A/a": True, "B/b": True, "C/c": False, "D/d": None}
+            t = drift_tally(obs, res)
+            want = {"corrected": 2, "failed": 1, "skipped": 1, "undeclared": 2, "total": 6}
+            assert t == want, f"{t} != {want}"
+
+        def tally_empty():
+            t = drift_tally([], {})
+            assert t["corrected"] == 0 and t["total"] == 0, f"empty reported corrected: {t}"
+
+        def tally_single_none():
+            t = drift_tally([{"kind": "A", "name": "a", "drift": "/x"}], {"A/a": None})
+            assert t["corrected"] == 0 and t["skipped"] == 1, f"None counted as corrected: {t}"
+
+        def tally_single_true():
+            t = drift_tally([{"kind": "A", "name": "a", "drift": "/x"}], {"A/a": True})
+            assert t["corrected"] == 1 and t["skipped"] == t["failed"] == t["undeclared"] == 0, t
+
+        def tally_consistency():
+            good = {"corrected": 1, "failed": 1, "skipped": 1, "undeclared": 1, "total": 4}
+            assert drift_tally_consistent(good), "a consistent tally was rejected"
+            bad = dict(good, total=5)  # planted inconsistency
+            assert not drift_tally_consistent(bad), "planted inconsistency was NOT caught"
+
+        def line_roundtrip():
+            t = {"corrected": 5, "failed": 0, "skipped": 2, "undeclared": 3, "total": 10}
+            line = drift_line(t)
+            assert line == "GA_DRIFT corrected=5 failed=0 skipped=2 undeclared=3 total=10", line
+            assert parse_drift_line(line) == t, "line did not parse back to the same counts"
+
         arm("wrong field path over a non-empty collection -> InstrumentError, not empty", wrong_path)
         arm("wrong idp -> InstrumentError, not the string 'None', not ADOPTION FAILED", wrong_idp)
         arm("type-tolerant: integer 123 matches wanted '123'", type_tolerant)
@@ -1123,6 +1199,12 @@ def self_test():
         arm("mixed collection -> readable ones returned, nothing raises", mixed)
         arm("empty collection -> no InstrumentError", empty)
         arm("happy path: pre-create finds id, adopt_assert passes", happy_path)
+        arm("drift tally: all four outcomes counted from a synthetic chain", tally_all_four)
+        arm("drift tally: no resources -> nothing corrected", tally_empty)
+        arm("drift tally: a single None (SKIPPED) is not corrected", tally_single_none)
+        arm("drift tally: a single True is corrected, nothing else", tally_single_true)
+        arm("drift tally: counts sum to total; a planted inconsistency is caught", tally_consistency)
+        arm("GA_DRIFT line parses to the numbers it was built from", line_roundtrip)
     finally:
         globals()["api"], time.sleep = real_api, real_sleep
 
@@ -1370,6 +1452,12 @@ def main():
         print(f"\nRESULT: {len(created)} resources {verb}")
         for k, v in drift_results.items():
             print(f"  drift {k}: {'ok' if v else ('SKIPPED' if v is None else 'FAILED')}")
+        observed = [r for r in chain["resources"] if (r["kind"], r["name"]) in set(created)]
+        tally = drift_tally(observed, drift_results)
+        assert drift_tally_consistent(tally), f"drift tally does not add up: {tally}"
+        print("  drift summary: %(corrected)d corrected, %(failed)d failed, %(skipped)d skipped, "
+              "%(undeclared)d undeclared (no drift: key) of %(total)d observed" % tally)
+        print(drift_line(tally))
         # NOT `return`: the teardown in the finally below computes its own
         # verdict, and returning here would run it and then discard it.
         drift_rc = 0 if all(v is not False for v in drift_results.values()) else 1
