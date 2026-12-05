@@ -842,6 +842,33 @@ def _drift_explicit(kind, name, url, body, assertion):
     return False
 
 
+def _await_tags_cleared(kind, name, url):
+    """Poll until the drifted tag is gone. True corrected, False still drifted, None unread.
+
+    `tags` used to be assigned only inside the HTTP-200 branch, so a token that expired
+    mid-wait (every GET non-200), or DRIFT_TIMEOUT=0, reached the final print with `tags`
+    unbound and raised NameError instead of reporting. "Never managed to read it" is not
+    "read it and it was still drifted": it is the probe failing to take a reading, so it
+    is SKIPPED (None), like the unreadable-resource return in drift_check, not a failure.
+    """
+    deadline, tags, read_ok = time.time() + DRIFT_TIMEOUT, None, False
+    while time.time() < deadline:
+        code, cur = api("GET", url)
+        if code == 200 and isinstance(cur, dict):
+            read_ok = True
+            tags = (cur.get("metadata") or {}).get("tags")
+            if tags == []:
+                print(f"    DRIFT CORRECTED for {kind}/{name}")
+                return True
+        time.sleep(20)
+    if not read_ok:
+        print(f"    drift: never got a successful read of {kind}/{name} within "
+              f"{DRIFT_TIMEOUT}s -- correction NOT MEASURED, skipped", file=sys.stderr)
+        return None
+    print(f"    DRIFT NOT CORRECTED for {kind}/{name} (still {tags})", file=sys.stderr)
+    return False
+
+
 def drift_check(kind, name, url, spec=None, drift_body=None, drift_assert=None):
     """Set a tag upstream and require the controller to remove it.
 
@@ -1002,17 +1029,238 @@ def drift_check(kind, name, url, spec=None, drift_body=None, drift_assert=None):
 
     kubectl("annotate", f"{kind}.{GROUP}", name, "-n", NS,
             f"drift-probe={int(time.time())}", "--overwrite")
-    deadline = time.time() + DRIFT_TIMEOUT
-    while time.time() < deadline:
-        code, cur = api("GET", url)
-        if code == 200 and isinstance(cur, dict):
-            tags = (cur.get("metadata") or {}).get("tags")
-            if tags == []:
-                print(f"    DRIFT CORRECTED for {kind}/{name}")
-                return True
-        time.sleep(20)
-    print(f"    DRIFT NOT CORRECTED for {kind}/{name} (still {tags})", file=sys.stderr)
-    return False
+    return _await_tags_cleared(kind, name, url)
+
+
+def drift_tally(observed, drift_results):
+    """Count the four drift outcomes over the resources that were actually observed.
+
+    `drift_check` returns True (corrected), False (not corrected) or None (SKIPPED), and a
+    chain resource with no `drift:` key never calls it at all. The exit code folds all of
+    that into one bit that fails only on False, so a run in which NOTHING was drift-tested
+    exits 0 exactly like one where everything was corrected. These counts are what lets a
+    caller say which of the two happened. `observed` is the chain resources that reached
+    Ready (billable ones skipped without --with-billable are not in it); `drift_results`
+    is keyed "Kind/name". Returns corrected/failed/skipped/undeclared/total.
+    """
+    corrected = sum(1 for v in drift_results.values() if v is True)
+    failed = sum(1 for v in drift_results.values() if v is False)
+    skipped = sum(1 for v in drift_results.values() if v is None)
+    undeclared = sum(1 for r in observed if not r.get("drift"))
+    return {"corrected": corrected, "failed": failed, "skipped": skipped,
+            "undeclared": undeclared, "total": len(observed)}
+
+
+def drift_tally_consistent(t):
+    """The four counts must add up to the total; anything else is a bug in the tally."""
+    return t["corrected"] + t["failed"] + t["skipped"] + t["undeclared"] == t["total"]
+
+
+# Machine-readable drift line. Why it exists: the exit code is the whole verdict of this
+# script and it cannot tell "drift corrected" from "drift never tested" (SKIPPED and
+# undeclared both pass, deliberately: a transport-level skip is not a drift failure). A
+# shell caller such as upgrade_axis.sh would otherwise have to claim drift coverage from
+# an exit code that does not carry it. One line, `GA_DRIFT k=N ...`, printed at the end of
+# the observe phase; a caller greps `^GA_DRIFT ` and, if the line is ABSENT (the run died
+# before the summary), must treat drift as NOT established.
+def drift_line(t):
+    return ("GA_DRIFT corrected=%(corrected)d failed=%(failed)d skipped=%(skipped)d "
+            "undeclared=%(undeclared)d total=%(total)d" % t)
+
+
+def parse_drift_line(line):
+    """Inverse of drift_line, for the self-test (shell callers parse it with sed)."""
+    parts = line.split()
+    assert parts and parts[0] == "GA_DRIFT", f"not a GA_DRIFT line: {line!r}"
+    return {k: int(v) for k, v in (p.split("=", 1) for p in parts[1:])}
+
+
+def self_test():
+    """Offline controls for the field-reading helpers and the adopt functions.
+
+    Each arm is a control that FAILS if the unreadable-field fix is reverted. The number of
+    arms run is asserted, so a self-test that silently skips arms cannot report success.
+    """
+    EXPECTED_ARMS = 18
+    results = []
+
+    def arm(name, fn):
+        try:
+            fn()
+            ok, why = True, ""
+        except AssertionError as e:
+            ok, why = False, str(e)
+        except Exception as e:  # an arm that dies is a failed arm, never a skipped one
+            ok, why = False, f"{type(e).__name__}: {e}"
+        results.append(ok)
+        print("    %s  %s%s" % ("PASS" if ok else "FAIL", name, "" if ok else f"\n          {why}"))
+
+    def raises(exc, fn, needle=None):
+        try:
+            fn()
+        except exc as e:
+            if exc is RuntimeError and isinstance(e, InstrumentError):
+                raise AssertionError(f"raised InstrumentError, expected the finding: {e}")
+            assert needle is None or needle in str(e), f"wrong message: {e}"
+            return
+        raise AssertionError(f"{exc.__name__} was not raised")
+
+    # Stub the three things the adopt functions reach for: the network, the clock, sleep.
+    real_api, real_sleep = globals()["api"], time.sleep
+    state = {"post": (201, {}), "get": (200, {"values": []})}
+
+    def fake_api(method, path, body=None, _retried=False):
+        return state["post"] if method == "POST" else state["get"]
+
+    ad = {"path": "/c", "body": {}, "matchValue": "web-1"}
+    items = [{"metadata": {"id": "A", "name": "web-1"}},
+             {"metadata": {"id": "B", "name": "web-2"}}]
+
+    def precreate(idp="metadata.id", match="metadata.name", listing=None, post=None):
+        state["post"] = post or (201, {})
+        state["get"] = (200, {"values": items if listing is None else listing})
+        return adopt_precreate({"adopt": dict(ad, idPath=idp, match=match)}, {}, {}, "K", "n")
+
+    print("  self-test (no cluster, no network): does the field read DISCRIMINATE?")
+    globals()["api"], time.sleep = fake_api, lambda *_: None
+    try:
+        def wrong_path():
+            raises(InstrumentError, lambda: select_by_field(items, "metadata.nmae", "web-1", "t"))
+            raises(InstrumentError, lambda: precreate(match="metadata.nmae"))
+
+        def wrong_idp():
+            # Found by name, id unreadable: must be InstrumentError, not "None", not ADOPTION FAILED.
+            raises(InstrumentError, lambda: precreate(idp="metadata.nope"))
+            raises(InstrumentError, lambda: precreate(idp="metadata.nope",
+                                                      post=(201, {"metadata": {"name": "web-1"}})))
+            raises(InstrumentError, lambda: adopt_assert("K", "n", "A", None, "/c",
+                                                         "metadata.nope", "metadata.name",
+                                                         "web-1", ad))
+
+        def type_tolerant():
+            got = select_by_field([{"v": 123}], "v", "123", "t")
+            assert got == [{"v": 123}], f"123 did not match '123': {got}"
+            assert field_matches({"v": 123}, "v", "123") is True
+
+        def genuine_nonmatch():
+            got = select_by_field(items, "metadata.name", "nope", "t")
+            assert got == [], f"expected empty, got {got}"
+            assert field_matches(items[0], "metadata.name", "nope") is False
+
+        def genuine_duplicate():
+            dup = items + [{"metadata": {"id": "C", "name": "web-1"}}]
+            state["get"] = (200, {"values": dup})
+            raises(RuntimeError, lambda: adopt_assert("K", "n", "A", "A", "/c", "metadata.id",
+                                                      "metadata.name", "web-1", ad),
+                   "DUPLICATE CREATED: 2 resources")
+
+        def dirty_fixture():
+            dup = items + [{"metadata": {"id": "C", "name": "web-1"}}]
+            raises(RuntimeError, lambda: precreate(listing=dup), "fixture is dirty")
+
+        def mixed():
+            mixed_items = [{"metadata": {"name": "web-1", "id": "A"}}, {"other": 1},
+                           {"metadata": {"name": None}}, {"metadata": {"name": "web-2"}}]
+            got = select_by_field(mixed_items, "metadata.name", "web-1", "t")
+            assert got == [mixed_items[0]], f"readable items not returned: {got}"
+
+        def empty():
+            assert select_by_field([], "metadata.name", "x", "t") == []
+            assert select_by_field(None, "metadata.name", "x", "t") == []
+
+        def happy_path():
+            pre, *_ = precreate()
+            assert pre == "A", f"pre-create did not find the id: {pre!r}"
+            state["get"] = (200, {"values": items})
+            adopt_assert("K", "n", "A", pre, "/c", "metadata.id", "metadata.name", "web-1", ad)
+
+        def tally_all_four():
+            obs = [{"kind": "A", "name": "a", "drift": "/x"}, {"kind": "B", "name": "b", "drift": "/x"},
+                   {"kind": "C", "name": "c", "drift": "/x"}, {"kind": "D", "name": "d", "drift": "/x"},
+                   {"kind": "E", "name": "e"}, {"kind": "F", "name": "f"}]
+            res = {"A/a": True, "B/b": True, "C/c": False, "D/d": None}
+            t = drift_tally(obs, res)
+            want = {"corrected": 2, "failed": 1, "skipped": 1, "undeclared": 2, "total": 6}
+            assert t == want, f"{t} != {want}"
+
+        def tally_empty():
+            t = drift_tally([], {})
+            assert t["corrected"] == 0 and t["total"] == 0, f"empty reported corrected: {t}"
+
+        def tally_single_none():
+            t = drift_tally([{"kind": "A", "name": "a", "drift": "/x"}], {"A/a": None})
+            assert t["corrected"] == 0 and t["skipped"] == 1, f"None counted as corrected: {t}"
+
+        def tally_single_true():
+            t = drift_tally([{"kind": "A", "name": "a", "drift": "/x"}], {"A/a": True})
+            assert t["corrected"] == 1 and t["skipped"] == t["failed"] == t["undeclared"] == 0, t
+
+        def tally_consistency():
+            good = {"corrected": 1, "failed": 1, "skipped": 1, "undeclared": 1, "total": 4}
+            assert drift_tally_consistent(good), "a consistent tally was rejected"
+            bad = dict(good, total=5)  # planted inconsistency
+            assert not drift_tally_consistent(bad), "planted inconsistency was NOT caught"
+
+        def line_roundtrip():
+            t = {"corrected": 5, "failed": 0, "skipped": 2, "undeclared": 3, "total": 10}
+            line = drift_line(t)
+            assert line == "GA_DRIFT corrected=5 failed=0 skipped=2 undeclared=3 total=10", line
+            assert parse_drift_line(line) == t, "line did not parse back to the same counts"
+
+        def poll_with(get, timeout, ticks):
+            """Run _await_tags_cleared with api/time stubbed; time advances 100s per call."""
+            g = globals(); old = (g["api"], g["DRIFT_TIMEOUT"], time.time)
+            clock = {"t": 0.0}
+            def fake_time():
+                clock["t"] += 100.0 if ticks else 0.0
+                return clock["t"]
+            g["api"], g["DRIFT_TIMEOUT"], time.time = (lambda m, u, b=None: get()), timeout, fake_time
+            try:
+                return _await_tags_cleared("K", "n", "/u")
+            finally:
+                g["api"], g["DRIFT_TIMEOUT"], time.time = old
+
+        def poll_never_runs():
+            assert poll_with(lambda: (200, {}), 0, False) is None, "timeout=0 did not return None"
+
+        def poll_all_non200():
+            assert poll_with(lambda: (401, None), 250, True) is None, "non-200 did not return None"
+
+        def poll_still_drifted():
+            import io, contextlib
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                r = poll_with(lambda: (200, {"metadata": {"tags": ["drifted-by-hand"]}}), 250, True)
+            assert r is False, f"a real read of drifted tags returned {r!r}"
+            assert "drifted-by-hand" in err.getvalue(), f"message lost the tags: {err.getvalue()!r}"
+
+        arm("wrong field path over a non-empty collection -> InstrumentError, not empty", wrong_path)
+        arm("wrong idp -> InstrumentError, not the string 'None', not ADOPTION FAILED", wrong_idp)
+        arm("type-tolerant: integer 123 matches wanted '123'", type_tolerant)
+        arm("genuine non-match (readable, different) -> empty, not an error", genuine_nonmatch)
+        arm("genuine duplicate still raises DUPLICATE CREATED", genuine_duplicate)
+        arm("genuine dirty fixture still raises the dirty-fixture error", dirty_fixture)
+        arm("mixed collection -> readable ones returned, nothing raises", mixed)
+        arm("empty collection -> no InstrumentError", empty)
+        arm("happy path: pre-create finds id, adopt_assert passes", happy_path)
+        arm("drift tally: all four outcomes counted from a synthetic chain", tally_all_four)
+        arm("drift tally: no resources -> nothing corrected", tally_empty)
+        arm("drift tally: a single None (SKIPPED) is not corrected", tally_single_none)
+        arm("drift tally: a single True is corrected, nothing else", tally_single_true)
+        arm("drift tally: counts sum to total; a planted inconsistency is caught", tally_consistency)
+        arm("drift poll: loop never runs -> None (skipped), no NameError", poll_never_runs)
+        arm("drift poll: every GET non-200 -> None (skipped), no NameError", poll_all_non200)
+        arm("drift poll: a real read of non-empty tags -> False, tags named", poll_still_drifted)
+        arm("GA_DRIFT line parses to the numbers it was built from", line_roundtrip)
+    finally:
+        globals()["api"], time.sleep = real_api, real_sleep
+
+    assert len(results) == EXPECTED_ARMS, (
+        f"self-test ran {len(results)} arms, expected {EXPECTED_ARMS}: an arm was skipped")
+    n_ok = sum(results)
+    print("  self-test: %d/%d arms passed -> %s" % (n_ok, EXPECTED_ARMS,
+                                                    "PASS" if n_ok == EXPECTED_ARMS else "FAIL"))
+    return 0 if n_ok == EXPECTED_ARMS else 1
 
 
 def self_test():
@@ -1370,6 +1618,12 @@ def main():
         print(f"\nRESULT: {len(created)} resources {verb}")
         for k, v in drift_results.items():
             print(f"  drift {k}: {'ok' if v else ('SKIPPED' if v is None else 'FAILED')}")
+        observed = [r for r in chain["resources"] if (r["kind"], r["name"]) in set(created)]
+        tally = drift_tally(observed, drift_results)
+        assert drift_tally_consistent(tally), f"drift tally does not add up: {tally}"
+        print("  drift summary: %(corrected)d corrected, %(failed)d failed, %(skipped)d skipped, "
+              "%(undeclared)d undeclared (no drift: key) of %(total)d observed" % tally)
+        print(drift_line(tally))
         # NOT `return`: the teardown in the finally below computes its own
         # verdict, and returning here would run it and then discard it.
         drift_rc = 0 if all(v is not False for v in drift_results.values()) else 1
