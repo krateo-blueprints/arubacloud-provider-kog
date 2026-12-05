@@ -1445,6 +1445,62 @@ def flag_residue(problems, message):
     problems.append(message)
 
 
+RESIDUE_PAGE_LIMIT = 100   # a REQUEST, not a belief about the vendor's page size
+RESIDUE_MAX_PAGES = 100
+
+
+def read_collection(url):
+    """Read every item of a paginated Aruba collection, or say why that is not known.
+
+    Returns (code, items, problem). `problem` is None only when the listing is PROVEN
+    complete; otherwise it says why it is not, and `items` holds whatever was read (a
+    partial listing can still reveal a leftover, it just cannot prove there is none).
+
+    The vendored OAS declares `limit`/`offset` on the collection GETs but a DEFAULT for
+    `limit` on none of them, so the vendor's page size is a runtime fact the documents do
+    not contain. Nothing here assumes one: an explicit `limit` is sent, and completeness
+    is judged from the envelope's `total` against what was actually received, paging by
+    `offset` while short. Without a `total` (1 of 13 documents omits it) the end is
+    proven only by an EMPTY page, never by a short one -- the server may cap below our
+    `limit`. A page that makes no progress, or that contradicts `total`, is a problem,
+    not an empty page.
+    """
+    sep = "&" if "?" in url else "?"
+    items, seen, offset = [], set(), 0
+    for _ in range(RESIDUE_MAX_PAGES):
+        code, body = api("GET", f"{url}{sep}limit={RESIDUE_PAGE_LIMIT}&offset={offset}")
+        if code != 200 or not isinstance(body, dict):
+            if offset == 0:
+                return code, None, None          # caller's unreadable/404 handling
+            return 200, items, f"page at offset {offset} could not be read (HTTP {code})"
+        page = _collection_items(body)
+        if page is None:
+            return 200, items, (f"page at offset {offset} has no recognised list "
+                                f"envelope -- cannot tell empty from unreadable")
+        total = body.get("total")
+        if total is not None and (isinstance(total, bool) or not isinstance(total, int)
+                                  or total < 0):
+            return 200, items + page, f"declared total {total!r} is not a count"
+        keys = [json.dumps(i, sort_keys=True, default=str) if not isinstance(i, dict)
+                else (i.get("metadata") or {}).get("id") or i.get("id")
+                or json.dumps(i, sort_keys=True, default=str) for i in page]
+        fresh = [(i, k) for i, k in zip(page, keys) if k not in seen]
+        items += [i for i, _ in fresh]
+        seen.update(k for _, k in fresh)
+        if page and not fresh:
+            return 200, items, (f"page at offset {offset} repeated items already read "
+                                f"-- offset is not being honoured")
+        if total is not None and len(items) >= total:
+            return 200, items, None
+        if not page:
+            if total is not None:
+                return 200, items, (f"declared total {total} but only {len(items)} "
+                                    f"item(s) are retrievable")
+            return 200, items, None              # empty page, no total: end proven
+        offset += len(page)
+    return 200, items, f"still paging after {RESIDUE_MAX_PAGES} pages"
+
+
 def residue_check(endpoints, variables, ids, created, readable_before, problems,
                   attempts=6, pause=20):
     """Poll the residue endpoints; return the last `left` list. Anything short of a
@@ -1462,8 +1518,8 @@ def residue_check(endpoints, variables, ids, created, readable_before, problems,
         unverified = False        # per attempt: a later clean pass supersedes a blip
         for ep in endpoints:
             url = expand(ep, variables, ids)
-            code, body = api("GET", url)
-            if code != 200 or not isinstance(body, dict):
+            code, vals, why_not_complete = read_collection(url)
+            if code != 200 or vals is None:
                 # An endpoint that cannot be read proves nothing; counting it as zero
                 # leftovers turns a dead token or a typo'd path into a clean bill for
                 # billable resources that are still running. One exception: a 404 on a
@@ -1477,7 +1533,10 @@ def residue_check(endpoints, variables, ids, created, readable_before, problems,
                     print(f"    UNVERIFIED: {url} {why}", file=sys.stderr)
                     unverified = True
                 continue
-            vals = body.get("values") or body.get("value") or []
+            if why_not_complete:
+                # Unreadable, short of the declared total, or inconsistent: NOT empty.
+                print(f"    UNVERIFIED: {url} {why_not_complete}", file=sys.stderr)
+                unverified = True
             for v in vals:
                 md = v.get("metadata") or {}
                 vid = md.get("id") or v.get("id")
@@ -1545,7 +1604,7 @@ def self_test():
     Each arm is a control that FAILS if the unreadable-field fix is reverted. The number of
     arms run is asserted, so a self-test that silently skips arms cannot report success.
     """
-    EXPECTED_ARMS = 46
+    EXPECTED_ARMS = 52
     results = []
 
     def arm(name, fn):
@@ -1906,7 +1965,14 @@ def self_test():
             return left, problems, out.getvalue(), err.getvalue(), calls[0]
 
         def residue_leftover_on_every_attempt_fails_the_run():
-            live = {"values": [{"metadata": {"id": "ID1", "name": "v"}}]}
+            # NOTE (pagination fix): this fixture used to be a bare {"values": [...]}.
+            # It carries `total` now because residue_check no longer takes a lone page
+            # as the whole collection -- without a total a non-empty page is re-read at
+            # the next offset, and this stub (which ignores offset) would answer with the
+            # same item, correctly flagged as "offset not honoured". The assertions below
+            # are unchanged; the old fixture described a server no real Aruba collection
+            # is (one that declares no total and is never paged).
+            live = {"total": 1, "values": [{"metadata": {"id": "ID1", "name": "v"}}]}
             left, problems, out, err, n = _residue(lambda i, *a, **k: (200, live))
             assert len(left) == 1 and n == 6, (len(left), n)
             assert "may remain" in err, err
@@ -1939,10 +2005,90 @@ def self_test():
             assert n == 1 and left == [] and problems == [], (n, problems)
             assert teardown_rc_for([], [], problems) == 0
             # and a leftover that clears on attempt 3 is a pass, not a flag
-            live = {"values": [{"metadata": {"id": "ID1", "name": "v"}}]}
+            # NOTE (pagination fix): this fixture used to be a bare {"values": [...]}.
+            # It carries `total` now because residue_check no longer takes a lone page
+            # as the whole collection -- without a total a non-empty page is re-read at
+            # the next offset, and this stub (which ignores offset) would answer with the
+            # same item, correctly flagged as "offset not honoured". The assertions below
+            # are unchanged; the old fixture described a server no real Aruba collection
+            # is (one that declares no total and is never paged).
+            live = {"total": 1, "values": [{"metadata": {"id": "ID1", "name": "v"}}]}
             left, problems, out, err, n = _residue(
                 lambda i, *a, **k: (200, live if i < 3 else {"values": []}))
             assert n == 3 and problems == [], (n, problems)
+
+        def _paged(items, total="auto", cap=100):
+            # A fake collection that honours limit/offset and CAPS the page at `cap`,
+            # like a vendor whose runtime page size the OAS does not state.
+            import urllib.parse as up
+            def fn(i, method, url, *a, **k):
+                q = up.parse_qs(up.urlparse(url).query)
+                off, lim = int(q["offset"][0]), min(int(q["limit"][0]), cap)
+                body = {"values": items[off:off + lim]}
+                if total == "auto":
+                    body["total"] = len(items)
+                elif total is not None:
+                    body["total"] = total
+                return 200, body
+            return fn
+
+        def _vpcs(n, hit=None):
+            return [{"metadata": {"id": "ID1" if j == hit else f"o{j}", "name": f"x{j}"}}
+                    for j in range(n)]
+
+        def residue_beyond_page_one_is_found():
+            # REAL defect: a leftover past the first page printed "leftovers = 0".
+            for total, per_attempt in (("auto", 3), (None, 4)):  # total declared / absent
+                left, problems, out, err, n = _residue(
+                    _paged(_vpcs(250, hit=230), total=total, cap=100))
+                assert len(left) == 1 and n == 6 * per_attempt, (total, len(left), n)
+                assert teardown_rc_for([], [], problems) == 1, (total, problems)
+            # CONTROL: the same 250 items with nothing of ours among them is clean
+            left, problems, out, err, n = _residue(_paged(_vpcs(250)))
+            assert left == [] and problems == [] and n == 3, (left, problems, n)
+            assert teardown_rc_for([], [], problems) == 0, problems
+
+        def residue_sends_explicit_limit_and_offset():
+            seen = []
+            def fn(i, method, url, *a, **k):
+                seen.append(url)
+                return 200, {"total": 0, "values": []}
+            _residue(fn)
+            assert seen and "limit=" in seen[0] and "offset=0" in seen[0], seen
+
+        def residue_total_unreachable_is_flagged_not_clean():
+            # total says 5, the vendor yields 2 and then nothing: NOT an empty page.
+            def fn(i, method, url, *a, **k):
+                off = int(url.split("offset=")[1].split("&")[0])
+                return 200, {"total": 5, "values": _vpcs(2)[off:]}
+            left, problems, out, err, n = _residue(fn)
+            assert problems and "declared total 5" in err, (problems, err)
+            assert teardown_rc_for([], [], problems) == 1
+
+        def residue_unrecognised_envelope_is_not_clean():
+            # was `[]` -> "clean"; now a failed read via _collection_items
+            for body in ({"data": []}, {"values": None}, {"total": 0}):
+                left, problems, out, err, n = _residue(lambda i, *a, b=body, **k: (200, b))
+                assert problems and "NOT a clean bill" in err, (body, problems, err)
+                assert teardown_rc_for([], [], problems) == 1, body
+
+        def residue_offset_ignored_or_total_malformed_is_flagged():
+            same = {"total": 500, "values": _vpcs(3)}
+            left, problems, out, err, n = _residue(lambda i, *a, **k: (200, same))
+            assert problems and "not being honoured" in err, (problems, err)
+            for bad in ("7", -1, True, 1.5):
+                left, problems, out, err, n = _residue(
+                    lambda i, *a, b=bad, **k: (200, {"total": b, "values": _vpcs(1)}))
+                assert problems and "not a count" in err, (bad, problems, err)
+
+        def residue_later_page_unreadable_is_flagged():
+            def fn(i, method, url, *a, **k):
+                if "offset=0" in url:
+                    return 200, {"total": 250, "values": _vpcs(100)}
+                return 500, None
+            left, problems, out, err, n = _residue(fn)
+            assert problems and "offset 100" in err, (problems, err)
+            assert teardown_rc_for([], [], problems) == 1
 
         def _real_api_with(urlopen_fn):
             # Drive the REAL api() (the self-test replaces the global with a fake) over a
@@ -2227,6 +2373,18 @@ def self_test():
             residue_transport_blip_is_retried_not_clean)
         arm("residue: clean on attempt 1, or clearing by attempt 3, is a pass (controls)",
             residue_clean_first_attempt_passes)
+        arm("residue: a leftover beyond page one is found (total declared or absent)",
+            residue_beyond_page_one_is_found)
+        arm("residue: an explicit limit and offset are sent",
+            residue_sends_explicit_limit_and_offset)
+        arm("residue: a total the vendor cannot deliver is flagged, not clean",
+            residue_total_unreachable_is_flagged_not_clean)
+        arm("residue: an unrecognised envelope is a failed read, not an empty list",
+            residue_unrecognised_envelope_is_not_clean)
+        arm("residue: ignored offset / malformed total is flagged",
+            residue_offset_ignored_or_total_malformed_is_flagged)
+        arm("residue: a later page that cannot be read is flagged",
+            residue_later_page_unreadable_is_flagged)
     finally:
         globals()["api"], time.sleep = real_api, real_sleep
 
