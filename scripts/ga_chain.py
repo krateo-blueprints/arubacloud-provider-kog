@@ -607,39 +607,58 @@ def adopt_corrected(kind, name, coll, pre, ad, variables, ids):
 
 
 def wait_settled(url, timeout=None):
-    """Poll until the resource is in a state that accepts writes.
+    """Poll until the resource is in a state that accepts writes. -> (code, body).
 
     Unknown states are treated as settled: an unrecognised state must not silently
     cost us the drift assertion, and a refused PUT is retried anyway.
+
+    Three distinct outcomes, kept distinct (the convention of _await_restored: a probe
+    that could not take a reading is not a verdict):
+      * settled, or a non-200 answer -> returned at once, as before;
+      * polled, still busy at the deadline -> the last (200, body) actually read;
+      * NEVER read at all (every GET was a transport failure, code 0: dead token, DNS,
+        partition) -> (0, None), which drift_check already reports as "cannot read ...
+        skipped" rather than as a verdict. A transport blip is still retried, but it no
+        longer escapes the deadline: it used to `continue` past the only deadline
+        check, so a persistent code 0 looped forever at 10s per iteration, unattended,
+        with the billable resources still alive. The deadline is now checked ONCE, at
+        the foot of the loop, and no branch skips it.
     """
     timeout = SETTLE_TIMEOUT if timeout is None else timeout
     deadline = time.time() + timeout
-    started, seen = time.time(), None
+    started, seen, last_ok = time.time(), None, None
+    name = url.rsplit('/', 1)[-1]
     while True:
         code, body = api("GET", url)
-        if code == 0:                      # transport blip: ask again
-            time.sleep(10)
-            continue
-        if code != 200 or not isinstance(body, dict):
+        if code == 0:                      # transport blip: ask again, within the deadline
+            state = "(unreachable)"
+        elif code != 200 or not isinstance(body, dict):
             return code, body
-        state = (body.get("status") or {}).get("state")
+        else:
+            last_ok = (code, body)
+            state = (body.get("status") or {}).get("state")
         # Log every TRANSITION. Without this the probe reports only its own verdict
         # and the state that produced it is lost: KaasBackup's drift came back as "400
         # for every body shape" with no record of what the resource was doing, which
         # cannot distinguish "still settling" from "settled and immutable" from
         # "failed". Printing on change costs one line per transition and is the
-        # difference between a measurement and a guess.
+        # difference between a measurement and a guess. Unreachable is a state too.
         if state != seen:
-            print(f"    state {url.rsplit('/', 1)[-1]}: "
+            print(f"    state {name}: "
                   f"{seen or '(first read)'} -> {state} at t+{time.time()-started:.0f}s")
             seen = state
-        if state not in BUSY:
+        if code == 200 and state not in BUSY:
             return code, body
         if time.time() >= deadline:
-            print(f"    drift: {url.rsplit('/', 1)[-1]} still {state} after {timeout}s",
-                  file=sys.stderr)
-            return code, body
+            break
         time.sleep(10)
+    if last_ok is None:
+        print(f"    drift: never got a successful read of {name} within {timeout}s "
+              f"(transport failure) -- NOT MEASURED", file=sys.stderr)
+        return 0, None
+    print(f"    drift: {name} still {last_ok[1].get('status', {}).get('state')} "
+          f"after {timeout}s", file=sys.stderr)
+    return last_ok
 
 
 # The update method is DERIVED from the vendored OAS, not assumed to be PUT.
@@ -1658,7 +1677,7 @@ def self_test():
     Each arm is a control that FAILS if the unreadable-field fix is reverted. The number of
     arms run is asserted, so a self-test that silently skips arms cannot report success.
     """
-    EXPECTED_ARMS = 60
+    EXPECTED_ARMS = 64
     results = []
 
     def arm(name, fn):
@@ -1823,6 +1842,53 @@ def self_test():
                 r = poll_with(lambda: (200, {"metadata": {"tags": ["drifted-by-hand"]}}), 250, True)
             assert r is False, f"a real read of drifted tags returned {r!r}"
             assert "drifted-by-hand" in err.getvalue(), f"message lost the tags: {err.getvalue()!r}"
+
+        def settle_with(seq, timeout=100):
+            """Run the real wait_settled with api/clock/sleep stubbed; time +30s per call.
+            `seq` is consumed, last entry repeats. -> (result, stdout, stderr, polls)."""
+            import io, contextlib
+            g = globals(); old = (g["api"], time.time, time.sleep)
+            clock, polls, q = {"t": 0.0}, {"n": 0}, list(seq)
+            def fake_time():
+                clock["t"] += 30.0
+                return clock["t"]
+            def fake_api(m, u, b=None):
+                polls["n"] += 1
+                if polls["n"] > 50:
+                    raise AssertionError("wait_settled did not terminate (50 polls)")
+                return q.pop(0) if len(q) > 1 else q[0]
+            g["api"], time.time, time.sleep = fake_api, fake_time, (lambda s: None)
+            out, err = io.StringIO(), io.StringIO()
+            try:
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    r = wait_settled("/x/y", timeout)
+            finally:
+                g["api"], time.time, time.sleep = old
+            return r, out.getvalue(), err.getvalue(), polls["n"]
+
+        def settle_persistent_blip_terminates():
+            # Used to loop forever: `continue` on code 0 skipped the only deadline check.
+            r, out, err, n = settle_with([(0, None)])
+            assert r == (0, None), f"never-readable returned {r!r}"
+            assert "never got a successful read" in err and "NOT MEASURED" in err, err
+            assert "(unreachable)" in out, out
+
+        def settle_blip_then_recovers():
+            r, out, err, n = settle_with([(0, None), (0, None), (200, {"status": {"state": "Active"}})],
+                                          timeout=1000)
+            assert r[0] == 200 and r[1]["status"]["state"] == "Active", r
+            assert "(unreachable)" in out and "-> Active" in out, out
+            assert err == "", err
+
+        def settle_busy_then_blips_keeps_last_read():
+            r, out, err, n = settle_with([(200, {"status": {"state": "Updating"}}), (0, None)])
+            assert r[0] == 200 and r[1]["status"]["state"] == "Updating", r
+            assert "still Updating" in err, err
+            assert "never got a successful read" not in err, err
+
+        def settle_non200_returns_immediately():
+            r, out, err, n = settle_with([(404, None)])
+            assert r == (404, None) and n == 1, (r, n)
 
         def explicit_with(gets):
             """Run the real _drift_explicit; PUT always 200, GETs consumed from `gets`
@@ -2335,6 +2401,10 @@ def self_test():
         arm("drift poll: loop never runs -> None (skipped), no NameError", poll_never_runs)
         arm("drift poll: every GET non-200 -> None (skipped), no NameError", poll_all_non200)
         arm("drift poll: a real read of non-empty tags -> False, tags named", poll_still_drifted)
+        arm("wait_settled: persistent transport failure terminates -> (0, None), logged", settle_persistent_blip_terminates)
+        arm("wait_settled: a blip then recovery still settles", settle_blip_then_recovers)
+        arm("wait_settled: busy then blips returns the last read, not 'never read'", settle_busy_then_blips_keeps_last_read)
+        arm("wait_settled: a non-200 still returns immediately", settle_non200_returns_immediately)
         arm("drift explicit: every confirm read fails -> None, never CORRECTED", explicit_confirm_unreadable)
         arm("drift explicit: a non-dict confirm body -> None, never CORRECTED", explicit_confirm_non_dict)
         arm("drift explicit: an ignored write -> None naming the ignored write", explicit_confirm_ignored_write)
