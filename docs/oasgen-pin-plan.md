@@ -309,3 +309,14 @@ A row reading `AssumedUpToDate` is a resource the controller never actually comp
 vendor. **None are expected here** — the 36/36 findby resolution above and the zero `tolerateCodes`
 together mean neither path can fire — so this is the negative check that would catch the assumption
 being wrong, not a diagnosis of a known problem.
+**Where the wrong reading came from, since anyone checking this will land on the same lines.** The
+upstream comment is **accurate**, and it is worth saying so plainly: it is a changelog entry whose
+opening line states the current behaviour and whose next sentence begins *"This used to set
+`condition.Available()`"*. The `Ready=True/Available` string genuinely appears a few lines below
+that — inside the historical clause. **Quoting a line range from the middle of it produces a true
+sentence about the past, presented as a fact about the present.**
+
+That is why going and checking the file does not catch this one: the string is there, in the right
+file, on the right path. Only the surrounding clause carries the tense, and a line-range quote
+discards it. **So the rule for citing a comment is to read to the start of its paragraph, not to the
+start of the line** — and when citing a comment at all, prefer the declaration it describes.
