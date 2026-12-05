@@ -707,11 +707,15 @@ class EventRejectionSource(unittest.TestCase):
         self.assertIn("count source: the UNFILTERED controller log", o)
         self.assertNotIn("FLOOR", o)
 
-    def test_empty_unfiltered_is_a_real_zero(self):
+    def test_empty_unfiltered_without_coverage_claims_cdc_only(self):
         o = self.rep(lambda r: r.update(event_rejection_lines=[]))
-        self.assertIn("APISERVER: 0 in the captured window (REAL zero", o)
-        self.assertIn("UNFILTERED controller log", o)
-        self.assertIn("bounded by --since", o)
+        # a record with the key but no log_coverage predates the rdc scan: it may only
+        # claim the cdc log, and must say the rdc pods were not read
+        self.assertIn("APISERVER: 0 in the captured window of the composition-dynamic-"
+                      "controller log ONLY", o)
+        self.assertIn("rest-dynamic-controller pods", o)
+        self.assertIn("NOT read", o)
+        self.assertNotIn("REAL zero", o)
         self.assertNotIn("FLOOR", o)
         self.assertNotIn("none seen", o)
         self.assertNotIn("WARNING: THE EVENT LIST", o)
@@ -751,6 +755,218 @@ class EventRejectionSource(unittest.TestCase):
         raw = ["unrelated", self.NONAME, "x retry later"]
         self.assertEqual(cc.rejection_lines(raw), [self.NONAME])
 
+
+class FakeProc:
+    def __init__(self, out="", rc=0, err=""):
+        self.stdout, self.returncode, self.stderr = out, rc, err
+
+
+class FakeKube:
+    """pods: list of pod dicts. logs: {(pod, container, previous): FakeProc}."""
+    def __init__(self, pods, logs):
+        self.pods, self.logs, self.calls = pods, logs, []
+
+    def json(self, *args):
+        assert args[:3] == ("get", "pods", "-A"), args
+        return {"items": self.pods}
+
+    def run(self, *args, check=True):
+        assert args[0] == "logs"
+        self.calls.append(args)
+        pod, cont = args[3], args[args.index("-c") + 1]
+        return self.logs.get((pod, cont, "--previous" in args),
+                             FakeProc("", 1, "previous terminated container not found"))
+
+
+def mkpod(name, image, restarts=0, finished=None, started=None):
+    st = {"name": "c", "restartCount": restarts}
+    if restarts:
+        st["lastState"] = {"terminated": {"finishedAt": finished, "startedAt": started}}
+    return {"metadata": {"namespace": "krateo-system", "name": name},
+            "spec": {"containers": [{"name": "c", "image": image}]},
+            "status": {"containerStatuses": [st]}}
+
+
+CDC_IMG = "ghcr.io/krateoplatformops/composition-dynamic-controller:1.0.0"
+RDC_IMG = "ghcr.io/krateo-platformops/rest-dynamic-controller:0.84.0"
+REJ_RDC = ('2026-01-01T10:05:00Z E0101 event_broadcaster.go:270] "Server rejected event '
+           '(will not retry!)" err="Too long: may not be more than 1024 bytes" '
+           'event="&Event{involvedObject:{Kind:Vpc Name:aruba-vpc-1},}"')
+
+
+def capture(kube, since=600):
+    """live_capture's log half, driven through the real reader and the real record shape."""
+    logs = {k: cc.read_component_logs(kube, since, n, now=2_000_000_000.0)
+            for k, n in cc.COMPONENTS}
+    by = {k: cc.rejection_lines(v["lines"]) for k, v in logs.items()}
+    return logs, {"event_rejection_lines": [ln for k in by for ln in by[k]],
+                  "event_rejection_lines_by_component": by,
+                  "log_coverage": {k: v["coverage"] for k, v in logs.items()}}
+
+
+def render_with(extra, mutate=None):
+    r = base()
+    r.update(extra)
+    if mutate:
+        mutate(r)
+    p = run(with_record(r))
+    return p
+
+
+class RdcRejections(unittest.TestCase):
+    def test_a_rdc_pod_present_rejection_counted(self):
+        kube = FakeKube([mkpod("rdc-vpc", RDC_IMG), mkpod("cdc-1", CDC_IMG)],
+                        {("rdc-vpc", "c", False): FakeProc(REJ_RDC + "\nother line"),
+                         ("cdc-1", "c", False): FakeProc("2026-01-01T10:00:00Z ok")})
+        _, rec = capture(kube)
+        self.assertEqual(rec["event_rejection_lines_by_component"]["rdc"], [REJ_RDC])
+        self.assertEqual(rec["event_rejection_lines_by_component"]["cdc"], [])
+        p = render_with(rec)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("APISERVER: 1 (1 exact", p.stdout)
+        self.assertIn("rejection coverage rdc (rest-dynamic-controller): scanned "
+                      "krateo-system/rdc-vpc", p.stdout)
+        self.assertIn("1 rejection line(s)", p.stdout)
+        self.assertIn("rejection coverage cdc (composition-dynamic-controller): scanned "
+                      "krateo-system/cdc-1", p.stdout)
+        self.assertIn("deployed core-provider version UNKNOWN", p.stdout)
+
+    def test_b_no_rdc_pod_is_not_measured_never_a_zero(self):
+        kube = FakeKube([mkpod("cdc-1", CDC_IMG)],
+                        {("cdc-1", "c", False): FakeProc("2026-01-01T10:00:00Z ok")})
+        logs, rec = capture(kube)
+        self.assertEqual(logs["rdc"]["coverage"]["pods"], [])
+        er = cc.component_report(rec)
+        self.assertFalse(er["rdc"]["measured"])
+        self.assertIsNone(er["rdc"]["total"])
+        p = render_with(rec)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("rejection coverage rdc (rest-dynamic-controller): NOT MEASURED",
+                      p.stdout)
+        self.assertNotIn("REAL zero", p.stdout)
+        self.assertNotIn("APISERVER: 0 in the scanned logs", p.stdout)
+        self.assertIn("NOT a zero", p.stdout)
+
+    def test_zero_only_when_every_component_fully_covered(self):
+        kube = FakeKube([mkpod("rdc-vpc", RDC_IMG), mkpod("cdc-1", CDC_IMG)],
+                        {("rdc-vpc", "c", False): FakeProc("fine"),
+                         ("cdc-1", "c", False): FakeProc("fine")})
+        _, rec = capture(kube)
+        p = render_with(rec)
+        self.assertIn("APISERVER: 0 in the scanned logs (every pod of both components", p.stdout)
+        self.assertNotIn("REAL zero", p.stdout)
+
+    def test_no_cdc_pod_cadence_path_still_raises_nothing_found(self):
+        kube = FakeKube([mkpod("rdc-vpc", RDC_IMG)], {("rdc-vpc", "c", False): FakeProc(REJ_RDC)})
+        _, rec = capture(kube)
+        p = render_with(rec)
+        self.assertEqual(p.returncode, 3, p.stdout)
+        self.assertIn("no composition-dynamic-controller pod found", p.stderr)
+
+    def test_c_cdc_drives_cadence_rdc_lines_do_not_pollute(self):
+        # live_capture's cdc_log_lines is built from the cdc lines only; reproduce that and
+        # show an rdc line carrying a composition name and a timestamp is not in it
+        names = [c["composition"].split("/")[-1] for s in base()["samples"]
+                 for c in s["compositions"]]
+        rdc_line = f"2026-01-01T10:09:59Z rdc touched {names[0]}"
+        cdc_line = f"2026-01-01T10:00:00Z cdc pass {names[0]}"
+        kube = FakeKube([mkpod("rdc-vpc", RDC_IMG), mkpod("cdc-1", CDC_IMG)],
+                        {("rdc-vpc", "c", False): FakeProc(rdc_line),
+                         ("cdc-1", "c", False): FakeProc(cdc_line)})
+        logs, _ = capture(kube)
+        cdc_lines = cc.filter_cdc_lines(logs["cdc"]["lines"], names)
+        self.assertEqual(cdc_lines, [cdc_line])
+        self.assertNotIn(rdc_line, cdc_lines)
+        self.assertEqual(logs["rdc"]["lines"], [rdc_line])
+        # and the committed live_capture wires it that way
+        src = open(SCRIPT).read()
+        self.assertIn('filter_cdc_lines(logs["cdc"]["lines"]', src)
+        self.assertNotIn('logs["rdc"]["lines"], [c[2]', src)
+
+    def test_d_restart_in_window_previous_unavailable_reports_gap(self):
+        fin = "2033-05-18T03:30:00Z"   # now = 2033-05-18T03:33:20Z, window 600s -> inside
+        kube = FakeKube([mkpod("rdc-vpc", RDC_IMG, restarts=1, finished=fin,
+                               started="2033-05-18T00:00:00Z"), mkpod("cdc-1", CDC_IMG)],
+                        {("rdc-vpc", "c", False): FakeProc("current instance line"),
+                         ("cdc-1", "c", False): FakeProc("fine")})
+        logs, rec = capture(kube)
+        cov = logs["rdc"]["coverage"]
+        self.assertEqual(cov["previous_fetched"], [])
+        self.assertEqual(len(cov["gaps"]), 1)
+        self.assertIn("restartCount=1", cov["gaps"][0])
+        self.assertTrue(any("--previous" in c for c in kube.calls))   # it WAS attempted
+        rec["event_rejection_lines"] = []
+        p = render_with(rec)
+        self.assertIn("GAP (count is a floor for this component)", p.stdout)
+        self.assertIn("NOT a zero", p.stdout)
+        self.assertNotIn("APISERVER: 0 in the scanned logs", p.stdout)
+
+    def test_restart_with_previous_available_is_fetched_and_named(self):
+        kube = FakeKube([mkpod("rdc-vpc", RDC_IMG, restarts=1, finished="2033-05-18T03:30:00Z",
+                               started="2033-05-18T00:00:00Z")],
+                        {("rdc-vpc", "c", False): FakeProc("now"),
+                         ("rdc-vpc", "c", True): FakeProc(REJ_RDC)})
+        logs, _ = capture(kube)
+        self.assertEqual(logs["rdc"]["coverage"]["previous_fetched"], ["krateo-system/rdc-vpc/c"])
+        self.assertEqual(logs["rdc"]["coverage"]["gaps"], [])
+        self.assertIn(REJ_RDC, logs["rdc"]["lines"])
+
+    def test_restart_before_window_needs_no_previous(self):
+        kube = FakeKube([mkpod("rdc-vpc", RDC_IMG, restarts=3, finished="2033-05-17T00:00:00Z",
+                               started="2033-05-16T00:00:00Z")],
+                        {("rdc-vpc", "c", False): FakeProc("x")})
+        logs, _ = capture(kube)
+        self.assertFalse(any("--previous" in c for c in kube.calls))
+        self.assertEqual(logs["rdc"]["coverage"]["gaps"], [])
+
+    def test_two_restarts_in_window_even_with_previous_leaves_a_gap(self):
+        kube = FakeKube([mkpod("rdc-vpc", RDC_IMG, restarts=2, finished="2033-05-18T03:30:00Z",
+                               started="2033-05-18T03:25:00Z")],
+                        {("rdc-vpc", "c", False): FakeProc("now"),
+                         ("rdc-vpc", "c", True): FakeProc("prev")})
+        logs, _ = capture(kube)
+        cov = logs["rdc"]["coverage"]
+        self.assertEqual(cov["previous_fetched"], ["krateo-system/rdc-vpc/c"])
+        self.assertIn("reaches only the most recent earlier instance", cov["gaps"][0])
+
+    def test_unreadable_current_log_is_a_gap_not_silence(self):
+        kube = FakeKube([mkpod("rdc-vpc", RDC_IMG)],
+                        {("rdc-vpc", "c", False): FakeProc("", 1, "pod is not running")})
+        logs, _ = capture(kube)
+        self.assertIn("current log unreadable", logs["rdc"]["coverage"]["gaps"][0])
+
+
+    def _note_for(self, cp):
+        kube = FakeKube([mkpod("rdc-vpc", RDC_IMG), mkpod("cdc-1", CDC_IMG)],
+                        {("rdc-vpc", "c", False): FakeProc("x"), ("cdc-1", "c", False): FakeProc("x")})
+        _, rec = capture(kube)
+        def m(r):
+            r["provenance"] = {"core_provider": cp}
+        p = render_with(rec, m)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return [ln for ln in p.stdout.splitlines() if ln.startswith("  note: ")][0]
+
+    def test_cdc_cap_wording_depends_on_deployed_core_provider(self):
+        n159 = self._note_for({"version": "2.13.159"})
+        n160 = self._note_for({"version": "2.13.160"})
+        nabs = self._note_for({"version": None, "source": "status.writtenBy is ABSENT"})
+        self.assertIn("< 2.13.160", n159)
+        self.assertIn("does NOT cap", n159)
+        self.assertIn("not structurally zero", n159)
+        self.assertNotIn("expected, not reassurance", n159)
+        self.assertIn(">= 2.13.160", n160)
+        self.assertIn("expected, not reassurance", n160)
+        self.assertNotIn("does NOT cap", n160)
+        self.assertIn("UNKNOWN", nabs)
+        self.assertIn("neither expected nor meaningful", nabs)
+        self.assertNotIn("does NOT cap", nabs)
+        self.assertNotIn("expected, not reassurance", nabs)
+        self.assertEqual(len({n159, n160, nabs}), 3)
+        # garbage and v-prefixed forms
+        self.assertIn("UNKNOWN", self._note_for({"version": "latest"}))
+        self.assertIn(">= 2.13.160", self._note_for({"version": "v2.14.0"}))
+        self.assertIn("< 2.13.160", self._note_for({"version": "v2.13.135"}))
+        self.assertIn("UNKNOWN", self._note_for({}))
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
