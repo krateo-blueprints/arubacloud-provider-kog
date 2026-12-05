@@ -842,6 +842,33 @@ def _drift_explicit(kind, name, url, body, assertion):
     return False
 
 
+def _await_tags_cleared(kind, name, url):
+    """Poll until the drifted tag is gone. True corrected, False still drifted, None unread.
+
+    `tags` used to be assigned only inside the HTTP-200 branch, so a token that expired
+    mid-wait (every GET non-200), or DRIFT_TIMEOUT=0, reached the final print with `tags`
+    unbound and raised NameError instead of reporting. "Never managed to read it" is not
+    "read it and it was still drifted": it is the probe failing to take a reading, so it
+    is SKIPPED (None), like the unreadable-resource return in drift_check, not a failure.
+    """
+    deadline, tags, read_ok = time.time() + DRIFT_TIMEOUT, None, False
+    while time.time() < deadline:
+        code, cur = api("GET", url)
+        if code == 200 and isinstance(cur, dict):
+            read_ok = True
+            tags = (cur.get("metadata") or {}).get("tags")
+            if tags == []:
+                print(f"    DRIFT CORRECTED for {kind}/{name}")
+                return True
+        time.sleep(20)
+    if not read_ok:
+        print(f"    drift: never got a successful read of {kind}/{name} within "
+              f"{DRIFT_TIMEOUT}s -- correction NOT MEASURED, skipped", file=sys.stderr)
+        return None
+    print(f"    DRIFT NOT CORRECTED for {kind}/{name} (still {tags})", file=sys.stderr)
+    return False
+
+
 def drift_check(kind, name, url, spec=None, drift_body=None, drift_assert=None):
     """Set a tag upstream and require the controller to remove it.
 
@@ -1002,17 +1029,7 @@ def drift_check(kind, name, url, spec=None, drift_body=None, drift_assert=None):
 
     kubectl("annotate", f"{kind}.{GROUP}", name, "-n", NS,
             f"drift-probe={int(time.time())}", "--overwrite")
-    deadline = time.time() + DRIFT_TIMEOUT
-    while time.time() < deadline:
-        code, cur = api("GET", url)
-        if code == 200 and isinstance(cur, dict):
-            tags = (cur.get("metadata") or {}).get("tags")
-            if tags == []:
-                print(f"    DRIFT CORRECTED for {kind}/{name}")
-                return True
-        time.sleep(20)
-    print(f"    DRIFT NOT CORRECTED for {kind}/{name} (still {tags})", file=sys.stderr)
-    return False
+    return _await_tags_cleared(kind, name, url)
 
 
 def drift_tally(observed, drift_results):
@@ -1064,7 +1081,7 @@ def self_test():
     Each arm is a control that FAILS if the unreadable-field fix is reverted. The number of
     arms run is asserted, so a self-test that silently skips arms cannot report success.
     """
-    EXPECTED_ARMS = 15
+    EXPECTED_ARMS = 18
     results = []
 
     def arm(name, fn):
@@ -1190,6 +1207,33 @@ def self_test():
             assert line == "GA_DRIFT corrected=5 failed=0 skipped=2 undeclared=3 total=10", line
             assert parse_drift_line(line) == t, "line did not parse back to the same counts"
 
+        def poll_with(get, timeout, ticks):
+            """Run _await_tags_cleared with api/time stubbed; time advances 100s per call."""
+            g = globals(); old = (g["api"], g["DRIFT_TIMEOUT"], time.time)
+            clock = {"t": 0.0}
+            def fake_time():
+                clock["t"] += 100.0 if ticks else 0.0
+                return clock["t"]
+            g["api"], g["DRIFT_TIMEOUT"], time.time = (lambda m, u, b=None: get()), timeout, fake_time
+            try:
+                return _await_tags_cleared("K", "n", "/u")
+            finally:
+                g["api"], g["DRIFT_TIMEOUT"], time.time = old
+
+        def poll_never_runs():
+            assert poll_with(lambda: (200, {}), 0, False) is None, "timeout=0 did not return None"
+
+        def poll_all_non200():
+            assert poll_with(lambda: (401, None), 250, True) is None, "non-200 did not return None"
+
+        def poll_still_drifted():
+            import io, contextlib
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                r = poll_with(lambda: (200, {"metadata": {"tags": ["drifted-by-hand"]}}), 250, True)
+            assert r is False, f"a real read of drifted tags returned {r!r}"
+            assert "drifted-by-hand" in err.getvalue(), f"message lost the tags: {err.getvalue()!r}"
+
         arm("wrong field path over a non-empty collection -> InstrumentError, not empty", wrong_path)
         arm("wrong idp -> InstrumentError, not the string 'None', not ADOPTION FAILED", wrong_idp)
         arm("type-tolerant: integer 123 matches wanted '123'", type_tolerant)
@@ -1204,6 +1248,9 @@ def self_test():
         arm("drift tally: a single None (SKIPPED) is not corrected", tally_single_none)
         arm("drift tally: a single True is corrected, nothing else", tally_single_true)
         arm("drift tally: counts sum to total; a planted inconsistency is caught", tally_consistency)
+        arm("drift poll: loop never runs -> None (skipped), no NameError", poll_never_runs)
+        arm("drift poll: every GET non-200 -> None (skipped), no NameError", poll_all_non200)
+        arm("drift poll: a real read of non-empty tags -> False, tags named", poll_still_drifted)
         arm("GA_DRIFT line parses to the numbers it was built from", line_roundtrip)
     finally:
         globals()["api"], time.sleep = real_api, real_sleep
