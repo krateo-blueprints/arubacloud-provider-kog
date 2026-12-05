@@ -61,8 +61,8 @@ resolvable in no document             0
 **What that measurement buys, stated plainly, because "inert" undersells it.** This path does not
 merely skip a drift comparison. It returns `ResourceExists: true` alongside the assumed-up-to-date
 condition — and it sits in the branch the controller takes when a CR *cannot yet address itself by
-identifier*, which is the state of **every freshly created CR**. So a kind whose findby did not
-resolve would take this path on its **first** observe, report that the resource already exists, and
+identifier*. So a kind whose findby did not resolve would take this path on its **first** observe
+(for 33 of our 36 kinds — see the correction below), report that the resource already exists, and
 the runtime would never dispatch Create at all: nothing provisioned, while the CR reports
 `Ready=True/Available` and `Synced=ReconcileSuccess`. Returning `exists: false` instead is not the
 fix — it would dispatch a create on every reconcile — so **the 36/36 above is what rules this out
@@ -227,3 +227,45 @@ non-nil body**, so a bodyless response skips the predicate entirely and falls th
 nil-body path rather than being evaluated against nothing; and **it is skipped while the resource is
 `Pending`**, because during an async create the GET may return a transient provisioning body that
 the predicate could read as absent, which would re-trigger Create in a loop.
+
+
+### Correction: "every freshly created CR takes findby" was wrong, and 3 of 36 are exempt
+
+**An earlier revision of this document said the unresolvable-findby path is reached in "the state of
+every freshly created CR". That is false and is withdrawn.** The reasoning behind it was sound as far
+as it went — which is why it needs stating rather than quietly deleting:
+
+`IsResourceKnown` is a dry run that builds the `get` call from the CR as it stands and validates it.
+I inferred from that that a *fresh* CR cannot be addressable, because a server-assigned identifier
+has not arrived yet. **The missing step is that a get path parameter does not have to come from
+`status`.** `BuildCallConfig` populates path parameters from `spec` — by explicit
+`requestFieldMapping`, or by name — so a kind whose identifier is an *input the user supplies*
+rather than an *output the vendor assigns* builds its get call on reconcile 1, is `known`, and never
+takes findby at all.
+
+Measured across all 36 definitions, by reading each `get` verb's path parameters and asking whether
+any resolves from `status`:
+
+```
+needs a status.* identifier   -> findby on reconcile 1   33 / 36
+addressable from spec alone   -> get on reconcile 1       3 / 36
+no get verb at all            -> findby always            0 / 36
+```
+
+The three exempt kinds are the ones whose identity is a **name the user chooses**, not an id the
+vendor mints:
+
+| kind | get path parameter | resolved from |
+|---|---|---|
+| `Database` | `{databaseName}` | `spec.name` |
+| `DatabaseUser` | `{username}` | `spec.username` |
+| `Grant` | `{username}` | `spec.user.username` |
+
+**So those three have zero first-observe exposure to this path, and the other 33 hit it on their
+first reconcile.** The distinction that matters is not "fresh or established" but **"is this kind's
+identifier an input or a server-assigned output"** — and that is a per-kind, statically readable
+property, unlike the lifecycle phase it sits inside.
+
+Both halves still rest on the 36/36 resolution result above: with every findby resolvable, neither
+group reaches the path at all. The split matters for how much the measurement was worth, not for
+whether it holds.
