@@ -46,6 +46,7 @@ last.
 import atexit
 import base64
 import glob
+import http.client
 import json
 import os
 import re
@@ -134,7 +135,8 @@ def token(force=False):
 # CHANGES, so every GET that saw no change is invisible, and 7-out-of-unknown is not
 # a rate. Reporting a bare numerator to a vendor is how a weak claim discredits the
 # measurements next to it.
-_CALLS = {"attempts": 0, "transport_errors": 0, "http_errors": 0, "ok": 0}
+_CALLS = {"attempts": 0, "transport_errors": 0, "http_errors": 0, "ok": 0,
+          "undecodable": 0}
 
 
 def call_census():
@@ -143,8 +145,10 @@ def call_census():
     if not a:
         return "no API calls were attempted"
     te = _CALLS["transport_errors"]
+    und = (f", {_CALLS['undecodable']} undecodable 2xx body(ies)"
+           if _CALLS["undecodable"] else "")
     return (f"{a} API call attempt(s): {_CALLS['ok']} ok, {te} transport failure(s) "
-            f"({100.0 * te / a:.1f}%), {_CALLS['http_errors']} HTTP error(s)")
+            f"({100.0 * te / a:.1f}%), {_CALLS['http_errors']} HTTP error(s){und}")
 
 
 def api(method, path, body=None, _retried=False):
@@ -159,8 +163,27 @@ def api(method, path, body=None, _retried=False):
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:
             raw = resp.read()
+            status = resp.status
+        if not raw:
             _CALLS["ok"] += 1
-            return resp.status, (json.loads(raw) if raw else None)
+            return status, None
+        # "Decoded" and "could not decode" must not read the same. A 2xx whose body is
+        # not JSON -- a proxy's HTML page, a truncated response -- used to raise
+        # JSONDecodeError out of this function: callers either crashed mid-teardown
+        # (skipping the Secret cleanup) or, were the exception ever swallowed, would
+        # have taken the missing body for an empty successful read. Report it as a
+        # non-answer (status 0, like a transport failure), never as a 2xx with no body.
+        try:
+            parsed = json.loads(raw)
+        except ValueError as e:
+            _CALLS["undecodable"] += 1
+            print(f"    undecodable HTTP {status} body on {method} "
+                  f"{path.rsplit('/', 1)[-1]}: {type(e).__name__}, "
+                  f"{len(raw)} byte(s) starting {raw[:60]!r} — NOT an answer, "
+                  f"treated as unread", file=sys.stderr)
+            return 0, None
+        _CALLS["ok"] += 1
+        return status, parsed
     except urllib.error.HTTPError as e:
         if e.code == 401 and not _retried:
             # The token expired under us. ESO keeps the Secret current, so read it
@@ -175,7 +198,8 @@ def api(method, path, body=None, _retried=False):
             return e.code, json.loads(raw)
         except Exception:
             return e.code, None
-    except (urllib.error.URLError, TimeoutError, OSError) as e:
+    except (urllib.error.URLError, TimeoutError, OSError,
+            http.client.HTTPException) as e:
         # TRANSPORT failure, not an answer from Aruba. Returning 0 lets the polling
         # loops treat it as "ask again" instead of a verdict, and keeps it clearly
         # distinct from any real status code.
@@ -1125,7 +1149,47 @@ def undeletable(chain, flags, defs, chain_file):
     return bad
 
 
-def verify_delete(kind, name, url, wait_timed_out, unconfirmed, unattributed):
+UNREAD_URL = "404 FROM A URL THIS RUN NEVER READ"
+
+
+def read_ok_before(url, tries=3):
+    """True iff GET url returned HTTP 200 -- a URL seen to WORK, before it is deleted.
+
+    A 404 is only evidence of deletion if the same URL answered 200 while the resource
+    existed; from a URL we never saw work it is equally a wrong path, a wrong api-version
+    or a project that does not exist. Retries only on a non-answer (code 0). Never raises.
+    """
+    try:
+        for i in range(tries):
+            code, _ = api("GET", url)
+            if code == 200:
+                return True
+            if code != 0:
+                return False
+            if i + 1 < tries:
+                time.sleep(5)
+    except Exception:
+        pass
+    return False
+
+
+def residue_404_excused(code, url, ids, names, readable_before):
+    """(excused, text) for a non-200 residue read. Only a 404 on a collection that
+    (a) hangs off a parent this chain deleted AND (b) answered 200 before teardown."""
+    if code != 404:
+        return False, f"returned HTTP {code}"
+    if not any(rid and f"/{rid}" in url for n, rid in ids.items() if n in names):
+        return False, "returned HTTP 404 (no deleted parent in the path)"
+    if url not in readable_before:
+        return False, ("returned HTTP 404 -- " + UNREAD_URL.lower() + ": it was not "
+                       "read 200 before teardown, so this is not evidence of deletion "
+                       "(wrong path / api-version / project fit it equally)")
+    return True, "404 — parent deleted and this URL read 200 before teardown, " \
+                 "nothing can remain under it"
+
+
+def verify_delete(kind, name, url, wait_timed_out, unconfirmed, unattributed,
+                  seen_readable=None):
     """Prove one resource's DELETE against the API; append to the lists on failure.
 
     Never raises: a verification step must not be able to stop the teardown.
@@ -1143,6 +1207,19 @@ def verify_delete(kind, name, url, wait_timed_out, unconfirmed, unattributed):
                 zero_reads += 1
             else:
                 http_reads += 1
+            if code == 404 and not seen_readable:
+                # Gone, or never there, or the wrong URL: this run never saw the URL
+                # answer 200, so the 404 is not evidence of anything. Unconfirmed.
+                print(f"    delete UNPROVEN: {url} -> 404, but this run never read "
+                      f"that URL successfully before the delete — a 404 from a URL "
+                      f"never seen to work is not evidence the resource was deleted "
+                      f"(wrong path, api-version or project fit equally).",
+                      file=sys.stderr)
+                unconfirmed.append((kind, name, url,
+                                    f"{UNREAD_URL}: nothing here shows the resource "
+                                    f"existed at this URL, so its absence proves nothing"))
+                confirmed = True
+                break
             if code == 404:
                 after = (f" (after {attempt} checks)" if attempt > 1 else "")
                 if wait_timed_out:
@@ -1250,7 +1327,7 @@ def self_test():
     Each arm is a control that FAILS if the unreadable-field fix is reverted. The number of
     arms run is asserted, so a self-test that silently skips arms cannot report success.
     """
-    EXPECTED_ARMS = 31
+    EXPECTED_ARMS = 36
     results = []
 
     def arm(name, fn):
@@ -1464,7 +1541,7 @@ def self_test():
             assert "Vpc/v" not in msg, "a deletable kind was named in the refusal"
             assert all(c[0] != "POST" and c[0] != "kubectl" for c in calls), calls
 
-        def _verify(api_fn, kubectl_fn, wait_timed_out=False):
+        def _verify(api_fn, kubectl_fn, wait_timed_out=False, seen_readable=True):
             # FIXTURE: verify_delete with api/kubectl stubbed and a fake clock that
             # only time.sleep advances (15s per poll, 60s budget -> 4 polls).
             import contextlib, io, types
@@ -1479,7 +1556,8 @@ def self_test():
             unc, una, out, err = [], [], io.StringIO(), io.StringIO()
             try:
                 with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                    verify_delete("Vpc", "v", "/x/v", wait_timed_out, unc, una)
+                    verify_delete("Vpc", "v", "/x/v", wait_timed_out, unc, una,
+                                  seen_readable=seen_readable)
             finally:
                 time.time, time.sleep = real_t, real_s
                 globals()["kubectl"], globals()["api"] = real_k, real_a
@@ -1540,6 +1618,86 @@ def self_test():
                                          _k(0))
             assert "delete UNVERIFIED" in err and "HTTP 500" in err and unc == [], err
 
+        def _real_api_with(urlopen_fn):
+            # Drive the REAL api() (the self-test replaces the global with a fake) over a
+            # stubbed urlopen and token; nothing touches the network.
+            import contextlib, io
+            ur, tk = urllib.request.urlopen, globals()["token"]
+            urllib.request.urlopen = urlopen_fn
+            globals()["token"] = lambda force=False: "t"
+            errbuf = io.StringIO()
+            try:
+                with contextlib.redirect_stderr(errbuf):
+                    return real_api("GET", "/x/v"), errbuf.getvalue()
+            finally:
+                urllib.request.urlopen, globals()["token"] = ur, tk
+
+        def _resp(status, raw):
+            import types
+            r = types.SimpleNamespace(status=status, read=lambda: raw)
+            return type("R", (), {"__enter__": lambda s: r, "__exit__": lambda s, *a: False})()
+
+        def undecodable_2xx_is_not_an_answer():
+            for raw in (b"<html><body>502 Bad Gateway</body></html>", b'{"values": [{"id": '):
+                before = _CALLS["undecodable"]
+                (code, body), err = _real_api_with(lambda req, timeout=0: _resp(200, raw))
+                assert (code, body) == (0, None), f"{raw!r} read as {(code, body)}"
+                assert _CALLS["undecodable"] == before + 1 and "NOT an answer" in err, err
+            # and end to end: a driver polling it says UNKNOWN, never "still reads 200"
+            unc, una, out, err = _verify(
+                lambda m, u, body=None, _retried=False: _real_api_with(
+                    lambda req, timeout=0: _resp(200, b"<html>"))[0], _k(1, stderr="refused"))
+            assert "still reads 200" not in err and "UNKNOWN" in err and len(unc) == 1, err
+
+        def decodable_and_empty_bodies_unchanged():
+            (code, body), _ = _real_api_with(lambda req, timeout=0: _resp(200, b'{"a": 1}'))
+            assert (code, body) == (200, {"a": 1}), (code, body)
+            (code, body), _ = _real_api_with(lambda req, timeout=0: _resp(200, b""))
+            assert (code, body) == (200, None), "an honestly empty 2xx body changed meaning"
+
+            def http404(req, timeout=0):
+                import io
+                raise urllib.error.HTTPError("u", 404, "nf", {}, io.BytesIO(b"<html>"))
+            (code, body), _ = _real_api_with(http404)
+            assert (code, body) == (404, None), "an HTTP error status was lost"
+
+        def unread_url_404_is_not_deletion_evidence():
+            unc, una, out, err = _verify(lambda m, u, body=None, _retried=False: (404, None),
+                                         _k(0), seen_readable=False)
+            assert "delete verified" not in out, out
+            assert "delete UNPROVEN" in err and len(unc) == 1 and unc[0][3].startswith(UNREAD_URL), err
+            assert teardown_rc_for(unc, una) == 1, "an unread-URL 404 passed the run"
+
+        def read_url_404_still_verified_and_attributed():
+            unc, una, out, err = _verify(lambda m, u, body=None, _retried=False: (404, None),
+                                         _k(0), seen_readable=True)
+            assert "delete verified" in out and unc == [] and una == [], (out, err)
+            unc, una, out, err = _verify(lambda m, u, body=None, _retried=False: (404, None),
+                                         _k(0), wait_timed_out=True, seen_readable=True)
+            assert len(una) == 1 and "delete UNATTRIBUTED" in err and unc == [], err
+
+        def residue_excuse_needs_prior_read():
+            ids_, names_ = {"p": "PID"}, {"p"}
+            u = "/c/PID/backups"
+            assert residue_404_excused(404, u, ids_, names_, {u})[0] is True
+            ok, why = residue_404_excused(404, u, ids_, names_, set())
+            assert ok is False and UNREAD_URL.lower() in why, why
+            assert residue_404_excused(500, u, ids_, names_, {u})[0] is False
+            assert residue_404_excused(404, "/c/other/backups", ids_, names_,
+                                       {"/c/other/backups"})[0] is False
+            seq = iter([(0, None), (200, {})])
+            real = globals()["api"]
+            globals()["api"] = lambda m, p, body=None, _retried=False: next(seq)
+            try:
+                assert read_ok_before("/u") is True
+            finally:
+                globals()["api"] = real
+            globals()["api"] = lambda m, p, body=None, _retried=False: (404, None)
+            try:
+                assert read_ok_before("/u") is False
+            finally:
+                globals()["api"] = real
+
         arm("wrong field path over a non-empty collection -> InstrumentError, not empty", wrong_path)
         arm("wrong idp -> InstrumentError, not the string 'None', not ADOPTION FAILED", wrong_idp)
         arm("type-tolerant: integer 123 matches wanted '123'", type_tolerant)
@@ -1579,6 +1737,16 @@ def self_test():
             connrefused_does_not_claim_orphaned)
         arm("teardown verify: tombstone/404 verify clean, HTTP 500 -> UNVERIFIED (controls)",
             happy_paths_unchanged)
+        arm("api(): a 2xx body that is not JSON is a non-answer (code 0), never a read",
+            undecodable_2xx_is_not_an_answer)
+        arm("api(): valid JSON, honestly empty 2xx and HTTP-error statuses unchanged (controls)",
+            decodable_and_empty_bodies_unchanged)
+        arm("teardown verify: 404 from a URL never read 200 -> UNPROVEN, unconfirmed, rc 1",
+            unread_url_404_is_not_deletion_evidence)
+        arm("teardown verify: 404 after a prior 200 still verified; timed-out still unattributed",
+            read_url_404_still_verified_and_attributed)
+        arm("residue: parent-gone 404 excused only if the URL read 200 before teardown",
+            residue_excuse_needs_prior_read)
     finally:
         globals()["api"], time.sleep = real_api, real_sleep
 
@@ -1998,6 +2166,20 @@ def main():
         unattributed = []         # (kind, name, url)
 
         if created:
+            # Prove each URL WORKS while its resource still exists, so that a later 404
+            # can be told from a 404 on a URL that never answered.
+            readable_before = set()
+            for _n in [n for _, n in created]:
+                _u = self_urls.get(_n)
+                if _u and read_ok_before(_u):
+                    readable_before.add(_u)
+            for _ep in chain.get("residue", []):
+                try:
+                    _u = expand(_ep, variables, ids)
+                except Exception:
+                    continue
+                if read_ok_before(_u):
+                    readable_before.add(_u)
             print("\n=== teardown (reverse dependency order) ===")
             for kind, name in reversed(created):
                 print(f"--- deleting {kind}/{name}")
@@ -2030,7 +2212,8 @@ def main():
                 # report, and a reporter that can halt the cleanup is worse than no
                 # reporter at all.
                 verify_delete(kind, name, self_urls.get(name), wait_timed_out,
-                              unconfirmed, unattributed)
+                              unconfirmed, unattributed,
+                              seen_readable=self_urls.get(name) in readable_before)
 
             print("\n=== residue check (ground truth, async deletion allowed for) ===")
             # Match leftovers by ID, not by name. A fixture name is not unique on the
@@ -2067,20 +2250,16 @@ def main():
                         # different status, or a 404 on a path with no deleted parent in
                         # it (a typo, say) -- still refuses to call the run clean.
                         #
-                        # Known gap, stated rather than hidden: a MISSPELLED path that
-                        # still contains a deleted parent's id is excused by this rule.
-                        # Narrowing it would mean teaching the chain which collections
-                        # exist, which is the OAS's job; the residue check is a
-                        # backstop, not a schema validator.
-                        parent_gone = code == 404 and any(
-                            rid and f"/{rid}" in url for name, rid in ids.items()
-                            if name in names)
+                        # Narrowed: the 404 is excused only if this exact URL answered
+                        # 200 BEFORE teardown (readable_before), so a misspelled path
+                        # that merely contains a deleted parent's id no longer passes.
+                        # A URL that never worked proves nothing about deletion.
+                        parent_gone, why = residue_404_excused(
+                            code, url, ids, names, readable_before)
                         if parent_gone:
-                            print(f"    {url}: 404 — parent deleted, nothing can "
-                                  f"remain under it")
+                            print(f"    {url}: {why}")
                         else:
-                            print(f"    UNVERIFIED: {url} returned HTTP {code}",
-                                  file=sys.stderr)
+                            print(f"    UNVERIFIED: {url} {why}", file=sys.stderr)
                             unverified = True
                         continue
                     vals = body.get("values") or body.get("value") or []
@@ -2122,6 +2301,8 @@ def main():
                     rid = ids.get(name)
                     if not rid or rid in left_ids:
                         continue
+                    if crstate.startswith(UNREAD_URL):
+                        continue     # never read 200 here: nothing to compare against
                     # The two instruments ran MINUTES APART -- the per-resource check
                     # during this resource's teardown, the residue listing after every
                     # other resource went. A resource deleted in between differs for
