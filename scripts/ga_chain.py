@@ -351,6 +351,50 @@ def dig(obj, dotted):
     return cur
 
 
+class InstrumentError(RuntimeError):
+    """This harness could not take a reading -- NOT a finding about the resource under test.
+
+    "The field path I was given reads nothing" and "the vendor did the wrong thing" are
+    different statements and must never be reported with the same words: the first sends
+    the operator to fix the chain fixture, the second sends them to the vendor or the
+    controller. Everything raised with this class means the former.
+    """
+
+
+def field_matches(item, dotted, want):
+    """True, False, or None meaning THE FIELD COULD NOT BE READ.
+
+    Never folds an unreadable field into False: `str(dig(...))` yields "None", which
+    compares, so the str() form turns a failed read into a confident verdict. The
+    comparison stays type-tolerant (a vendor returning 123 where the declaration says
+    "123" still matches); only None is kept out of it.
+    """
+    v = dig(item, dotted)
+    if v is None:
+        return None
+    return str(v) == str(want)
+
+
+def select_by_field(items, dotted, want, where):
+    """Items whose `dotted` equals `want`, raising InstrumentError when NOT ONE item in a
+    non-empty collection has a readable value at `dotted` -- that is a wrong path, not an
+    absent resource.
+
+    If some items read and some do not, the readable ones are usable and nothing raises.
+    An empty collection raises nothing either: there is nothing to read, which is a
+    different thing from an unreadable path.
+    """
+    items = list(items or [])
+    verdicts = [field_matches(i, dotted, want) for i in items]
+    if items and all(v is None for v in verdicts):
+        raise InstrumentError(
+            f"{where}: none of the {len(items)} item(s) has a readable value at "
+            f"'{dotted}' -- the field path is wrong or the shape differs from the "
+            f"declaration. This is a failed READ, so no conclusion about "
+            f"{dotted} == {want!r} is available from it.")
+    return [i for i, v in zip(items, verdicts) if v]
+
+
 def _collection_items(body):
     """Aruba's list envelope is {total, values[]}; tolerate a plain list too."""
     if isinstance(body, dict):
@@ -428,10 +472,15 @@ def adopt_precreate(res, variables, ids, kind, name):
         deadline = time.time() + 180
         while True:
             lcode, lbody = api("GET", coll)
-            hit = [i for i in (_collection_items(lbody) or [])
-                   if str(dig(i, match)) == mval]
+            hit = select_by_field(_collection_items(lbody) or [], match, mval,
+                                  f"adopt pre-create GET {coll}")
             if len(hit) == 1:
                 pre = dig(hit[0], idp)
+                if pre is None:
+                    raise InstrumentError(
+                        f"adopt pre-create: found the pre-created resource by "
+                        f"{match}={mval} at {coll} but cannot read its id at "
+                        f"idPath '{idp}' -- a failed read, not an adoption result")
                 break
             if len(hit) > 1:
                 raise RuntimeError(
@@ -444,6 +493,10 @@ def adopt_precreate(res, variables, ids, kind, name):
                     f"180s (list said {lcode}); the POST reported {code} but nothing "
                     f"exists for the CR to adopt")
             time.sleep(10)
+    if pre is None:
+        raise InstrumentError(
+            f"adopt pre-create: no id readable at idPath '{idp}' -- a failed read, "
+            f"not an adoption result")
     pre = str(pre)
     print(f"    pre-created upstream, {idp}={pre}, {match}={mval}")
     return pre, coll, idp, match, mval, ad
@@ -456,6 +509,10 @@ def adopt_assert(kind, name, rid, pre, coll, idp, match, mval, ad):
     the same name mean it created a DUPLICATE. One "adoption failed" message would not
     tell them apart, and the duplicate case is the one that costs money.
     """
+    if pre is None:
+        raise InstrumentError(
+            f"adopt assert: the pre-created id was never read (idPath '{idp}'), so "
+            f"'{kind}/{name} id={rid}' has nothing to be compared with")
     if str(rid) != str(pre):
         raise RuntimeError(
             f"ADOPTION FAILED: {kind}/{name} reports id={rid}, but the resource "
@@ -467,7 +524,7 @@ def adopt_assert(kind, name, rid, pre, coll, idp, match, mval, ad):
         print(f"    WARNING: GET {coll} returned {code} with no readable list; the "
               f"no-duplicate claim is NOT established", file=sys.stderr)
     else:
-        same = [i for i in items if str(dig(i, match)) == mval]
+        same = select_by_field(items, match, mval, f"adopt assert GET {coll}")
         if len(same) != 1:
             raise RuntimeError(
                 f"DUPLICATE CREATED: {len(same)} resources at {coll} carry "
@@ -958,7 +1015,128 @@ def drift_check(kind, name, url, spec=None, drift_body=None, drift_assert=None):
     return False
 
 
+def self_test():
+    """Offline controls for the field-reading helpers and the adopt functions.
+
+    Each arm is a control that FAILS if the unreadable-field fix is reverted. The number of
+    arms run is asserted, so a self-test that silently skips arms cannot report success.
+    """
+    EXPECTED_ARMS = 9
+    results = []
+
+    def arm(name, fn):
+        try:
+            fn()
+            ok, why = True, ""
+        except AssertionError as e:
+            ok, why = False, str(e)
+        except Exception as e:  # an arm that dies is a failed arm, never a skipped one
+            ok, why = False, f"{type(e).__name__}: {e}"
+        results.append(ok)
+        print("    %s  %s%s" % ("PASS" if ok else "FAIL", name, "" if ok else f"\n          {why}"))
+
+    def raises(exc, fn, needle=None):
+        try:
+            fn()
+        except exc as e:
+            if exc is RuntimeError and isinstance(e, InstrumentError):
+                raise AssertionError(f"raised InstrumentError, expected the finding: {e}")
+            assert needle is None or needle in str(e), f"wrong message: {e}"
+            return
+        raise AssertionError(f"{exc.__name__} was not raised")
+
+    # Stub the three things the adopt functions reach for: the network, the clock, sleep.
+    real_api, real_sleep = globals()["api"], time.sleep
+    state = {"post": (201, {}), "get": (200, {"values": []})}
+
+    def fake_api(method, path, body=None, _retried=False):
+        return state["post"] if method == "POST" else state["get"]
+
+    ad = {"path": "/c", "body": {}, "matchValue": "web-1"}
+    items = [{"metadata": {"id": "A", "name": "web-1"}},
+             {"metadata": {"id": "B", "name": "web-2"}}]
+
+    def precreate(idp="metadata.id", match="metadata.name", listing=None, post=None):
+        state["post"] = post or (201, {})
+        state["get"] = (200, {"values": items if listing is None else listing})
+        return adopt_precreate({"adopt": dict(ad, idPath=idp, match=match)}, {}, {}, "K", "n")
+
+    print("  self-test (no cluster, no network): does the field read DISCRIMINATE?")
+    globals()["api"], time.sleep = fake_api, lambda *_: None
+    try:
+        def wrong_path():
+            raises(InstrumentError, lambda: select_by_field(items, "metadata.nmae", "web-1", "t"))
+            raises(InstrumentError, lambda: precreate(match="metadata.nmae"))
+
+        def wrong_idp():
+            # Found by name, id unreadable: must be InstrumentError, not "None", not ADOPTION FAILED.
+            raises(InstrumentError, lambda: precreate(idp="metadata.nope"))
+            raises(InstrumentError, lambda: precreate(idp="metadata.nope",
+                                                      post=(201, {"metadata": {"name": "web-1"}})))
+            raises(InstrumentError, lambda: adopt_assert("K", "n", "A", None, "/c",
+                                                         "metadata.nope", "metadata.name",
+                                                         "web-1", ad))
+
+        def type_tolerant():
+            got = select_by_field([{"v": 123}], "v", "123", "t")
+            assert got == [{"v": 123}], f"123 did not match '123': {got}"
+            assert field_matches({"v": 123}, "v", "123") is True
+
+        def genuine_nonmatch():
+            got = select_by_field(items, "metadata.name", "nope", "t")
+            assert got == [], f"expected empty, got {got}"
+            assert field_matches(items[0], "metadata.name", "nope") is False
+
+        def genuine_duplicate():
+            dup = items + [{"metadata": {"id": "C", "name": "web-1"}}]
+            state["get"] = (200, {"values": dup})
+            raises(RuntimeError, lambda: adopt_assert("K", "n", "A", "A", "/c", "metadata.id",
+                                                      "metadata.name", "web-1", ad),
+                   "DUPLICATE CREATED: 2 resources")
+
+        def dirty_fixture():
+            dup = items + [{"metadata": {"id": "C", "name": "web-1"}}]
+            raises(RuntimeError, lambda: precreate(listing=dup), "fixture is dirty")
+
+        def mixed():
+            mixed_items = [{"metadata": {"name": "web-1", "id": "A"}}, {"other": 1},
+                           {"metadata": {"name": None}}, {"metadata": {"name": "web-2"}}]
+            got = select_by_field(mixed_items, "metadata.name", "web-1", "t")
+            assert got == [mixed_items[0]], f"readable items not returned: {got}"
+
+        def empty():
+            assert select_by_field([], "metadata.name", "x", "t") == []
+            assert select_by_field(None, "metadata.name", "x", "t") == []
+
+        def happy_path():
+            pre, *_ = precreate()
+            assert pre == "A", f"pre-create did not find the id: {pre!r}"
+            state["get"] = (200, {"values": items})
+            adopt_assert("K", "n", "A", pre, "/c", "metadata.id", "metadata.name", "web-1", ad)
+
+        arm("wrong field path over a non-empty collection -> InstrumentError, not empty", wrong_path)
+        arm("wrong idp -> InstrumentError, not the string 'None', not ADOPTION FAILED", wrong_idp)
+        arm("type-tolerant: integer 123 matches wanted '123'", type_tolerant)
+        arm("genuine non-match (readable, different) -> empty, not an error", genuine_nonmatch)
+        arm("genuine duplicate still raises DUPLICATE CREATED", genuine_duplicate)
+        arm("genuine dirty fixture still raises the dirty-fixture error", dirty_fixture)
+        arm("mixed collection -> readable ones returned, nothing raises", mixed)
+        arm("empty collection -> no InstrumentError", empty)
+        arm("happy path: pre-create finds id, adopt_assert passes", happy_path)
+    finally:
+        globals()["api"], time.sleep = real_api, real_sleep
+
+    assert len(results) == EXPECTED_ARMS, (
+        f"self-test ran {len(results)} arms, expected {EXPECTED_ARMS}: an arm was skipped")
+    n_ok = sum(results)
+    print("  self-test: %d/%d arms passed -> %s" % (n_ok, EXPECTED_ARMS,
+                                                    "PASS" if n_ok == EXPECTED_ARMS else "FAIL"))
+    return 0 if n_ok == EXPECTED_ARMS else 1
+
+
 def main():
+    if "--self-test" in sys.argv[1:]:
+        return self_test()
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     flags = {a for a in sys.argv[1:] if a.startswith("--")}
     if not args:
