@@ -320,3 +320,45 @@ That is why going and checking the file does not catch this one: the string is t
 file, on the right path. Only the surrounding clause carries the tense, and a line-range quote
 discards it. **So the rule for citing a comment is to read to the start of its paragraph, not to the
 start of the line** — and when citing a comment at all, prefer the declaration it describes.
+
+
+## The `allOf` + `nullable` wrapper renders correctly — measured, not read
+
+Worth recording here because a missing nested property would be invisible: **a field absent from a
+CRD cannot drift**, so the "drift corrected" criterion would pass without ever testing anything.
+
+These documents wrap almost every nested object as `{"allOf": [...], "nullable": true}` with **no
+`type` key** — 485 occurrences, all in `network-provider.json` and `storage-provider.json`. A
+resolver that keys off `type` or `properties` sees only the three envelope names (`metadata`,
+`status`, `properties`) and reports agreement.
+
+Driven through the real generator at `1.8.2` — `NewLibOASParser().Parse` on the actual
+`network-provider.json`, then `ExtractSchemaForAction(findby, GET …/vpcs)` (which unwraps the list
+envelope to one item), then `prepareSchemaForCRD` and `schemaToMap`:
+
+```
+Vpc item, emitted property names    50   (3 top-level, 47 nested)
+  under metadata                    33   category.typology.id, location.city, project.folderId, …
+  under status                      12   disableStatusInfo.previousStatus.state, error.message, …
+  under properties                   4   default, linkedResources[].uri, …
+```
+
+**50 and 47 match an independent flattening resolver written without reference to the generator**,
+which is the only reason the number is worth anything — two implementations agreeing on a 50-way
+result rather than on a single bit.
+
+Controls, through the same code path: a synthetic document with plain nested objects emitted
+`flat`, `metadata`, `metadata.id`, `metadata.name`; the same document with `metadata` rewritten as
+`{allOf: [{$ref: M}], nullable: true}` and no `type` emitted **exactly the same four names**. So the
+wrapper is transparent to the generator, and the result is not an extraction that silently emitted
+nothing.
+
+The mechanism, for anyone auditing it: `prepareSchemaForCRD` is reached from `BuildSpecSchema` and
+`BuildStatusSchema` (its only two non-test callers); its `allOf` merge is **not** gated on
+`type == "object"`; and it inherits the type from the `allOf` member when the parent has none,
+which is precisely this shape. The merge's own comment cites `SubnetType` in an ArubaCloud schema,
+so it was written against these documents.
+
+**Bound:** the measurement drives `prepareSchemaForCRD` over the response schema, which is the
+sequence the status builder runs before composing status — it does not call `BuildStatusSchema` or
+`BuildSpecSchema` end to end, because both need declared status or spec fields to compose against.
