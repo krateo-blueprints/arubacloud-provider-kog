@@ -351,6 +351,50 @@ def dig(obj, dotted):
     return cur
 
 
+class InstrumentError(RuntimeError):
+    """This harness could not take a reading -- NOT a finding about the resource under test.
+
+    "The field path I was given reads nothing" and "the vendor did the wrong thing" are
+    different statements and must never be reported with the same words: the first sends
+    the operator to fix the chain fixture, the second sends them to the vendor or the
+    controller. Everything raised with this class means the former.
+    """
+
+
+def field_matches(item, dotted, want):
+    """True, False, or None meaning THE FIELD COULD NOT BE READ.
+
+    Never folds an unreadable field into False: `str(dig(...))` yields "None", which
+    compares, so the str() form turns a failed read into a confident verdict. The
+    comparison stays type-tolerant (a vendor returning 123 where the declaration says
+    "123" still matches); only None is kept out of it.
+    """
+    v = dig(item, dotted)
+    if v is None:
+        return None
+    return str(v) == str(want)
+
+
+def select_by_field(items, dotted, want, where):
+    """Items whose `dotted` equals `want`, raising InstrumentError when NOT ONE item in a
+    non-empty collection has a readable value at `dotted` -- that is a wrong path, not an
+    absent resource.
+
+    If some items read and some do not, the readable ones are usable and nothing raises.
+    An empty collection raises nothing either: there is nothing to read, which is a
+    different thing from an unreadable path.
+    """
+    items = list(items or [])
+    verdicts = [field_matches(i, dotted, want) for i in items]
+    if items and all(v is None for v in verdicts):
+        raise InstrumentError(
+            f"{where}: none of the {len(items)} item(s) has a readable value at "
+            f"'{dotted}' -- the field path is wrong or the shape differs from the "
+            f"declaration. This is a failed READ, so no conclusion about "
+            f"{dotted} == {want!r} is available from it.")
+    return [i for i, v in zip(items, verdicts) if v]
+
+
 def _collection_items(body):
     """Aruba's list envelope is {total, values[]}; tolerate a plain list too."""
     if isinstance(body, dict):
@@ -428,10 +472,15 @@ def adopt_precreate(res, variables, ids, kind, name):
         deadline = time.time() + 180
         while True:
             lcode, lbody = api("GET", coll)
-            hit = [i for i in (_collection_items(lbody) or [])
-                   if str(dig(i, match)) == mval]
+            hit = select_by_field(_collection_items(lbody) or [], match, mval,
+                                  f"adopt pre-create GET {coll}")
             if len(hit) == 1:
                 pre = dig(hit[0], idp)
+                if pre is None:
+                    raise InstrumentError(
+                        f"adopt pre-create: found the pre-created resource by "
+                        f"{match}={mval} at {coll} but cannot read its id at "
+                        f"idPath '{idp}' -- a failed read, not an adoption result")
                 break
             if len(hit) > 1:
                 raise RuntimeError(
@@ -444,6 +493,10 @@ def adopt_precreate(res, variables, ids, kind, name):
                     f"180s (list said {lcode}); the POST reported {code} but nothing "
                     f"exists for the CR to adopt")
             time.sleep(10)
+    if pre is None:
+        raise InstrumentError(
+            f"adopt pre-create: no id readable at idPath '{idp}' -- a failed read, "
+            f"not an adoption result")
     pre = str(pre)
     print(f"    pre-created upstream, {idp}={pre}, {match}={mval}")
     return pre, coll, idp, match, mval, ad
@@ -456,6 +509,10 @@ def adopt_assert(kind, name, rid, pre, coll, idp, match, mval, ad):
     the same name mean it created a DUPLICATE. One "adoption failed" message would not
     tell them apart, and the duplicate case is the one that costs money.
     """
+    if pre is None:
+        raise InstrumentError(
+            f"adopt assert: the pre-created id was never read (idPath '{idp}'), so "
+            f"'{kind}/{name} id={rid}' has nothing to be compared with")
     if str(rid) != str(pre):
         raise RuntimeError(
             f"ADOPTION FAILED: {kind}/{name} reports id={rid}, but the resource "
@@ -467,7 +524,7 @@ def adopt_assert(kind, name, rid, pre, coll, idp, match, mval, ad):
         print(f"    WARNING: GET {coll} returned {code} with no readable list; the "
               f"no-duplicate claim is NOT established", file=sys.stderr)
     else:
-        same = [i for i in items if str(dig(i, match)) == mval]
+        same = select_by_field(items, match, mval, f"adopt assert GET {coll}")
         if len(same) != 1:
             raise RuntimeError(
                 f"DUPLICATE CREATED: {len(same)} resources at {coll} carry "
@@ -785,6 +842,33 @@ def _drift_explicit(kind, name, url, body, assertion):
     return False
 
 
+def _await_tags_cleared(kind, name, url):
+    """Poll until the drifted tag is gone. True corrected, False still drifted, None unread.
+
+    `tags` used to be assigned only inside the HTTP-200 branch, so a token that expired
+    mid-wait (every GET non-200), or DRIFT_TIMEOUT=0, reached the final print with `tags`
+    unbound and raised NameError instead of reporting. "Never managed to read it" is not
+    "read it and it was still drifted": it is the probe failing to take a reading, so it
+    is SKIPPED (None), like the unreadable-resource return in drift_check, not a failure.
+    """
+    deadline, tags, read_ok = time.time() + DRIFT_TIMEOUT, None, False
+    while time.time() < deadline:
+        code, cur = api("GET", url)
+        if code == 200 and isinstance(cur, dict):
+            read_ok = True
+            tags = (cur.get("metadata") or {}).get("tags")
+            if tags == []:
+                print(f"    DRIFT CORRECTED for {kind}/{name}")
+                return True
+        time.sleep(20)
+    if not read_ok:
+        print(f"    drift: never got a successful read of {kind}/{name} within "
+              f"{DRIFT_TIMEOUT}s -- correction NOT MEASURED, skipped", file=sys.stderr)
+        return None
+    print(f"    DRIFT NOT CORRECTED for {kind}/{name} (still {tags})", file=sys.stderr)
+    return False
+
+
 def drift_check(kind, name, url, spec=None, drift_body=None, drift_assert=None):
     """Set a tag upstream and require the controller to remove it.
 
@@ -945,20 +1029,570 @@ def drift_check(kind, name, url, spec=None, drift_body=None, drift_assert=None):
 
     kubectl("annotate", f"{kind}.{GROUP}", name, "-n", NS,
             f"drift-probe={int(time.time())}", "--overwrite")
-    deadline = time.time() + DRIFT_TIMEOUT
-    while time.time() < deadline:
-        code, cur = api("GET", url)
-        if code == 200 and isinstance(cur, dict):
-            tags = (cur.get("metadata") or {}).get("tags")
-            if tags == []:
-                print(f"    DRIFT CORRECTED for {kind}/{name}")
-                return True
-        time.sleep(20)
-    print(f"    DRIFT NOT CORRECTED for {kind}/{name} (still {tags})", file=sys.stderr)
-    return False
+    return _await_tags_cleared(kind, name, url)
+
+
+def drift_tally(observed, drift_results):
+    """Count the four drift outcomes over the resources that were actually observed.
+
+    `drift_check` returns True (corrected), False (not corrected) or None (SKIPPED), and a
+    chain resource with no `drift:` key never calls it at all. The exit code folds all of
+    that into one bit that fails only on False, so a run in which NOTHING was drift-tested
+    exits 0 exactly like one where everything was corrected. These counts are what lets a
+    caller say which of the two happened. `observed` is the chain resources that reached
+    Ready (billable ones skipped without --with-billable are not in it); `drift_results`
+    is keyed "Kind/name". Returns corrected/failed/skipped/undeclared/total.
+    """
+    corrected = sum(1 for v in drift_results.values() if v is True)
+    failed = sum(1 for v in drift_results.values() if v is False)
+    skipped = sum(1 for v in drift_results.values() if v is None)
+    undeclared = sum(1 for r in observed if not r.get("drift"))
+    return {"corrected": corrected, "failed": failed, "skipped": skipped,
+            "undeclared": undeclared, "total": len(observed)}
+
+
+def drift_tally_consistent(t):
+    """The four counts must add up to the total; anything else is a bug in the tally."""
+    return t["corrected"] + t["failed"] + t["skipped"] + t["undeclared"] == t["total"]
+
+
+# Machine-readable drift line. Why it exists: the exit code is the whole verdict of this
+# script and it cannot tell "drift corrected" from "drift never tested" (SKIPPED and
+# undeclared both pass, deliberately: a transport-level skip is not a drift failure). A
+# shell caller such as upgrade_axis.sh would otherwise have to claim drift coverage from
+# an exit code that does not carry it. One line, `GA_DRIFT k=N ...`, printed at the end of
+# the observe phase; a caller greps `^GA_DRIFT ` and, if the line is ABSENT (the run died
+# before the summary), must treat drift as NOT established.
+def drift_line(t):
+    return ("GA_DRIFT corrected=%(corrected)d failed=%(failed)d skipped=%(skipped)d "
+            "undeclared=%(undeclared)d total=%(total)d" % t)
+
+
+def parse_drift_line(line):
+    """Inverse of drift_line, for the self-test (shell callers parse it with sed)."""
+    parts = line.split()
+    assert parts and parts[0] == "GA_DRIFT", f"not a GA_DRIFT line: {line!r}"
+    return {k: int(v) for k, v in (p.split("=", 1) for p in parts[1:])}
+
+
+def delete_paths(root=None):
+    """Map every shipped RestDefinition kind to how the controller can delete it upstream.
+
+    A kind deletes through a native `delete` verb in spec.resource.verbsDescription OR through
+    spec.resource.deleteApiRef (delegation to a RESTAction). BOTH are real delete paths:
+    CloudServer declares no `delete` verb and is deleted only through deleteApiRef, because
+    its delete must detach data volumes first. Reading verbsDescription alone would refuse a
+    GA kind. Returns {kind: {"verb": bool, "ref": bool}}.
+    """
+    out = {}
+    pattern = os.path.join(root or os.path.join(ROOT, "restdefinitions"), "**", "*.yaml")
+    for f in sorted(glob.glob(pattern, recursive=True)):
+        with open(f) as fh:
+            for d in yaml.safe_load_all(fh):
+                if not isinstance(d, dict) or d.get("kind") != "RestDefinition":
+                    continue
+                r = (d.get("spec") or {}).get("resource") or {}
+                out[r.get("kind")] = {
+                    "verb": any((v or {}).get("action") == "delete"
+                                for v in r.get("verbsDescription") or []),
+                    "ref": bool(r.get("deleteApiRef")),
+                }
+    return out
+
+
+def undeletable(chain, flags, defs, chain_file):
+    """Resources this run would CREATE whose kind has no upstream delete path.
+
+    Nothing is returned under --existing (it observes, creates nothing), nor for a billable
+    resource this run skips for want of --with-billable. A kind with no RestDefinition at all
+    is returned too: its delete path cannot be shown, and the refusal is cheaper than a leak.
+    """
+    if "--existing" in flags:
+        return []
+    bad = []
+    for res in chain["resources"]:
+        if res.get("billable") and "--with-billable" not in flags:
+            continue
+        d = defs.get(res["kind"])
+        if d is None:
+            bad.append((res["kind"], res["name"], chain_file,
+                        "no RestDefinition under restdefinitions/ declares this kind, so "
+                        "its delete path cannot be shown"))
+        elif not d["verb"] and not d["ref"]:
+            bad.append((res["kind"], res["name"], chain_file,
+                        "its RestDefinition has no `delete` in verbsDescription and no "
+                        "deleteApiRef, so the controller cannot delete it upstream"))
+    return bad
+
+
+def verify_delete(kind, name, url, wait_timed_out, unconfirmed, unattributed):
+    """Prove one resource's DELETE against the API; append to the lists on failure.
+
+    Never raises: a verification step must not be able to stop the teardown.
+    """
+    try:
+        if not url:
+            return
+        deadline = time.time() + DELETE_VERIFY_SECONDS
+        attempt, confirmed = 0, False
+        zero_reads, http_reads = 0, 0     # what the loop actually observed
+        while time.time() < deadline:
+            attempt += 1
+            code, gbody = api("GET", url)
+            if code == 0:
+                zero_reads += 1
+            else:
+                http_reads += 1
+            if code == 404:
+                after = (f" (after {attempt} checks)" if attempt > 1 else "")
+                if wait_timed_out:
+                    # Gone, but NOT attributable to this controller.
+                    print(f"    delete UNATTRIBUTED: {url} -> 404{after}, "
+                          f"but `kubectl delete --wait` had already TIMED OUT "
+                          f"— the finalizer was not released in time, so this "
+                          f"404 does not prove the controller deleted it. "
+                          f"Something removed it while we waited.",
+                          file=sys.stderr)
+                    unattributed.append((kind, name, url))
+                else:
+                    print(f"    delete verified: {url} -> 404{after}")
+                confirmed = True
+                break
+            # A TOMBSTONE counts as gone. security/Kmip answers GET with
+            # 200 after a successful delete, carrying `status: Deleted` and
+            # a `deletionDate` a live read does not have, while vanishing
+            # from its own collection -- including with
+            # includeDeleted=true. Demanding a 404 here would call that an
+            # unconfirmed delete forever, which is the same mistake RDC
+            # made upstream (oasgen#111). The resource is absent by the
+            # API's own accounting; only the status code disagrees.
+            if code == 200 and isinstance(gbody, dict):
+                # `status` is a bare string on the security provider and
+                # an object with `.state` elsewhere, so read both shapes.
+                st = gbody.get("status")
+                state = st if isinstance(st, str) else (
+                    st.get("state") if isinstance(st, dict) else None)
+                if isinstance(state, str) and state.lower() == "deleted":
+                    print(f"    delete verified: {url} -> 200 tombstone "
+                          f"(status={state}"
+                          + (", deletionDate set"
+                             if gbody.get("deletionDate") else "")
+                          + ")"
+                          + (f" after {attempt} checks" if attempt > 1
+                             else ""))
+                    confirmed = True
+                    break
+            if code == 0:            # transport blip: ask again
+                time.sleep(15)
+                continue
+            if code != 200:
+                print(f"    delete UNVERIFIED: {url} -> HTTP {code}",
+                      file=sys.stderr)
+                confirmed = True       # answered, just not with a body
+                break
+            time.sleep(15)
+        if not confirmed:
+            mins = DELETE_VERIFY_SECONDS / 60
+            # Say what the CR is actually doing rather than assuming it
+            # went. This line used to read "the CR is gone but the
+            # resource is not" without ever checking, and on Image it was
+            # simply false: the CR was still there, Terminating, with its
+            # finalizer held -- which is the OPPOSITE failure (a wedged
+            # finalizer, not a silent orphan) and wants the opposite fix.
+            # An unverified claim in a teardown report is worse than no
+            # claim: this is the output someone reads at 2am.
+            cr = kubectl("get", f"{kind}.{GROUP}", name, "-n", NS, "-o",
+                         "jsonpath={.metadata.deletionTimestamp}|"
+                         "{.metadata.finalizers}")
+            cr_err = (cr.stderr or "")
+            if cr.returncode != 0 and ("NotFound" in cr_err or "not found" in cr_err):
+                crstate = "the CR is gone — the resource is ORPHANED"
+            elif cr.returncode != 0:
+                # kubectl exits non-zero for an unreachable server, a wrong context, an
+                # RBAC denial, an unregistered CRD or a missing namespace, not only for
+                # NotFound. Only a genuine NotFound may claim ORPHANED; anything else
+                # is an instrument that did not run, and asserts neither orphaned nor
+                # wedged.
+                first = (cr_err.strip().splitlines() or ["(no stderr)"])[0][:200]
+                crstate = (f"could not read the CR (kubectl exit {cr.returncode}: "
+                           f"{first}) — its state is UNKNOWN, neither orphaned nor wedged")
+            else:
+                ts, _, fin = (cr.stdout or "").partition("|")
+                crstate = (f"the CR is STILL PRESENT, deletionTimestamp="
+                           f"{ts or '(none)'} finalizers={fin or '[]'} "
+                           f"— it is wedged, not orphaned")
+            if http_reads == 0:
+                seen = (f"the API never answered ({zero_reads} transport failures, no "
+                        f"HTTP status read) — the resource's state is UNKNOWN; this is "
+                        f"not evidence that it still exists")
+            else:
+                seen = "still reads 200"
+            print(f"    DELETE NOT CONFIRMED after {mins:.0f} min: {url} "
+                  f"{seen} — {crstate}", file=sys.stderr)
+            unconfirmed.append((kind, name, url, crstate))
+    except Exception as e:                      # never block the teardown
+        # An errored check is an UNVERIFIED resource, not an absent one: it must feed
+        # teardown_rc, or a run where every check raises returns 0 having verified
+        # nothing, with billable resources on the account.
+        print(f"    delete check errored for {kind}/{name}: {e}", file=sys.stderr)
+        unconfirmed.append((kind, name, url,
+                            f"the delete check itself raised {type(e).__name__}: {e} "
+                            f"— the resource was NOT verified"))
+
+
+def teardown_rc_for(unconfirmed, unattributed):
+    return 1 if (unconfirmed or unattributed) else 0
+
+
+def self_test():
+    """Offline controls for the field-reading helpers and the adopt functions.
+
+    Each arm is a control that FAILS if the unreadable-field fix is reverted. The number of
+    arms run is asserted, so a self-test that silently skips arms cannot report success.
+    """
+    EXPECTED_ARMS = 31
+    results = []
+
+    def arm(name, fn):
+        try:
+            fn()
+            ok, why = True, ""
+        except AssertionError as e:
+            ok, why = False, str(e)
+        except Exception as e:  # an arm that dies is a failed arm, never a skipped one
+            ok, why = False, f"{type(e).__name__}: {e}"
+        results.append(ok)
+        print("    %s  %s%s" % ("PASS" if ok else "FAIL", name, "" if ok else f"\n          {why}"))
+
+    def raises(exc, fn, needle=None):
+        try:
+            fn()
+        except exc as e:
+            if exc is RuntimeError and isinstance(e, InstrumentError):
+                raise AssertionError(f"raised InstrumentError, expected the finding: {e}")
+            assert needle is None or needle in str(e), f"wrong message: {e}"
+            return
+        raise AssertionError(f"{exc.__name__} was not raised")
+
+    # Stub the three things the adopt functions reach for: the network, the clock, sleep.
+    real_api, real_sleep = globals()["api"], time.sleep
+    state = {"post": (201, {}), "get": (200, {"values": []})}
+
+    def fake_api(method, path, body=None, _retried=False):
+        return state["post"] if method == "POST" else state["get"]
+
+    ad = {"path": "/c", "body": {}, "matchValue": "web-1"}
+    items = [{"metadata": {"id": "A", "name": "web-1"}},
+             {"metadata": {"id": "B", "name": "web-2"}}]
+
+    def precreate(idp="metadata.id", match="metadata.name", listing=None, post=None):
+        state["post"] = post or (201, {})
+        state["get"] = (200, {"values": items if listing is None else listing})
+        return adopt_precreate({"adopt": dict(ad, idPath=idp, match=match)}, {}, {}, "K", "n")
+
+    print("  self-test (no cluster, no network): does the field read DISCRIMINATE?")
+    globals()["api"], time.sleep = fake_api, lambda *_: None
+    try:
+        def wrong_path():
+            raises(InstrumentError, lambda: select_by_field(items, "metadata.nmae", "web-1", "t"))
+            raises(InstrumentError, lambda: precreate(match="metadata.nmae"))
+
+        def wrong_idp():
+            # Found by name, id unreadable: must be InstrumentError, not "None", not ADOPTION FAILED.
+            raises(InstrumentError, lambda: precreate(idp="metadata.nope"))
+            raises(InstrumentError, lambda: precreate(idp="metadata.nope",
+                                                      post=(201, {"metadata": {"name": "web-1"}})))
+            raises(InstrumentError, lambda: adopt_assert("K", "n", "A", None, "/c",
+                                                         "metadata.nope", "metadata.name",
+                                                         "web-1", ad))
+
+        def type_tolerant():
+            got = select_by_field([{"v": 123}], "v", "123", "t")
+            assert got == [{"v": 123}], f"123 did not match '123': {got}"
+            assert field_matches({"v": 123}, "v", "123") is True
+
+        def genuine_nonmatch():
+            got = select_by_field(items, "metadata.name", "nope", "t")
+            assert got == [], f"expected empty, got {got}"
+            assert field_matches(items[0], "metadata.name", "nope") is False
+
+        def genuine_duplicate():
+            dup = items + [{"metadata": {"id": "C", "name": "web-1"}}]
+            state["get"] = (200, {"values": dup})
+            raises(RuntimeError, lambda: adopt_assert("K", "n", "A", "A", "/c", "metadata.id",
+                                                      "metadata.name", "web-1", ad),
+                   "DUPLICATE CREATED: 2 resources")
+
+        def dirty_fixture():
+            dup = items + [{"metadata": {"id": "C", "name": "web-1"}}]
+            raises(RuntimeError, lambda: precreate(listing=dup), "fixture is dirty")
+
+        def mixed():
+            mixed_items = [{"metadata": {"name": "web-1", "id": "A"}}, {"other": 1},
+                           {"metadata": {"name": None}}, {"metadata": {"name": "web-2"}}]
+            got = select_by_field(mixed_items, "metadata.name", "web-1", "t")
+            assert got == [mixed_items[0]], f"readable items not returned: {got}"
+
+        def empty():
+            assert select_by_field([], "metadata.name", "x", "t") == []
+            assert select_by_field(None, "metadata.name", "x", "t") == []
+
+        def happy_path():
+            pre, *_ = precreate()
+            assert pre == "A", f"pre-create did not find the id: {pre!r}"
+            state["get"] = (200, {"values": items})
+            adopt_assert("K", "n", "A", pre, "/c", "metadata.id", "metadata.name", "web-1", ad)
+
+        def tally_all_four():
+            obs = [{"kind": "A", "name": "a", "drift": "/x"}, {"kind": "B", "name": "b", "drift": "/x"},
+                   {"kind": "C", "name": "c", "drift": "/x"}, {"kind": "D", "name": "d", "drift": "/x"},
+                   {"kind": "E", "name": "e"}, {"kind": "F", "name": "f"}]
+            res = {"A/a": True, "B/b": True, "C/c": False, "D/d": None}
+            t = drift_tally(obs, res)
+            want = {"corrected": 2, "failed": 1, "skipped": 1, "undeclared": 2, "total": 6}
+            assert t == want, f"{t} != {want}"
+
+        def tally_empty():
+            t = drift_tally([], {})
+            assert t["corrected"] == 0 and t["total"] == 0, f"empty reported corrected: {t}"
+
+        def tally_single_none():
+            t = drift_tally([{"kind": "A", "name": "a", "drift": "/x"}], {"A/a": None})
+            assert t["corrected"] == 0 and t["skipped"] == 1, f"None counted as corrected: {t}"
+
+        def tally_single_true():
+            t = drift_tally([{"kind": "A", "name": "a", "drift": "/x"}], {"A/a": True})
+            assert t["corrected"] == 1 and t["skipped"] == t["failed"] == t["undeclared"] == 0, t
+
+        def tally_consistency():
+            good = {"corrected": 1, "failed": 1, "skipped": 1, "undeclared": 1, "total": 4}
+            assert drift_tally_consistent(good), "a consistent tally was rejected"
+            bad = dict(good, total=5)  # planted inconsistency
+            assert not drift_tally_consistent(bad), "planted inconsistency was NOT caught"
+
+        def line_roundtrip():
+            t = {"corrected": 5, "failed": 0, "skipped": 2, "undeclared": 3, "total": 10}
+            line = drift_line(t)
+            assert line == "GA_DRIFT corrected=5 failed=0 skipped=2 undeclared=3 total=10", line
+            assert parse_drift_line(line) == t, "line did not parse back to the same counts"
+
+        def poll_with(get, timeout, ticks):
+            """Run _await_tags_cleared with api/time stubbed; time advances 100s per call."""
+            g = globals(); old = (g["api"], g["DRIFT_TIMEOUT"], time.time)
+            clock = {"t": 0.0}
+            def fake_time():
+                clock["t"] += 100.0 if ticks else 0.0
+                return clock["t"]
+            g["api"], g["DRIFT_TIMEOUT"], time.time = (lambda m, u, b=None: get()), timeout, fake_time
+            try:
+                return _await_tags_cleared("K", "n", "/u")
+            finally:
+                g["api"], g["DRIFT_TIMEOUT"], time.time = old
+
+        def poll_never_runs():
+            assert poll_with(lambda: (200, {}), 0, False) is None, "timeout=0 did not return None"
+
+        def poll_all_non200():
+            assert poll_with(lambda: (401, None), 250, True) is None, "non-200 did not return None"
+
+        def poll_still_drifted():
+            import io, contextlib
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                r = poll_with(lambda: (200, {"metadata": {"tags": ["drifted-by-hand"]}}), 250, True)
+            assert r is False, f"a real read of drifted tags returned {r!r}"
+            assert "drifted-by-hand" in err.getvalue(), f"message lost the tags: {err.getvalue()!r}"
+
+        def _chain(*kinds, billable=False):
+            return {"name": "t", "resources": [dict(kind=k, name=k.lower(), billable=billable)
+                                               for k in kinds]}
+        real_defs = delete_paths()
+
+        def deletable_verb():
+            assert real_defs["Vpc"]["verb"], "fixture assumption: Vpc has a delete verb"
+            assert undeletable(_chain("Vpc"), set(), real_defs, "c.yaml") == []
+
+        def cloudserver_deleteapiref_no_delete_verb_not_refused():
+            cs = real_defs["CloudServer"]
+            assert not cs["verb"] and cs["ref"], f"real CloudServer shape changed: {cs}"
+            assert undeletable(_chain("CloudServer"), set(), real_defs, "c.yaml") == [], \
+                "CloudServer (deleteApiRef, no delete verb) was refused"
+
+        def hpc_refused():
+            r = undeletable(_chain("Hpc"), set(), real_defs, "tests/ga/chains/x.yaml")
+            assert len(r) == 1 and r[0][0] == "Hpc" and r[0][2] == "tests/ga/chains/x.yaml", r
+            assert "no `delete`" in r[0][3] and "deleteApiRef" in r[0][3], r[0][3]
+
+        def loadbalancer_refused():
+            r = undeletable(_chain("LoadBalancer"), set(), real_defs, "c.yaml")
+            assert [x[0] for x in r] == ["LoadBalancer"], r
+
+        def existing_not_refused():
+            assert undeletable(_chain("Hpc", "LoadBalancer"), {"--existing"}, real_defs,
+                               "c.yaml") == []
+
+        def skipped_billable_not_refused():
+            assert undeletable(_chain("Hpc", billable=True), set(), real_defs, "c.yaml") == []
+            assert undeletable(_chain("Hpc", billable=True), {"--with-billable"}, real_defs,
+                               "c.yaml") != []
+
+        def refusal_before_any_create():
+            # FIXTURE: a temp chain file (Vpc then Hpc). Drives the real main() with api and
+            # kubectl stubbed to RECORD; the refusal must come with zero kubectl calls and no
+            # POST, i.e. before the Configuration preflight and before any create.
+            import tempfile
+            calls = []
+            real_k, real_a, real_argv = globals()["kubectl"], globals()["api"], sys.argv
+            globals()["kubectl"] = lambda *a, **k: calls.append(("kubectl", a)) or (_ for _ in ()).throw(AssertionError("kubectl called"))
+            globals()["api"] = lambda m, p, body=None, _retried=False: (calls.append((m, p)) or (200, {}))
+            with tempfile.TemporaryDirectory() as td:
+                cf = os.path.join(td, "undeletable.yaml")
+                with open(cf, "w") as fh:
+                    yaml.safe_dump({"name": "t", "resources": [
+                        {"kind": "Vpc", "name": "v"}, {"kind": "Hpc", "name": "h"}]}, fh)
+                sys.argv = ["ga_chain.py", cf]
+                try:
+                    try:
+                        main()
+                    except SystemExit as e:
+                        msg = str(e)
+                    else:
+                        raise AssertionError("main() did not refuse")
+                finally:
+                    globals()["kubectl"], globals()["api"], sys.argv = real_k, real_a, real_argv
+            assert "Hpc/h" in msg and cf in msg and "cannot delete it upstream" in msg, msg
+            assert "Vpc/v" not in msg, "a deletable kind was named in the refusal"
+            assert all(c[0] != "POST" and c[0] != "kubectl" for c in calls), calls
+
+        def _verify(api_fn, kubectl_fn, wait_timed_out=False):
+            # FIXTURE: verify_delete with api/kubectl stubbed and a fake clock that
+            # only time.sleep advances (15s per poll, 60s budget -> 4 polls).
+            import contextlib, io, types
+            clock = [1000.0]
+            real_t, real_s, real_k, real_a = (time.time, time.sleep, globals()["kubectl"],
+                                              globals()["api"])
+            real_dvs = globals()["DELETE_VERIFY_SECONDS"]
+            time.time = lambda: clock[0]
+            time.sleep = lambda n: clock.__setitem__(0, clock[0] + n)
+            globals()["kubectl"], globals()["api"] = kubectl_fn, api_fn
+            globals()["DELETE_VERIFY_SECONDS"] = 60
+            unc, una, out, err = [], [], io.StringIO(), io.StringIO()
+            try:
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    verify_delete("Vpc", "v", "/x/v", wait_timed_out, unc, una)
+            finally:
+                time.time, time.sleep = real_t, real_s
+                globals()["kubectl"], globals()["api"] = real_k, real_a
+                globals()["DELETE_VERIFY_SECONDS"] = real_dvs
+            return unc, una, out.getvalue(), err.getvalue()
+
+        def _k(rc, stdout="", stderr=""):
+            import types
+            return lambda *a, **k: types.SimpleNamespace(returncode=rc, stdout=stdout,
+                                                         stderr=stderr)
+
+        def check_raises_is_unconfirmed():
+            def boom(m, u, body=None, _retried=False):
+                raise ValueError("kaboom")
+            unc, una, out, err = _verify(boom, _k(0))
+            assert len(unc) == 1 and unc[0][0] == "Vpc", unc
+            assert "raised ValueError: kaboom" in unc[0][3], unc
+            assert teardown_rc_for(unc, una) == 1, "an errored check passed the run"
+
+        def all_zero_says_unknown():
+            unc, una, out, err = _verify(lambda m, u, body=None, _retried=False: (0, None),
+                                         _k(1, stderr="connection refused"))
+            assert "still reads 200" not in err, err
+            assert "UNKNOWN" in err and "4 transport failures" in err, err
+            assert len(unc) == 1 and teardown_rc_for(unc, una) == 1
+
+        def nontombstone_200_says_still_reads():
+            unc, una, out, err = _verify(
+                lambda m, u, body=None, _retried=False: (200, {"status": {"state": "Active"}}),
+                _k(0, stdout="|[x]"))
+            assert "still reads 200" in err and "wedged, not orphaned" in err, err
+            assert len(unc) == 1
+
+        def notfound_claims_orphaned():
+            unc, una, out, err = _verify(
+                lambda m, u, body=None, _retried=False: (200, {}),
+                _k(1, stderr='Error from server (NotFound): vpcs.x "v" not found'))
+            assert "ORPHANED" in err and "ORPHANED" in unc[0][3], err
+
+        def connrefused_does_not_claim_orphaned():
+            unc, una, out, err = _verify(
+                lambda m, u, body=None, _retried=False: (200, {}),
+                _k(1, stderr="The connection to the server 1.2.3.4 was refused\nmore"))
+            assert "ORPHANED" not in err and "wedged" not in err.replace(
+                "neither orphaned nor wedged", ""), err
+            assert "could not read the CR" in err and "refused" in err, err
+            assert "more" not in err, "only the first stderr line should be quoted"
+
+        def happy_paths_unchanged():
+            unc, una, out, err = _verify(
+                lambda m, u, body=None, _retried=False: (200, {"status": "Deleted"}), _k(0))
+            assert unc == [] and una == [] and "delete verified" in out and "tombstone" in out
+            assert teardown_rc_for(unc, una) == 0
+            unc, una, out, err = _verify(lambda m, u, body=None, _retried=False: (404, None),
+                                         _k(0))
+            assert unc == [] and "delete verified" in out, out
+            unc, una, out, err = _verify(lambda m, u, body=None, _retried=False: (500, None),
+                                         _k(0))
+            assert "delete UNVERIFIED" in err and "HTTP 500" in err and unc == [], err
+
+        arm("wrong field path over a non-empty collection -> InstrumentError, not empty", wrong_path)
+        arm("wrong idp -> InstrumentError, not the string 'None', not ADOPTION FAILED", wrong_idp)
+        arm("type-tolerant: integer 123 matches wanted '123'", type_tolerant)
+        arm("genuine non-match (readable, different) -> empty, not an error", genuine_nonmatch)
+        arm("genuine duplicate still raises DUPLICATE CREATED", genuine_duplicate)
+        arm("genuine dirty fixture still raises the dirty-fixture error", dirty_fixture)
+        arm("mixed collection -> readable ones returned, nothing raises", mixed)
+        arm("empty collection -> no InstrumentError", empty)
+        arm("happy path: pre-create finds id, adopt_assert passes", happy_path)
+        arm("drift tally: all four outcomes counted from a synthetic chain", tally_all_four)
+        arm("drift tally: no resources -> nothing corrected", tally_empty)
+        arm("drift tally: a single None (SKIPPED) is not corrected", tally_single_none)
+        arm("drift tally: a single True is corrected, nothing else", tally_single_true)
+        arm("drift tally: counts sum to total; a planted inconsistency is caught", tally_consistency)
+        arm("drift poll: loop never runs -> None (skipped), no NameError", poll_never_runs)
+        arm("drift poll: every GET non-200 -> None (skipped), no NameError", poll_all_non200)
+        arm("drift poll: a real read of non-empty tags -> False, tags named", poll_still_drifted)
+        arm("GA_DRIFT line parses to the numbers it was built from", line_roundtrip)
+        arm("delete path: a kind with a delete verb is not refused", deletable_verb)
+        arm("delete path: CloudServer (deleteApiRef, NO delete verb) is NOT refused -- the trap",
+            cloudserver_deleteapiref_no_delete_verb_not_refused)
+        arm("delete path: Hpc (neither) is refused, naming kind, chain file and reason", hpc_refused)
+        arm("delete path: LoadBalancer (neither) is refused", loadbalancer_refused)
+        arm("delete path: --existing with undeletable kinds is not refused", existing_not_refused)
+        arm("delete path: a billable kind skipped without --with-billable is not refused",
+            skipped_billable_not_refused)
+        arm("delete path: refusal precedes any kubectl call or POST (ordering, via main)",
+            refusal_before_any_create)
+        arm("teardown verify: a delete check that raises -> unconfirmed, rc 1, not a pass",
+            check_raises_is_unconfirmed)
+        arm("teardown verify: every poll code 0 -> UNKNOWN, never 'still reads 200'",
+            all_zero_says_unknown)
+        arm("teardown verify: non-tombstone 200 every poll -> still reads 200 kept",
+            nontombstone_200_says_still_reads)
+        arm("teardown verify: kubectl NotFound -> ORPHANED claimed", notfound_claims_orphaned)
+        arm("teardown verify: kubectl connection refused -> NOT orphaned, 'could not read the CR'",
+            connrefused_does_not_claim_orphaned)
+        arm("teardown verify: tombstone/404 verify clean, HTTP 500 -> UNVERIFIED (controls)",
+            happy_paths_unchanged)
+    finally:
+        globals()["api"], time.sleep = real_api, real_sleep
+
+    assert len(results) == EXPECTED_ARMS, (
+        f"self-test ran {len(results)} arms, expected {EXPECTED_ARMS}: an arm was skipped")
+    n_ok = sum(results)
+    print("  self-test: %d/%d arms passed -> %s" % (n_ok, EXPECTED_ARMS,
+                                                    "PASS" if n_ok == EXPECTED_ARMS else "FAIL"))
+    return 0 if n_ok == EXPECTED_ARMS else 1
 
 
 def main():
+    if "--self-test" in sys.argv[1:]:
+        return self_test()
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     flags = {a for a in sys.argv[1:] if a.startswith("--")}
     if not args:
@@ -985,6 +1619,20 @@ def main():
     if code != 200:
         raise SystemExit(f"token is not usable (HTTP {code})")
     print(f"token OK — chain '{chain['name']}'")
+
+    # PREFLIGHT (first): refuse to CREATE a kind the controller cannot delete upstream. The
+    # resource would outlive the run with no teardown path -- for Hpc, a bare-metal cluster
+    # (docs/coverage.md documents Hpc as experimental and never created; this enforces it).
+    # Nothing is created yet. Not applied under --existing, which creates nothing.
+    undel = undeletable(chain, flags, delete_paths(), args[0])
+    if undel:
+        raise SystemExit(
+            "PREFLIGHT FAILED -- nothing was created, nothing was billed.\n"
+            + "\n".join(f"  {k}/{n} (asked for by {cf}): {why}" for k, n, cf, why in undel)
+            + "\n\nCreating it would leave a resource that cannot be torn down by the "
+              "controller. A kind is deletable through a `delete` verb OR a deleteApiRef; "
+              "this one has neither. Remove it from the chain, or pass --existing to "
+              "observe one that is already there.")
 
     # PREFLIGHT: every Configuration a resource names must already exist, checked BEFORE
     # anything is created.
@@ -1192,6 +1840,12 @@ def main():
         print(f"\nRESULT: {len(created)} resources {verb}")
         for k, v in drift_results.items():
             print(f"  drift {k}: {'ok' if v else ('SKIPPED' if v is None else 'FAILED')}")
+        observed = [r for r in chain["resources"] if (r["kind"], r["name"]) in set(created)]
+        tally = drift_tally(observed, drift_results)
+        assert drift_tally_consistent(tally), f"drift tally does not add up: {tally}"
+        print("  drift summary: %(corrected)d corrected, %(failed)d failed, %(skipped)d skipped, "
+              "%(undeclared)d undeclared (no drift: key) of %(total)d observed" % tally)
+        print(drift_line(tally))
         # NOT `return`: the teardown in the finally below computes its own
         # verdict, and returning here would run it and then discard it.
         drift_rc = 0 if all(v is not False for v in drift_results.values()) else 1
@@ -1256,89 +1910,8 @@ def main():
                 # the deletions it is verifying -- the whole point of this block is to
                 # report, and a reporter that can halt the cleanup is worse than no
                 # reporter at all.
-                try:
-                    url = self_urls.get(name)
-                    if not url:
-                        continue
-                    deadline = time.time() + DELETE_VERIFY_SECONDS
-                    attempt, confirmed = 0, False
-                    while time.time() < deadline:
-                        attempt += 1
-                        code, gbody = api("GET", url)
-                        if code == 404:
-                            after = (f" (after {attempt} checks)" if attempt > 1 else "")
-                            if wait_timed_out:
-                                # Gone, but NOT attributable to this controller.
-                                print(f"    delete UNATTRIBUTED: {url} -> 404{after}, "
-                                      f"but `kubectl delete --wait` had already TIMED OUT "
-                                      f"— the finalizer was not released in time, so this "
-                                      f"404 does not prove the controller deleted it. "
-                                      f"Something removed it while we waited.",
-                                      file=sys.stderr)
-                                unattributed.append((kind, name, url))
-                            else:
-                                print(f"    delete verified: {url} -> 404{after}")
-                            confirmed = True
-                            break
-                        # A TOMBSTONE counts as gone. security/Kmip answers GET with
-                        # 200 after a successful delete, carrying `status: Deleted` and
-                        # a `deletionDate` a live read does not have, while vanishing
-                        # from its own collection -- including with
-                        # includeDeleted=true. Demanding a 404 here would call that an
-                        # unconfirmed delete forever, which is the same mistake RDC
-                        # made upstream (oasgen#111). The resource is absent by the
-                        # API's own accounting; only the status code disagrees.
-                        if code == 200 and isinstance(gbody, dict):
-                            # `status` is a bare string on the security provider and
-                            # an object with `.state` elsewhere, so read both shapes.
-                            st = gbody.get("status")
-                            state = st if isinstance(st, str) else (
-                                st.get("state") if isinstance(st, dict) else None)
-                            if isinstance(state, str) and state.lower() == "deleted":
-                                print(f"    delete verified: {url} -> 200 tombstone "
-                                      f"(status={state}"
-                                      + (", deletionDate set"
-                                         if gbody.get("deletionDate") else "")
-                                      + ")"
-                                      + (f" after {attempt} checks" if attempt > 1
-                                         else ""))
-                                confirmed = True
-                                break
-                        if code == 0:            # transport blip: ask again
-                            time.sleep(15)
-                            continue
-                        if code != 200:
-                            print(f"    delete UNVERIFIED: {url} -> HTTP {code}",
-                                  file=sys.stderr)
-                            confirmed = True       # answered, just not with a body
-                            break
-                        time.sleep(15)
-                    if not confirmed:
-                        mins = DELETE_VERIFY_SECONDS / 60
-                        # Say what the CR is actually doing rather than assuming it
-                        # went. This line used to read "the CR is gone but the
-                        # resource is not" without ever checking, and on Image it was
-                        # simply false: the CR was still there, Terminating, with its
-                        # finalizer held -- which is the OPPOSITE failure (a wedged
-                        # finalizer, not a silent orphan) and wants the opposite fix.
-                        # An unverified claim in a teardown report is worse than no
-                        # claim: this is the output someone reads at 2am.
-                        cr = kubectl("get", f"{kind}.{GROUP}", name, "-n", NS, "-o",
-                                     "jsonpath={.metadata.deletionTimestamp}|"
-                                     "{.metadata.finalizers}")
-                        if cr.returncode != 0:
-                            crstate = "the CR is gone — the resource is ORPHANED"
-                        else:
-                            ts, _, fin = (cr.stdout or "").partition("|")
-                            crstate = (f"the CR is STILL PRESENT, deletionTimestamp="
-                                       f"{ts or '(none)'} finalizers={fin or '[]'} "
-                                       f"— it is wedged, not orphaned")
-                        print(f"    DELETE NOT CONFIRMED after {mins:.0f} min: {url} "
-                              f"still reads 200 — {crstate}", file=sys.stderr)
-                        unconfirmed.append((kind, name, url, crstate))
-                except Exception as e:                      # never block the teardown
-                    print(f"    delete check errored for {kind}/{name}: {e}",
-                          file=sys.stderr)
+                verify_delete(kind, name, self_urls.get(name), wait_timed_out,
+                              unconfirmed, unattributed)
 
             print("\n=== residue check (ground truth, async deletion allowed for) ===")
             # Match leftovers by ID, not by name. A fixture name is not unique on the
@@ -1469,7 +2042,7 @@ def main():
                   "EVIDENCE failure: do not record these as a proven delete.",
                   file=sys.stderr)
 
-        if unconfirmed or unattributed:
+        if teardown_rc_for(unconfirmed, unattributed):
             print(f"\n=== run FAILED: {len(unconfirmed)} unconfirmed, "
                   f"{len(unattributed)} unattributed ===", file=sys.stderr)
             for kind, name, url, crstate in unconfirmed:
