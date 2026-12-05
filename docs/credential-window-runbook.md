@@ -21,6 +21,8 @@ Three things need the same Aruba credential, and the window is the scarce resour
 
 Run every block below in **bash** (`bash -l`), not zsh: the loops rely on bash word splitting and `PIPESTATUS`.
 
+**Use one continuous shell for the whole window, or re-source.** `run_chain` (W5) and the helpers (0.5) are shell functions, and `KUBE_CONTEXT`, `ARUBA_PROJECT` and the rest come from `~/.aruba-window.env`. A new terminal has none of them. Run `source ~/.aruba-window.env; source ~/.aruba-window-helpers.sh` at the start of every new shell, and W6 and W7 begin with it for that reason: in a fresh shell the variables are empty, and checks that read them would otherwise inspect nothing and still look green.
+
 Steps marked **HUMAN ONLY** supply the credential. `scripts/eso-bootstrap.sh` reads the client secret from `/dev/tty`, so an agent cannot run it.
 
 ---
@@ -263,7 +265,7 @@ and are sequenced last (see Optional chains):
 
    A non-zero count here means a previous window's prerequisites may still be running and billing: resolve them with W6A first.
 
-**`GA_PSK_SECRET` and `GA_DB_USER_PASSWORD_B64` are secrets:** set them with a leading space so the shell keeps them out of history, and never echo them (the commands are in "Optional chains"). Export the ids only when you reach that chain.
+**`GA_PSK_SECRET` and `GA_DB_USER_PASSWORD_B64` are secrets.** They go into `~/.aruba-window.env`, the mode-600 file outside the repo from 0.4, through a silent `read` prompt, so the value is never on a command line, never echoed and never in shell history (the commands are in "Optional chains"). Do **not** type them as `export NAME=value`: a leading space does not keep a line out of history on the operator's machine, as measured (`HISTCONTROL` is unset in `bash -l` and zsh's `HIST_IGNORE_SPACE` is off), so the value would land in plain text in the history file. The same optional-chains step removes them from the file after the chain has run.
 
 ### 1.3 The safety property: `git status` stays clean the whole way through
 
@@ -335,10 +337,9 @@ Every log below is written through `redact`, so the project id and the token nev
 ```bash
 source ~/.aruba-window-helpers.sh
 window_guard
-case "$HISTCONTROL" in *ignorespace*|*ignoreboth*) echo HISTORY-OK ;; *) echo "HISTCONTROL lacks ignorespace: run  set +o history  before typing any secret" ;; esac
 ```
 
-Expect `GUARD OK: ...` and `HISTORY-OK`. `window_guard` runs the controls against the live values (a line containing the value must be counted, a line without it must not, and the redactor must remove it), and it **refuses and prints `GUARD FAILED` rather than reporting a leak** if the project id or token is empty. **Stop** on `GUARD FAILED`. `run_chain` calls it again before every chain. Never run `_tok` on its own: it prints the token.
+Expect `GUARD OK: ...`. `window_guard` runs the controls against the live values (a line containing the value must be counted, a line without it must not, and the redactor must remove it), and it **refuses and prints `GUARD FAILED` rather than reporting a leak** if the project id or token is empty. **Stop** on `GUARD FAILED`. `run_chain` calls it again before every chain. Never run `_tok` on its own: it prints the token.
 
 **Why every log pipe below is `| redact | tee -i`.** Ctrl-C goes to every process in the foreground pipeline, not only to Python. A plain `tee` dies at once while `ga_chain.py` is still running its teardown in a `finally` block, and the teardown's next `print` then writes to a closed pipe. Measured on a minimal reproduction carrying `ga_chain.py`'s signal handlers and its print-after-delete ordering (not on `ga_chain.py` itself): with plain `tee` the log kept only the line printed before the interrupt and the teardown output was lost; with `tee -i` the log was complete. `redact` ignores SIGINT for the same reason (checked offline with a pipeline test). **Do not "clean up" the `-i`.**
 
@@ -426,7 +427,7 @@ The `break` is the stop-point: one failing chain must not start the next chain's
 
 `container`, `database`, `vpn` and `job` need the extra variables in 0.3. **The default is to skip them.** Run them only after W5 and only if you hold the values; the ids are resources you made by hand (see 1.2), which makes **Step W6A mandatory** afterwards. `container`, `database` and `vpn` are billable and need `--with-billable`.
 
-The ids are in `~/.aruba-window.env` (recorded per 1.2), so `source ~/.aruba-window.env` supplies them. The two secrets are never written to a file: the leading space on each line keeps it out of shell history (W2A checked `HISTCONTROL`), and nothing here echoes them. Replace `PASTE-...` in the shell, not in a file.
+The ids are in `~/.aruba-window.env` (recorded per 1.2), so sourcing it supplies them. The two secrets also go into that file (mode 600, outside the repo, created under `umask 077` in 0.4), written by a silent `read` prompt so the value is not echoed, not on a command line and not in history. They are removed from the file again right after the chain.
 
 ```bash
 source ~/.aruba-window.env
@@ -434,23 +435,40 @@ run_chain container --with-billable     # needs GA_VPC_ID, GA_SUBNET_ID
 run_chain job                            # needs GA_CS_ID
 
 # database: needs GA_VPC_ID, GA_SUBNET_ID, GA_SG_ID and the password, base64-encoded.
- export GA_DB_USER_PASSWORD_B64='PASTE-BASE64-PASSWORD'
+read -rsp 'database user password: ' v; echo
+printf 'export GA_DB_USER_PASSWORD_B64=%q\n' "$(printf '%s' "$v" | base64 | tr -d '\n')" >> ~/.aruba-window.env; unset v
+source ~/.aruba-window.env
 run_chain database --with-billable
-unset GA_DB_USER_PASSWORD_B64
 
 # vpn: needs only the pre-shared key, and no hand-made resource.
- export GA_PSK_SECRET='PASTE-PSK'
+read -rsp 'vpn pre-shared key: ' v; echo
+printf 'export GA_PSK_SECRET=%q\n' "$v" >> ~/.aruba-window.env; unset v
+source ~/.aruba-window.env
 run_chain vpn --with-billable
-unset GA_PSK_SECRET
+
+# remove both secrets from the file and the shell, whatever the chains returned
+grep -Ev '^export GA_(DB_USER_PASSWORD_B64|PSK_SECRET)=' ~/.aruba-window.env > ~/.aruba-window.env.new && mv ~/.aruba-window.env.new ~/.aruba-window.env
+unset GA_DB_USER_PASSWORD_B64 GA_PSK_SECRET
+grep -Ec '^export GA_(DB_USER_PASSWORD_B64|PSK_SECRET)=' ~/.aruba-window.env   # expect 0
 ```
 
-Whether the chain accepts a given password or key is not checked here. A secret you type here is also **not** in `redact`'s pattern set (only the project id and the token are), so it is **not** scrubbed from a log if a chain were to print it: do not assume it is.
+The file is created under `umask 077` in 0.4, and `mv` keeps the new file's own mode, so run `umask 077` in this shell first. The chains in this block were not run (they need the live account). The `read -s`, `%q`, `base64`, `source` and `grep -Ev` mechanics were run offline under bash on macOS with dummy strings containing spaces, `$` and `'`, and the values round-tripped; that test fed `read` from a pipe, not a terminal, so the interactive prompt itself was not exercised. Whether a chain accepts a given password or key is not checked here. A secret is also **not** in `redact`'s pattern set (only the project id and the token are), so it is **not** scrubbed from a log if a chain were to print it: do not assume it is. If you stop between the `printf` and the removal line, remove the lines by hand before you close the window; W7 counts them.
 
 `ga_chain.py` refuses to start, before any network call and before any create, with `needs these vars supplied from the environment: ...` if one is missing. That refusal is cheap and safe.
 
 ### Step W6: teardown and verify (NOT OPTIONAL, even if everything printed rc=0)
 
 Money depends on this step. Each chain verifies its own teardown, but you must independently confirm that nothing this window created is still alive, using ground truth (the API and the cluster), not the scripts' own summaries.
+
+**First, make sure this shell has its variables.** A new terminal has none, and the checks below would then look at nothing:
+
+```bash
+source ~/.aruba-window.env; source ~/.aruba-window-helpers.sh
+test -n "$KUBE_CONTEXT" && test -n "$ARUBA_PROJECT" && echo VARS-SET
+type run_chain >/dev/null 2>&1 || echo "run_chain not defined in this shell (only needed if you will run another chain)"
+```
+
+Expect `VARS-SET`. **Stop** if it does not print.
 
 > [!WARNING]
 > **A green W6 does not mean nothing is left running.** The sweeps below match `ga-*` names (6.2) and read each chain's own `residue:` block (6.3). A resource you created by hand as an optional-chain prerequisite (1.2) is named outside `ga-*` and is in no chain's `residue:` block, so **W6 cannot see it**. Those are deleted and verified in **Step W6A**, which is mandatory whenever `~/.aruba-window.env` holds any recorded prerequisite id. Do not close the window on W6 alone.
@@ -466,12 +484,23 @@ The logs were redacted when written, and the output is passed through `redact` a
 **6.2 No fixture CRs left in the cluster:**
 
 ```bash
-for crd in $(kubectl --context "$KUBE_CONTEXT" get crd -o name | grep 'arubacloud.ogen.krateo.io'); do
-  kubectl --context "$KUBE_CONTEXT" get "$crd" -A --no-headers 2>/dev/null | sed "s|^|${crd#*/}: |"
-done | grep -E ' ga-' || echo "NO ga-* CRs REMAIN"
+all=$(kubectl --context "$KUBE_CONTEXT" get crd -o name 2>/dev/null) || echo "CANNOT LOOK: kubectl get crd failed"
+crds=$(printf '%s\n' "$all" | grep 'arubacloud.ogen.krateo.io')
+ncrd=$(printf '%s\n' "$crds" | grep -c .)
+seen=0; fail=0; nhit=0
+for crd in $crds; do
+  out=$(kubectl --context "$KUBE_CONTEXT" get "$crd" -A --no-headers 2>/dev/null) || { fail=$((fail+1)); continue; }
+  seen=$((seen + $(printf '%s\n' "$out" | grep -c .)))
+  hits=$(printf '%s\n' "$out" | grep -E ' ga-' | sed "s|^|${crd#*/}: |")
+  if [ -n "$hits" ]; then printf '%s\n' "$hits"; nhit=$((nhit + $(printf '%s\n' "$hits" | grep -c .))); fi
+done
+echo "CRDs scanned: $ncrd | CRDs that failed to list: $fail | CRs seen: $seen | ga-* CRs: $nhit"
+if [ "$ncrd" -eq 0 ] || [ "$fail" -gt 0 ]; then echo "CANNOT LOOK: this is NOT a clean result"
+elif [ "$nhit" -eq 0 ]; then echo "NO ga-* CRs REMAIN"
+else echo "ga-* CRs REMAIN: delete or investigate each"; fi
 ```
 
-Expect `NO ga-* CRs REMAIN`. Every fixture is named `ga-*`. A CR stuck in `Deleting` may still be holding an upstream resource.
+Expect a non-zero `CRDs scanned` (compare it with the number of kinds you expect), `failed to list: 0`, and then `NO ga-* CRs REMAIN`. A wrong context, an expired credential or an RBAC denial now ends in `CANNOT LOOK`, never in the all-clear: a CRD count of 0 or any CRD that fails to list is a failure, not a pass. `CRs seen` may legitimately be 0 on a clean cluster. The verdict logic was exercised offline against a stubbed `kubectl` (broken, clean, a `ga-*` hit, one failing list); the real command was not run. Every fixture is named `ga-*` (all 56 resources across the 19 chain files, as measured by the reviewer), so the filter is sound. A CR stuck in `Deleting` may still be holding an upstream resource.
 
 **6.3 No resources left upstream.** Re-run the read-only probe as a sweep and compare with W3:
 
@@ -504,7 +533,8 @@ If this prints nothing, you recorded no prerequisite and W6A is done. Anything p
 Delete in reverse dependency order (server, its boot volume, security group, subnet, VPC), by id. This helper sends the token to curl on stdin, prints only the status code, and never prints the project id. It is **not tested**: it was written without credentials, and whether each kind's DELETE answers at `api-version=1.0` (the version `ga_chain.py` uses for its own requests) or needs `1.1` is unverified; the CloudServer is the likeliest to differ. A `4xx` is a reason to delete in the console, not to retry blindly.
 
 ```bash
-source ~/.aruba-window.env
+source ~/.aruba-window.env; source ~/.aruba-window-helpers.sh   # a new shell has neither
+test -n "$ARUBA_PROJECT" && test -n "$KUBE_CONTEXT" && echo VARS-SET   # expect VARS-SET
 api () {   # api METHOD PATH-AFTER-PROJECT  ->  prints "HTTP <code>" only
   local t; t=$(_tok) || return 1
   printf 'header = "Authorization: Bearer %s"\n' "$t" | \
@@ -541,6 +571,7 @@ Every line must read `HTTP 404`. A `200` is a live, billing resource; a `401` or
 Only when every line reads `HTTP 404`, remove the recorded ids so the next window starts at 0 (1.2):
 
 ```bash
+umask 077
 grep -Ev '^export GA_(VPC|SUBNET|SG|CS|PREREQ_BS)_ID=' ~/.aruba-window.env > ~/.aruba-window.env.new && mv ~/.aruba-window.env.new ~/.aruba-window.env
 grep -Ec '^export GA_(VPC|SUBNET|SG|CS|PREREQ_BS)_ID=' ~/.aruba-window.env   # expect 0
 ```
@@ -548,12 +579,15 @@ grep -Ec '^export GA_(VPC|SUBNET|SG|CS|PREREQ_BS)_ID=' ~/.aruba-window.env   # e
 ### Step W7: close out
 
 ```bash
+source ~/.aruba-window.env; source ~/.aruba-window-helpers.sh   # a new shell has neither
+test -n "$ARUBA_PROJECT" && test -n "$KUBE_CONTEXT" && echo VARS-SET   # expect VARS-SET
 git status --short -- tests/ga/chains/  # Part 1.3 — expect 0, nothing was edited
 git status --short                      # expect only: ?? scripts/path_b_probe.py
 grep -Ec '^export GA_(VPC|SUBNET|SG|CS|PREREQ_BS)_ID=' ~/.aruba-window.env   # expect 0: W6A done
+grep -Ec '^export GA_(DB_USER_PASSWORD_B64|PSK_SECRET)=' ~/.aruba-window.env # expect 0: no secret left in the file
 ```
 
-Then scan every kept log for the project id **and** the token. The scan refuses to run on an empty value and proves it can fire first, so a count of 0 means something:
+**Stop** if `VARS-SET` did not print: the scan below would be running on empty values (it refuses, but fix the shell first). Then scan every kept log for the project id **and** the token. The scan refuses to run on an empty value and proves it can fire first, so a count of 0 means something:
 
 ```bash
 window_guard && {
