@@ -58,11 +58,39 @@ resolvable in exactly one document   36 / 36   (with the declared GET verb)
 resolvable in no document             0
 ```
 
-The second fires when a GET returns a nil body, which the controller was treating as agreement.
-**Whether this reaches us is not determinable from the OAS** — it depends on what Aruba actually
-sends. It is the one axis still unmeasured, and it is answered by capturing one raw GET body per
-runnable resource. Because #1080 can only add comparisons and never remove them, this affects *how
+The second fires when the observed response body is nil, which the controller was treating as
+agreement. **There are two routes to a nil body, and only one of them depends on the vendor:**
+
+- **A verb declaring `tolerateCodes`.** If the returned status is in that list, the client returns a
+  nil body *without reading the response at all* — a declared-tolerated `404` included. This is
+  decided entirely by our own definitions, and it is **measured zero**: no verb in any of the 36
+  definitions declares `tolerateCodes`. `TolerateCodes` is declaration-driven with no hardcoded
+  defaults, so that is the whole story. **This route cannot fire here.**
+- **A zero-byte body on a status that permits one** (`200`, `201`, `202`, `203`, `204`, `205`,
+  `304`). This depends on what Aruba actually sends and is **the one axis still unmeasured**. A
+  zero-byte body on any other status is a hard error instead, so this is narrower than "an empty
+  response".
+
+Because #1080 can only add comparisons and never remove them, the remaining route affects *how
 much* `1.8.3` helps, not whether it beats `1.8.2`.
+
+**When that probe runs, record bytes rather than a verdict.** Six outcomes share the informal
+description "empty response" and they behave completely differently — two reach the silent
+assumed-up-to-date path, two are hard errors, one compares an empty object, and one fails a type
+assertion with `body is not an object`:
+
+| vendor sends | behaviour at 1.8.2 |
+|---|---|
+| a status in the verb's `tolerateCodes` | nil body, **assumed up-to-date**, response never read |
+| 0 bytes, status permits an empty body | nil body, **assumed up-to-date** |
+| 0 bytes, any other status | hard error, "requires a body" |
+| whitespace only | hard error — the nil test is a **byte-length** check, so whitespace is not nil |
+| `{}` | compares an empty object |
+| `[]` | fails the map assertion, "body is not an object" |
+
+So the probe must keep the status, the content-length as sent (absent differing from zero), the raw
+length and the first non-whitespace byte. **A boolean "was it empty" cannot distinguish the quietest
+outcome from the loudest.**
 
 ### #1084 changes CRD short names, and a short name in automation is the real risk
 
