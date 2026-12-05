@@ -1125,13 +1125,132 @@ def undeletable(chain, flags, defs, chain_file):
     return bad
 
 
+def verify_delete(kind, name, url, wait_timed_out, unconfirmed, unattributed):
+    """Prove one resource's DELETE against the API; append to the lists on failure.
+
+    Never raises: a verification step must not be able to stop the teardown.
+    """
+    try:
+        if not url:
+            return
+        deadline = time.time() + DELETE_VERIFY_SECONDS
+        attempt, confirmed = 0, False
+        zero_reads, http_reads = 0, 0     # what the loop actually observed
+        while time.time() < deadline:
+            attempt += 1
+            code, gbody = api("GET", url)
+            if code == 0:
+                zero_reads += 1
+            else:
+                http_reads += 1
+            if code == 404:
+                after = (f" (after {attempt} checks)" if attempt > 1 else "")
+                if wait_timed_out:
+                    # Gone, but NOT attributable to this controller.
+                    print(f"    delete UNATTRIBUTED: {url} -> 404{after}, "
+                          f"but `kubectl delete --wait` had already TIMED OUT "
+                          f"— the finalizer was not released in time, so this "
+                          f"404 does not prove the controller deleted it. "
+                          f"Something removed it while we waited.",
+                          file=sys.stderr)
+                    unattributed.append((kind, name, url))
+                else:
+                    print(f"    delete verified: {url} -> 404{after}")
+                confirmed = True
+                break
+            # A TOMBSTONE counts as gone. security/Kmip answers GET with
+            # 200 after a successful delete, carrying `status: Deleted` and
+            # a `deletionDate` a live read does not have, while vanishing
+            # from its own collection -- including with
+            # includeDeleted=true. Demanding a 404 here would call that an
+            # unconfirmed delete forever, which is the same mistake RDC
+            # made upstream (oasgen#111). The resource is absent by the
+            # API's own accounting; only the status code disagrees.
+            if code == 200 and isinstance(gbody, dict):
+                # `status` is a bare string on the security provider and
+                # an object with `.state` elsewhere, so read both shapes.
+                st = gbody.get("status")
+                state = st if isinstance(st, str) else (
+                    st.get("state") if isinstance(st, dict) else None)
+                if isinstance(state, str) and state.lower() == "deleted":
+                    print(f"    delete verified: {url} -> 200 tombstone "
+                          f"(status={state}"
+                          + (", deletionDate set"
+                             if gbody.get("deletionDate") else "")
+                          + ")"
+                          + (f" after {attempt} checks" if attempt > 1
+                             else ""))
+                    confirmed = True
+                    break
+            if code == 0:            # transport blip: ask again
+                time.sleep(15)
+                continue
+            if code != 200:
+                print(f"    delete UNVERIFIED: {url} -> HTTP {code}",
+                      file=sys.stderr)
+                confirmed = True       # answered, just not with a body
+                break
+            time.sleep(15)
+        if not confirmed:
+            mins = DELETE_VERIFY_SECONDS / 60
+            # Say what the CR is actually doing rather than assuming it
+            # went. This line used to read "the CR is gone but the
+            # resource is not" without ever checking, and on Image it was
+            # simply false: the CR was still there, Terminating, with its
+            # finalizer held -- which is the OPPOSITE failure (a wedged
+            # finalizer, not a silent orphan) and wants the opposite fix.
+            # An unverified claim in a teardown report is worse than no
+            # claim: this is the output someone reads at 2am.
+            cr = kubectl("get", f"{kind}.{GROUP}", name, "-n", NS, "-o",
+                         "jsonpath={.metadata.deletionTimestamp}|"
+                         "{.metadata.finalizers}")
+            cr_err = (cr.stderr or "")
+            if cr.returncode != 0 and ("NotFound" in cr_err or "not found" in cr_err):
+                crstate = "the CR is gone — the resource is ORPHANED"
+            elif cr.returncode != 0:
+                # kubectl exits non-zero for an unreachable server, a wrong context, an
+                # RBAC denial, an unregistered CRD or a missing namespace, not only for
+                # NotFound. Only a genuine NotFound may claim ORPHANED; anything else
+                # is an instrument that did not run, and asserts neither orphaned nor
+                # wedged.
+                first = (cr_err.strip().splitlines() or ["(no stderr)"])[0][:200]
+                crstate = (f"could not read the CR (kubectl exit {cr.returncode}: "
+                           f"{first}) — its state is UNKNOWN, neither orphaned nor wedged")
+            else:
+                ts, _, fin = (cr.stdout or "").partition("|")
+                crstate = (f"the CR is STILL PRESENT, deletionTimestamp="
+                           f"{ts or '(none)'} finalizers={fin or '[]'} "
+                           f"— it is wedged, not orphaned")
+            if http_reads == 0:
+                seen = (f"the API never answered ({zero_reads} transport failures, no "
+                        f"HTTP status read) — the resource's state is UNKNOWN; this is "
+                        f"not evidence that it still exists")
+            else:
+                seen = "still reads 200"
+            print(f"    DELETE NOT CONFIRMED after {mins:.0f} min: {url} "
+                  f"{seen} — {crstate}", file=sys.stderr)
+            unconfirmed.append((kind, name, url, crstate))
+    except Exception as e:                      # never block the teardown
+        # An errored check is an UNVERIFIED resource, not an absent one: it must feed
+        # teardown_rc, or a run where every check raises returns 0 having verified
+        # nothing, with billable resources on the account.
+        print(f"    delete check errored for {kind}/{name}: {e}", file=sys.stderr)
+        unconfirmed.append((kind, name, url,
+                            f"the delete check itself raised {type(e).__name__}: {e} "
+                            f"— the resource was NOT verified"))
+
+
+def teardown_rc_for(unconfirmed, unattributed):
+    return 1 if (unconfirmed or unattributed) else 0
+
+
 def self_test():
     """Offline controls for the field-reading helpers and the adopt functions.
 
     Each arm is a control that FAILS if the unreadable-field fix is reverted. The number of
     arms run is asserted, so a self-test that silently skips arms cannot report success.
     """
-    EXPECTED_ARMS = 25
+    EXPECTED_ARMS = 31
     results = []
 
     def arm(name, fn):
@@ -1345,6 +1464,82 @@ def self_test():
             assert "Vpc/v" not in msg, "a deletable kind was named in the refusal"
             assert all(c[0] != "POST" and c[0] != "kubectl" for c in calls), calls
 
+        def _verify(api_fn, kubectl_fn, wait_timed_out=False):
+            # FIXTURE: verify_delete with api/kubectl stubbed and a fake clock that
+            # only time.sleep advances (15s per poll, 60s budget -> 4 polls).
+            import contextlib, io, types
+            clock = [1000.0]
+            real_t, real_s, real_k, real_a = (time.time, time.sleep, globals()["kubectl"],
+                                              globals()["api"])
+            real_dvs = globals()["DELETE_VERIFY_SECONDS"]
+            time.time = lambda: clock[0]
+            time.sleep = lambda n: clock.__setitem__(0, clock[0] + n)
+            globals()["kubectl"], globals()["api"] = kubectl_fn, api_fn
+            globals()["DELETE_VERIFY_SECONDS"] = 60
+            unc, una, out, err = [], [], io.StringIO(), io.StringIO()
+            try:
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    verify_delete("Vpc", "v", "/x/v", wait_timed_out, unc, una)
+            finally:
+                time.time, time.sleep = real_t, real_s
+                globals()["kubectl"], globals()["api"] = real_k, real_a
+                globals()["DELETE_VERIFY_SECONDS"] = real_dvs
+            return unc, una, out.getvalue(), err.getvalue()
+
+        def _k(rc, stdout="", stderr=""):
+            import types
+            return lambda *a, **k: types.SimpleNamespace(returncode=rc, stdout=stdout,
+                                                         stderr=stderr)
+
+        def check_raises_is_unconfirmed():
+            def boom(m, u, body=None, _retried=False):
+                raise ValueError("kaboom")
+            unc, una, out, err = _verify(boom, _k(0))
+            assert len(unc) == 1 and unc[0][0] == "Vpc", unc
+            assert "raised ValueError: kaboom" in unc[0][3], unc
+            assert teardown_rc_for(unc, una) == 1, "an errored check passed the run"
+
+        def all_zero_says_unknown():
+            unc, una, out, err = _verify(lambda m, u, body=None, _retried=False: (0, None),
+                                         _k(1, stderr="connection refused"))
+            assert "still reads 200" not in err, err
+            assert "UNKNOWN" in err and "4 transport failures" in err, err
+            assert len(unc) == 1 and teardown_rc_for(unc, una) == 1
+
+        def nontombstone_200_says_still_reads():
+            unc, una, out, err = _verify(
+                lambda m, u, body=None, _retried=False: (200, {"status": {"state": "Active"}}),
+                _k(0, stdout="|[x]"))
+            assert "still reads 200" in err and "wedged, not orphaned" in err, err
+            assert len(unc) == 1
+
+        def notfound_claims_orphaned():
+            unc, una, out, err = _verify(
+                lambda m, u, body=None, _retried=False: (200, {}),
+                _k(1, stderr='Error from server (NotFound): vpcs.x "v" not found'))
+            assert "ORPHANED" in err and "ORPHANED" in unc[0][3], err
+
+        def connrefused_does_not_claim_orphaned():
+            unc, una, out, err = _verify(
+                lambda m, u, body=None, _retried=False: (200, {}),
+                _k(1, stderr="The connection to the server 1.2.3.4 was refused\nmore"))
+            assert "ORPHANED" not in err and "wedged" not in err.replace(
+                "neither orphaned nor wedged", ""), err
+            assert "could not read the CR" in err and "refused" in err, err
+            assert "more" not in err, "only the first stderr line should be quoted"
+
+        def happy_paths_unchanged():
+            unc, una, out, err = _verify(
+                lambda m, u, body=None, _retried=False: (200, {"status": "Deleted"}), _k(0))
+            assert unc == [] and una == [] and "delete verified" in out and "tombstone" in out
+            assert teardown_rc_for(unc, una) == 0
+            unc, una, out, err = _verify(lambda m, u, body=None, _retried=False: (404, None),
+                                         _k(0))
+            assert unc == [] and "delete verified" in out, out
+            unc, una, out, err = _verify(lambda m, u, body=None, _retried=False: (500, None),
+                                         _k(0))
+            assert "delete UNVERIFIED" in err and "HTTP 500" in err and unc == [], err
+
         arm("wrong field path over a non-empty collection -> InstrumentError, not empty", wrong_path)
         arm("wrong idp -> InstrumentError, not the string 'None', not ADOPTION FAILED", wrong_idp)
         arm("type-tolerant: integer 123 matches wanted '123'", type_tolerant)
@@ -1373,6 +1568,17 @@ def self_test():
             skipped_billable_not_refused)
         arm("delete path: refusal precedes any kubectl call or POST (ordering, via main)",
             refusal_before_any_create)
+        arm("teardown verify: a delete check that raises -> unconfirmed, rc 1, not a pass",
+            check_raises_is_unconfirmed)
+        arm("teardown verify: every poll code 0 -> UNKNOWN, never 'still reads 200'",
+            all_zero_says_unknown)
+        arm("teardown verify: non-tombstone 200 every poll -> still reads 200 kept",
+            nontombstone_200_says_still_reads)
+        arm("teardown verify: kubectl NotFound -> ORPHANED claimed", notfound_claims_orphaned)
+        arm("teardown verify: kubectl connection refused -> NOT orphaned, 'could not read the CR'",
+            connrefused_does_not_claim_orphaned)
+        arm("teardown verify: tombstone/404 verify clean, HTTP 500 -> UNVERIFIED (controls)",
+            happy_paths_unchanged)
     finally:
         globals()["api"], time.sleep = real_api, real_sleep
 
@@ -1823,89 +2029,8 @@ def main():
                 # the deletions it is verifying -- the whole point of this block is to
                 # report, and a reporter that can halt the cleanup is worse than no
                 # reporter at all.
-                try:
-                    url = self_urls.get(name)
-                    if not url:
-                        continue
-                    deadline = time.time() + DELETE_VERIFY_SECONDS
-                    attempt, confirmed = 0, False
-                    while time.time() < deadline:
-                        attempt += 1
-                        code, gbody = api("GET", url)
-                        if code == 404:
-                            after = (f" (after {attempt} checks)" if attempt > 1 else "")
-                            if wait_timed_out:
-                                # Gone, but NOT attributable to this controller.
-                                print(f"    delete UNATTRIBUTED: {url} -> 404{after}, "
-                                      f"but `kubectl delete --wait` had already TIMED OUT "
-                                      f"— the finalizer was not released in time, so this "
-                                      f"404 does not prove the controller deleted it. "
-                                      f"Something removed it while we waited.",
-                                      file=sys.stderr)
-                                unattributed.append((kind, name, url))
-                            else:
-                                print(f"    delete verified: {url} -> 404{after}")
-                            confirmed = True
-                            break
-                        # A TOMBSTONE counts as gone. security/Kmip answers GET with
-                        # 200 after a successful delete, carrying `status: Deleted` and
-                        # a `deletionDate` a live read does not have, while vanishing
-                        # from its own collection -- including with
-                        # includeDeleted=true. Demanding a 404 here would call that an
-                        # unconfirmed delete forever, which is the same mistake RDC
-                        # made upstream (oasgen#111). The resource is absent by the
-                        # API's own accounting; only the status code disagrees.
-                        if code == 200 and isinstance(gbody, dict):
-                            # `status` is a bare string on the security provider and
-                            # an object with `.state` elsewhere, so read both shapes.
-                            st = gbody.get("status")
-                            state = st if isinstance(st, str) else (
-                                st.get("state") if isinstance(st, dict) else None)
-                            if isinstance(state, str) and state.lower() == "deleted":
-                                print(f"    delete verified: {url} -> 200 tombstone "
-                                      f"(status={state}"
-                                      + (", deletionDate set"
-                                         if gbody.get("deletionDate") else "")
-                                      + ")"
-                                      + (f" after {attempt} checks" if attempt > 1
-                                         else ""))
-                                confirmed = True
-                                break
-                        if code == 0:            # transport blip: ask again
-                            time.sleep(15)
-                            continue
-                        if code != 200:
-                            print(f"    delete UNVERIFIED: {url} -> HTTP {code}",
-                                  file=sys.stderr)
-                            confirmed = True       # answered, just not with a body
-                            break
-                        time.sleep(15)
-                    if not confirmed:
-                        mins = DELETE_VERIFY_SECONDS / 60
-                        # Say what the CR is actually doing rather than assuming it
-                        # went. This line used to read "the CR is gone but the
-                        # resource is not" without ever checking, and on Image it was
-                        # simply false: the CR was still there, Terminating, with its
-                        # finalizer held -- which is the OPPOSITE failure (a wedged
-                        # finalizer, not a silent orphan) and wants the opposite fix.
-                        # An unverified claim in a teardown report is worse than no
-                        # claim: this is the output someone reads at 2am.
-                        cr = kubectl("get", f"{kind}.{GROUP}", name, "-n", NS, "-o",
-                                     "jsonpath={.metadata.deletionTimestamp}|"
-                                     "{.metadata.finalizers}")
-                        if cr.returncode != 0:
-                            crstate = "the CR is gone — the resource is ORPHANED"
-                        else:
-                            ts, _, fin = (cr.stdout or "").partition("|")
-                            crstate = (f"the CR is STILL PRESENT, deletionTimestamp="
-                                       f"{ts or '(none)'} finalizers={fin or '[]'} "
-                                       f"— it is wedged, not orphaned")
-                        print(f"    DELETE NOT CONFIRMED after {mins:.0f} min: {url} "
-                              f"still reads 200 — {crstate}", file=sys.stderr)
-                        unconfirmed.append((kind, name, url, crstate))
-                except Exception as e:                      # never block the teardown
-                    print(f"    delete check errored for {kind}/{name}: {e}",
-                          file=sys.stderr)
+                verify_delete(kind, name, self_urls.get(name), wait_timed_out,
+                              unconfirmed, unattributed)
 
             print("\n=== residue check (ground truth, async deletion allowed for) ===")
             # Match leftovers by ID, not by name. A fixture name is not unique on the
@@ -2036,7 +2161,7 @@ def main():
                   "EVIDENCE failure: do not record these as a proven delete.",
                   file=sys.stderr)
 
-        if unconfirmed or unattributed:
+        if teardown_rc_for(unconfirmed, unattributed):
             print(f"\n=== run FAILED: {len(unconfirmed)} unconfirmed, "
                   f"{len(unattributed)} unattributed ===", file=sys.stderr)
             for kind, name, url, crstate in unconfirmed:
