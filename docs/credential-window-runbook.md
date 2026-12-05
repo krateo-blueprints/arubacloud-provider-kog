@@ -556,6 +556,23 @@ Expect `GUARD OK: ...`. `window_guard` runs the controls against the live values
 
 **A second Ctrl-C is not absorbed, on purpose.** It reaches `ga_chain.py` directly and raises `KeyboardInterrupt` again inside the `finally:`, which **cuts the teardown short** (measured on the stub: after the second Ctrl-C the remaining teardown lines never printed). The shell could only intercept it by running the chain in its own process group and forwarding the first signal by hand; that is an untested process-group arrangement standing between you and a billable teardown, and I did not build it. So: **press Ctrl-C once and wait** for `== <chain> rc=...` and the `WINDOW STOP: INTERRUPTED` line. If you pressed it twice, the flag is still set, and the rule below applies with full force.
 
+**2026-12-05: this paragraph is correct for `main` today, and PR #185 changes it. Read both.**
+The measurement above stands: on the code this runbook was written against, a second Ctrl-C raises
+`KeyboardInterrupt` inside the `finally:` and the remaining teardown lines never print. **#185 makes
+the first statement of that `finally:` swap the raising handler for one that only records the signal**,
+so a second Ctrl-C is counted and the teardown runs to completion, with `main()` reporting how many
+signals were ignored. SIGQUIT (Ctrl-\) and SIGKILL are deliberately untouched, so an operator who
+truly needs out still has a way.
+
+**The operator rule does not change: press Ctrl-C once and wait.** It is unchanged because the reason
+for it never was the raise -- it is that a teardown you interrupted leaves resources whose state you
+have not read. **Nothing about the shell half changed, and no signal forwarding was built**, so the
+paragraph above this one still describes the only arrangement in play.
+
+**Why this is written as an addition rather than a correction:** until #185 merges, deleting the
+measured behaviour would leave this runbook describing code nobody is running. The `(file, ref,
+value)` rule applies to prose as much as to line numbers -- a sentence is only true against a ref.
+
 **Limits of the trap, stated plainly.** (1) An interrupt **before** the chain starts (during `window_guard` or `eso_fresh`) is not covered, but nothing billable has been created then. (2) A terminal closing (HUP) or a `kill` (TERM) of the whole group also kills `redact` and `tee`, which ignore only INT, so the log and the teardown output can be lost; the flag is still set in the non-interactive test, but whether a **closed terminal** leaves a shell alive to write it was not tested. (3) A `kill` aimed only at the shell is deferred until the chain ends. (4) A script that catches the interrupt and exits 1 is recorded as an ordinary `rc=1` failure with a flag: still stopped, only not labelled. (5) The trap was tested against a stub of `ga_chain.py`, not against `ga_chain.py` or a real teardown.
 
 **After any interrupted run (Ctrl-C, a closed terminal, a killed shell), do not start the next chain.** For a Ctrl-C through `run_chain` the flag is already set; check with `cat ~/aruba-window-logs/STOP`. If the shell itself died, or the interrupt was outside `run_chain` (a hand-run script), set it yourself: `window_stop "interrupted <chain>"`. Then go to Step W6 and run all of 6.1 to 6.3 by hand, and treat every resource that chain creates as possibly still alive until you have seen a 404 or an absent list entry for it. The saved log may be incomplete; the API is the record.
