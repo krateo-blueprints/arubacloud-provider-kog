@@ -47,6 +47,14 @@ Sources: the per-kind notes in [coverage](coverage.md) (primary), [live-cluster-
 - **Category A is not an allegation.** A read-only or create-less resource may be intentional product design. We are asking whether it is, not asserting an omission.
 - **Category C is not an allegation of a defect.** A 404 on a provider path, or a resource that does not provision, may simply mean the provider or service is not enabled on a trial or test account. We do not know, and we are asking.
 - **Category B is the only place we describe behaviour as not completing**, and even there we do not claim a mechanism. For `BackupPolicyAssignment` we state that the resource stays present; we do not claim why. An earlier, stronger statement of ours ("delete proven not to complete") was withdrawn because the recorded `400` could also be an ordinary refusal of writes during a state transition ([coverage](coverage.md), `BackupPolicyAssignment` row). What replaced it is a measurement, given below.
+- **Every Category A claim is a claim about a SNAPSHOT, not about the live API.** Our OpenAPI
+  documents are vendored into this repository byte-for-byte and were last refreshed from upstream on
+  **2026-10-27** (commit `91c855f`), 39 days before this document. We never modify them, and they
+  carry no indication of their own age. **So "Aruba.Baremetal declares no DELETE on any path" means
+  "the document we hold, as of 2026-10-27, declares none."** If any of these specifications has been
+  republished since, the corresponding item here and the issue it cites may already be answered, and
+  we would have no way to see that from our copy. **Please tell us if so and we will withdraw the
+  item.**
 - Where our evidence is thin we say so in the block for that kind.
 
 ---
