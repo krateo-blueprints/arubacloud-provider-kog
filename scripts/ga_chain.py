@@ -1188,6 +1188,11 @@ def residue_404_excused(code, url, ids, names, readable_before):
                  "nothing can remain under it"
 
 
+# Statuses that say "this resource is absent": 404 Not Found and 410 Gone. Every other
+# non-200 (403, 429, 5xx) is the server declining to say, and is not a confirmation.
+GONE_CODES = (404, 410)
+
+
 def verify_delete(kind, name, url, wait_timed_out, unconfirmed, unattributed,
                   seen_readable=None):
     """Prove one resource's DELETE against the API; append to the lists on failure.
@@ -1207,11 +1212,11 @@ def verify_delete(kind, name, url, wait_timed_out, unconfirmed, unattributed,
                 zero_reads += 1
             else:
                 http_reads += 1
-            if code == 404 and not seen_readable:
+            if code in GONE_CODES and not seen_readable:
                 # Gone, or never there, or the wrong URL: this run never saw the URL
                 # answer 200, so the 404 is not evidence of anything. Unconfirmed.
-                print(f"    delete UNPROVEN: {url} -> 404, but this run never read "
-                      f"that URL successfully before the delete — a 404 from a URL "
+                print(f"    delete UNPROVEN: {url} -> {code}, but this run never read "
+                      f"that URL successfully before the delete — a {code} from a URL "
                       f"never seen to work is not evidence the resource was deleted "
                       f"(wrong path, api-version or project fit equally).",
                       file=sys.stderr)
@@ -1220,11 +1225,11 @@ def verify_delete(kind, name, url, wait_timed_out, unconfirmed, unattributed,
                                     f"existed at this URL, so its absence proves nothing"))
                 confirmed = True
                 break
-            if code == 404:
+            if code in GONE_CODES:
                 after = (f" (after {attempt} checks)" if attempt > 1 else "")
                 if wait_timed_out:
                     # Gone, but NOT attributable to this controller.
-                    print(f"    delete UNATTRIBUTED: {url} -> 404{after}, "
+                    print(f"    delete UNATTRIBUTED: {url} -> {code}{after}, "
                           f"but `kubectl delete --wait` had already TIMED OUT "
                           f"— the finalizer was not released in time, so this "
                           f"404 does not prove the controller deleted it. "
@@ -1232,7 +1237,7 @@ def verify_delete(kind, name, url, wait_timed_out, unconfirmed, unattributed,
                           file=sys.stderr)
                     unattributed.append((kind, name, url))
                 else:
-                    print(f"    delete verified: {url} -> 404{after}")
+                    print(f"    delete verified: {url} -> {code}{after}")
                 confirmed = True
                 break
             # A TOMBSTONE counts as gone. security/Kmip answers GET with
@@ -1263,9 +1268,16 @@ def verify_delete(kind, name, url, wait_timed_out, unconfirmed, unattributed,
                 time.sleep(15)
                 continue
             if code != 200:
+                # NOT a confirmation. Only GONE_CODES say "absent" (handled above); a
+                # 403/429/5xx says nothing about the resource, so it is UNCONFIRMED and
+                # must reach the exit code, not just this log line.
                 print(f"    delete UNVERIFIED: {url} -> HTTP {code}",
                       file=sys.stderr)
-                confirmed = True       # answered, just not with a body
+                unconfirmed.append((kind, name, url,
+                                    f"the delete check got HTTP {code}, which says "
+                                    f"nothing about whether the resource exists — "
+                                    f"it was NOT verified"))
+                confirmed = True       # the loop is done; the failure is recorded above
                 break
             time.sleep(15)
         if not confirmed:
@@ -1317,8 +1329,81 @@ def verify_delete(kind, name, url, wait_timed_out, unconfirmed, unattributed,
                             f"— the resource was NOT verified"))
 
 
-def teardown_rc_for(unconfirmed, unattributed):
-    return 1 if (unconfirmed or unattributed) else 0
+def flag_residue(problems, message):
+    """The ONLY way to say "resources may remain": prints it AND records it.
+
+    teardown_rc_for takes `problems` as a required argument, so a residue warning
+    printed through here cannot fail to reach the exit code. A bare print of
+    "resources may remain" is what this replaces: it set nothing, and a run could list
+    a live billable id on every attempt and exit 0.
+    """
+    print(f"    WARNING: {message}", file=sys.stderr)
+    problems.append(message)
+
+
+def residue_check(endpoints, variables, ids, created, readable_before, problems,
+                  attempts=6, pause=20):
+    """Poll the residue endpoints; return the last `left` list. Anything short of a
+    clean, fully-read listing is recorded in `problems` via flag_residue.
+
+    Retries on a failed read as well as on leftovers: a transport blip on attempt 1
+    used to leave `left` empty, print "NOT a clean bill" and break with no second look.
+    """
+    names = {n for _, n in created}
+    created_ids = {ids[n] for _, n in created if ids.get(n)}
+    nameless = {n for _, n in created if not ids.get(n)}
+    left = []
+    for attempt in range(1, attempts + 1):
+        left = []
+        unverified = False        # per attempt: a later clean pass supersedes a blip
+        for ep in endpoints:
+            url = expand(ep, variables, ids)
+            code, body = api("GET", url)
+            if code != 200 or not isinstance(body, dict):
+                # An endpoint that cannot be read proves nothing; counting it as zero
+                # leftovers turns a dead token or a typo'd path into a clean bill for
+                # billable resources that are still running. One exception: a 404 on a
+                # CHILD collection whose parent this chain just deleted, and only if
+                # this exact URL answered 200 before teardown (readable_before).
+                parent_gone, why = residue_404_excused(
+                    code, url, ids, names, readable_before)
+                if parent_gone:
+                    print(f"    {url}: {why}")
+                else:
+                    print(f"    UNVERIFIED: {url} {why}", file=sys.stderr)
+                    unverified = True
+                continue
+            vals = body.get("values") or body.get("value") or []
+            for v in vals:
+                md = v.get("metadata") or {}
+                vid = md.get("id") or v.get("id")
+                vname = md.get("name") or v.get("name")
+                if vid and vid in created_ids:
+                    left.append(v)
+                    print(f"    leftover: {vname} id={vid}")
+                elif vname in nameless:
+                    left.append(v)
+                    print(f"    leftover (id never recorded): {vname}")
+        print(f"    attempt {attempt}: leftovers = {len(left)}")
+        if not left and not unverified:
+            print("    clean")
+            return left
+        if attempt == attempts:
+            if left:
+                flag_residue(problems, f"{len(left)} resource(s) may remain after "
+                             f"{attempts} residue attempts — check the Aruba console")
+            if unverified:
+                flag_residue(problems, "at least one residue endpoint could not be "
+                             "read on the last attempt — NOT a clean bill")
+            return left
+        time.sleep(pause)
+    return left
+
+
+def teardown_rc_for(unconfirmed, unattributed, residue_problems):
+    # All three are required, with no default: a new failure channel must be wired in
+    # here or it cannot be passed at all.
+    return 1 if (unconfirmed or unattributed or residue_problems) else 0
 
 
 def self_test():
@@ -1327,7 +1412,7 @@ def self_test():
     Each arm is a control that FAILS if the unreadable-field fix is reverted. The number of
     arms run is asserted, so a self-test that silently skips arms cannot report success.
     """
-    EXPECTED_ARMS = 36
+    EXPECTED_ARMS = 41
     results = []
 
     def arm(name, fn):
@@ -1575,14 +1660,14 @@ def self_test():
             unc, una, out, err = _verify(boom, _k(0))
             assert len(unc) == 1 and unc[0][0] == "Vpc", unc
             assert "raised ValueError: kaboom" in unc[0][3], unc
-            assert teardown_rc_for(unc, una) == 1, "an errored check passed the run"
+            assert teardown_rc_for(unc, una, []) == 1, "an errored check passed the run"
 
         def all_zero_says_unknown():
             unc, una, out, err = _verify(lambda m, u, body=None, _retried=False: (0, None),
                                          _k(1, stderr="connection refused"))
             assert "still reads 200" not in err, err
             assert "UNKNOWN" in err and "4 transport failures" in err, err
-            assert len(unc) == 1 and teardown_rc_for(unc, una) == 1
+            assert len(unc) == 1 and teardown_rc_for(unc, una, []) == 1
 
         def nontombstone_200_says_still_reads():
             unc, una, out, err = _verify(
@@ -1610,13 +1695,89 @@ def self_test():
             unc, una, out, err = _verify(
                 lambda m, u, body=None, _retried=False: (200, {"status": "Deleted"}), _k(0))
             assert unc == [] and una == [] and "delete verified" in out and "tombstone" in out
-            assert teardown_rc_for(unc, una) == 0
+            assert teardown_rc_for(unc, una, []) == 0
             unc, una, out, err = _verify(lambda m, u, body=None, _retried=False: (404, None),
                                          _k(0))
             assert unc == [] and "delete verified" in out, out
-            unc, una, out, err = _verify(lambda m, u, body=None, _retried=False: (500, None),
-                                         _k(0))
-            assert "delete UNVERIFIED" in err and "HTTP 500" in err and unc == [], err
+            # (a 500 used to be asserted here as `unc == []`; that pinned the defect,
+            # and is now asserted correctly in non_gone_status_is_unconfirmed.)
+
+        def non_gone_status_is_unconfirmed():
+            # Only 404/410 confirm. 403/429/500/502/503 say nothing about the resource:
+            # they must land in `unconfirmed` and fail the run.
+            for code in (403, 429, 500, 502, 503):
+                unc, una, out, err = _verify(
+                    lambda m, u, body=None, _retried=False, c=code: (c, None), _k(0))
+                assert "delete UNVERIFIED" in err and f"HTTP {code}" in err, err
+                assert len(unc) == 1 and f"HTTP {code}" in unc[0][3], (code, unc)
+                assert "delete verified" not in out, out
+                assert teardown_rc_for(unc, una, []) == 1, f"HTTP {code} passed the run"
+            # CONTROLS: the gone statuses still confirm and still pass.
+            for code in (404, 410):
+                unc, una, out, err = _verify(
+                    lambda m, u, body=None, _retried=False, c=code: (c, None), _k(0))
+                assert unc == [] and una == [] and "delete verified" in out, (code, out, err)
+                assert teardown_rc_for(unc, una, []) == 0, f"HTTP {code} failed the run"
+
+        def _residue(api_fn, endpoints=("/r1",), created=(("Vpc", "v"),), ids=None,
+                     readable=("/r1",)):
+            # FIXTURE: residue_check with api stubbed and sleep a no-op. Returns
+            # (left, problems, out, err, number of api calls).
+            import contextlib, io
+            real_a, real_s = globals()["api"], time.sleep
+            calls = [0]
+            def counted(*a, **k):
+                calls[0] += 1
+                return api_fn(calls[0], *a, **k)
+            globals()["api"] = counted
+            time.sleep = lambda n: None
+            problems, out, err = [], io.StringIO(), io.StringIO()
+            try:
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    left = residue_check(list(endpoints), {}, ids or {"v": "ID1"},
+                                         list(created), set(readable), problems)
+            finally:
+                globals()["api"], time.sleep = real_a, real_s
+            return left, problems, out.getvalue(), err.getvalue(), calls[0]
+
+        def residue_leftover_on_every_attempt_fails_the_run():
+            live = {"values": [{"metadata": {"id": "ID1", "name": "v"}}]}
+            left, problems, out, err, n = _residue(lambda i, *a, **k: (200, live))
+            assert len(left) == 1 and n == 6, (len(left), n)
+            assert "may remain" in err, err
+            assert len(problems) == 1 and "ID1" not in problems[0], problems
+            assert teardown_rc_for([], [], problems) == 1, "a live resource passed the run"
+            # every `may remain` warning must be recorded: nothing prints it bare
+            assert err.count("may remain") == len(problems), (err, problems)
+
+        def residue_unreadable_throughout_fails_the_run():
+            left, problems, out, err, n = _residue(lambda i, *a, **k: (500, None))
+            assert left == [] and n == 6, (left, n)
+            assert "NOT a clean bill" in err and len(problems) == 1, (err, problems)
+            assert teardown_rc_for([], [], problems) == 1
+
+        def residue_transport_blip_is_retried_not_clean():
+            # REAL: attempt 1 code 0 used to break at once (left empty, unverified).
+            seq = {1: (0, None)}
+            left, problems, out, err, n = _residue(
+                lambda i, *a, **k: seq.get(i, (200, {"values": []})))
+            assert n == 2, f"a blip on attempt 1 was not retried (api calls: {n})"
+            assert problems == [] and "clean" in out, (problems, out)
+            assert teardown_rc_for([], [], problems) == 0
+            # and a blip that persists through every attempt still fails the run
+            left, problems, out, err, n = _residue(lambda i, *a, **k: (0, None))
+            assert n == 6 and len(problems) == 1, (n, problems)
+
+        def residue_clean_first_attempt_passes():
+            left, problems, out, err, n = _residue(
+                lambda i, *a, **k: (200, {"values": []}))
+            assert n == 1 and left == [] and problems == [], (n, problems)
+            assert teardown_rc_for([], [], problems) == 0
+            # and a leftover that clears on attempt 3 is a pass, not a flag
+            live = {"values": [{"metadata": {"id": "ID1", "name": "v"}}]}
+            left, problems, out, err, n = _residue(
+                lambda i, *a, **k: (200, live if i < 3 else {"values": []}))
+            assert n == 3 and problems == [], (n, problems)
 
         def _real_api_with(urlopen_fn):
             # Drive the REAL api() (the self-test replaces the global with a fake) over a
@@ -1666,7 +1827,7 @@ def self_test():
                                          _k(0), seen_readable=False)
             assert "delete verified" not in out, out
             assert "delete UNPROVEN" in err and len(unc) == 1 and unc[0][3].startswith(UNREAD_URL), err
-            assert teardown_rc_for(unc, una) == 1, "an unread-URL 404 passed the run"
+            assert teardown_rc_for(unc, una, []) == 1, "an unread-URL 404 passed the run"
 
         def read_url_404_still_verified_and_attributed():
             unc, una, out, err = _verify(lambda m, u, body=None, _retried=False: (404, None),
@@ -1735,7 +1896,7 @@ def self_test():
         arm("teardown verify: kubectl NotFound -> ORPHANED claimed", notfound_claims_orphaned)
         arm("teardown verify: kubectl connection refused -> NOT orphaned, 'could not read the CR'",
             connrefused_does_not_claim_orphaned)
-        arm("teardown verify: tombstone/404 verify clean, HTTP 500 -> UNVERIFIED (controls)",
+        arm("teardown verify: tombstone/404 verify clean (controls)",
             happy_paths_unchanged)
         arm("api(): a 2xx body that is not JSON is a non-answer (code 0), never a read",
             undecodable_2xx_is_not_an_answer)
@@ -1747,6 +1908,16 @@ def self_test():
             read_url_404_still_verified_and_attributed)
         arm("residue: parent-gone 404 excused only if the URL read 200 before teardown",
             residue_excuse_needs_prior_read)
+        arm("teardown verify: 403/429/5xx -> unconfirmed, rc 1; 404 and 410 still confirm",
+            non_gone_status_is_unconfirmed)
+        arm("residue: a leftover on all six attempts reaches the exit code",
+            residue_leftover_on_every_attempt_fails_the_run)
+        arm("residue: endpoints unreadable on every attempt reach the exit code",
+            residue_unreadable_throughout_fails_the_run)
+        arm("residue: a transport blip on attempt 1 is retried, not read as clean",
+            residue_transport_blip_is_retried_not_clean)
+        arm("residue: clean on attempt 1, or clearing by attempt 3, is a pass (controls)",
+            residue_clean_first_attempt_passes)
     finally:
         globals()["api"], time.sleep = real_api, real_sleep
 
@@ -2104,6 +2275,7 @@ def main():
         # credited for it. Not a pass and not the same failure as `unconfirmed`:
         # the cleanup worked, the PROOF did not.
         unattributed = []         # (kind, name, url)
+        residue_problems = []     # strings; written ONLY by flag_residue
 
         if created:
             # Prove each URL WORKS while its resource still exists, so that a later 404
@@ -2168,60 +2340,8 @@ def main():
             # but whose id was never captured (a create that timed out before the id
             # could be read); there, a same-named pre-existing resource is the lesser
             # risk against missing a genuine leak.
-            names = {n for _, n in created}
-            created_ids = {ids[n] for _, n in created if ids.get(n)}
-            nameless = {n for _, n in created if not ids.get(n)}
-            unverified = False
-            for attempt in range(1, 7):
-                left = []
-                for ep in chain.get("residue", []):
-                    url = expand(ep, variables, ids)
-                    code, body = api("GET", url)
-                    if code != 200 or not isinstance(body, dict):
-                        # Do NOT pass silently. An endpoint that cannot be read proves
-                        # nothing, and counting it as zero leftovers turns a dead token
-                        # or a typo'd path into a clean bill of health for billable
-                        # resources that are still running.
-                        #
-                        # One exception, and only one: a 404 on a CHILD collection
-                        # whose parent this chain just deleted. A backup cannot outlive
-                        # the cluster it hangs off, so that 404 is the deletion being
-                        # confirmed, not a reading that failed. Anything else -- a
-                        # different status, or a 404 on a path with no deleted parent in
-                        # it (a typo, say) -- still refuses to call the run clean.
-                        #
-                        # Narrowed: the 404 is excused only if this exact URL answered
-                        # 200 BEFORE teardown (readable_before), so a misspelled path
-                        # that merely contains a deleted parent's id no longer passes.
-                        # A URL that never worked proves nothing about deletion.
-                        parent_gone, why = residue_404_excused(
-                            code, url, ids, names, readable_before)
-                        if parent_gone:
-                            print(f"    {url}: {why}")
-                        else:
-                            print(f"    UNVERIFIED: {url} {why}", file=sys.stderr)
-                            unverified = True
-                        continue
-                    vals = body.get("values") or body.get("value") or []
-                    for v in vals:
-                        md = v.get("metadata") or {}
-                        vid = md.get("id") or v.get("id")
-                        vname = md.get("name") or v.get("name")
-                        if vid and vid in created_ids:
-                            left.append(v)
-                            print(f"    leftover: {vname} id={vid}")
-                        elif vname in nameless:
-                            left.append(v)
-                            print(f"    leftover (id never recorded): {vname}")
-                print(f"    attempt {attempt}: leftovers = {len(left)}")
-                if not left:
-                    print("    clean" if not unverified else
-                          "    no leftovers among the endpoints that answered, but at "
-                          "least one could not be read — NOT a clean bill")
-                    break
-                time.sleep(20)
-            else:
-                print("    WARNING: resources may remain — check the Aruba console", file=sys.stderr)
+            left = residue_check(chain.get("residue", []), variables, ids, created,
+                                 readable_before, residue_problems)
 
             # CROSS-CHECK the two instruments against each other. The per-resource
             # check above does an item GET while the parent is alive; the residue
@@ -2282,9 +2402,12 @@ def main():
                   "EVIDENCE failure: do not record these as a proven delete.",
                   file=sys.stderr)
 
-        if teardown_rc_for(unconfirmed, unattributed):
+        if teardown_rc_for(unconfirmed, unattributed, residue_problems):
             print(f"\n=== run FAILED: {len(unconfirmed)} unconfirmed, "
-                  f"{len(unattributed)} unattributed ===", file=sys.stderr)
+                  f"{len(unattributed)} unattributed, "
+                  f"{len(residue_problems)} residue problem(s) ===", file=sys.stderr)
+            for msg in residue_problems:
+                print(f"    residue      {msg}", file=sys.stderr)
             for kind, name, url, crstate in unconfirmed:
                 print(f"    unconfirmed  {kind}/{name}: {url}", file=sys.stderr)
             for kind, name, url in unattributed:
