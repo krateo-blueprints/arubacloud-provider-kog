@@ -121,3 +121,30 @@ Two things about it are easy to get wrong:
 - **`CLUSTER_PROVIDER=kind` enforces a host-load gate; `gke` skips it** because the compute is
   remote. On a loaded workstation the kind path will wait and then fail by design, and GKE is the
   intended escape — at real cost, and the cluster must be deleted afterwards.
+
+## What can and cannot be verified about the published artifact
+
+**The artifact's identity is verified.** The `1.8.3` image digest was read independently by two
+sessions using different tools (`docker image inspect` and `buildx imagetools inspect --raw`) and
+matched: `sha256:aedbad5b0f221785f38002751c85aad51d1ce65d734e03641008b7a0f03c3097`. The `1.8.2`
+image is a genuinely different digest with a genuinely different binary. So **`1.8.3` is what it
+claims to be and is not `1.8.2` relabelled.**
+
+**Whether the binary contains the fixes is NOT verifiable by inspection, and the attempt is
+recorded here so it is not repeated:**
+
+- **#1080 adds no string.** It deletes two early returns and adds a call to a function that was
+  already referenced elsewhere, so the call sites go from 1 to 2 and the string table does not
+  change. Measured: `"Resource is assumed to be up-to-date"` appears 6 times in both versions.
+  **A `strings` probe sees text, not control flow.**
+- **#1084's new constants are three characters long and drown in substring noise.** Three matchers
+  were tried against both versions; none discriminated. An exact-line match found 0 in both (too
+  strict — Go concatenates constants), a substring match found 1 vs 2 for `rdr` and 6 vs 7 for
+  `rdc` (too loose — the sequences occur inside unrelated strings in a 65 MB binary), and a
+  concatenation hypothesis found 0 in both. **A delta of 2-vs-1 is not a discriminator.**
+
+**So "artifact exists" and "artifact contains the fix" are different claims, and the second is not
+always reachable by inspection.** For these two fixes the evidence is: source reading, a live
+install reconciling on a real cluster, and the digest check above. **Path B's behaviour — whether
+a nil response body ever actually occurs against Aruba — is the only remaining measurement that
+would change the decision, and only a raw GET body per resource answers it.**
