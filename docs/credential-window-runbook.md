@@ -90,7 +90,7 @@ The "other empty vars" line matters. `PROJECT` is **not** the only input the cha
 | `vpn.yaml` | `PSK_SECRET` |
 | `job.yaml` | `CS_ID` (an existing CloudServer id) |
 
-These four chains need things that exist only in the live account, so they cannot be prepared offline. **They are out of the main window sequence** (see "Optional chains"). The other 15 chains run with the project id alone.
+These four chains need things that exist only in the live account, so they cannot be prepared offline, and three of them need billable resources you would create by hand (see 1.2 and Step W6A). **They are out of the main window sequence** (see "Optional chains"). The other 15 chains run with the project id alone.
 
 ### 0.4 Put the project id in a local file outside the repo
 
@@ -115,7 +115,80 @@ kubectl config get-contexts -o name | grep -Fx "$KUBE_CONTEXT" && echo CONTEXT-E
 
 Expect `PROJECT-SET`, `BOTH-VARS-AGREE` and `CONTEXT-EXISTS`. Never `echo "$ARUBA_PROJECT"` into a shared log or a PR comment.
 
-**Part 0 is green when:** 0.2 passes with both counts, 0.3 prints 19 / 18, and `PROJECT-SET`, `BOTH-VARS-AGREE` and `CONTEXT-EXISTS` printed. Only then open the window.
+### 0.5 Install and self-test the log helpers (no credentials, no cluster)
+
+Logs are **redacted on the way out**, so the project id and the token never reach a file. Detecting a leak after the fact does not work here: `ga_chain.py` prints project-id-bearing URLs in normal operation (11 print statements interpolate a `{url}`, 4 of them to stderr, and 18 of 19 chain files build those URLs from `/projects/${PROJECT}/`), so a plain `grep` for the id fires on every clean run and teaches the reader to ignore it.
+
+The helpers go in a file **outside the repo**. The file holds no secret; the values are read from the environment at run time and reach `sed` and `grep` through `printf` into a process substitution, never as an argument, so `ps` cannot show them.
+
+```bash
+umask 077
+cat > ~/.aruba-window-helpers.sh <<'EOF'
+# Sourced by bash. Holds no secret.
+_tok () {      # the token on stdout. Use ONLY inside $(...) or <(...). Never run it bare.
+  kubectl --context "$KUBE_CONTEXT" get secret "$ARUBA_TOKEN_SECRET" -n "$ARUBA_TOKEN_SECRET_NS" \
+    -o jsonpath='{.data.token}' | base64 -d
+}
+_sed_esc () { sed 's/[][\.*^$#]/\\&/g'; }   # make a literal safe inside a sed s#...#...# pattern
+
+redact () {    # stdin -> stdout, project id and token replaced
+  local p="$ARUBA_PROJECT" t flag
+  t=$(_tok 2>/dev/null)
+  if [ -z "$p" ] || [ -z "$t" ]; then
+    echo "redact: REFUSING (project id or token is empty). Input is DISCARDED, not written." >&2
+    ( trap '' INT; cat >/dev/null ); return 2   # drain, so the writer is not killed by SIGPIPE mid-chain
+  fi
+  if sed --version >/dev/null 2>&1; then flag=-u; else flag=-l; fi   # GNU -u, BSD -l: line-buffered
+  ( trap '' INT   # Ctrl-C reaches every process in the pipeline; this one must outlive it (see W2A)
+    exec sed "$flag" -f <(
+      printf 's#%s#<PROJECT>#g\n' "$(printf '%s' "$p" | _sed_esc)"
+      printf 's#%s#<TOKEN>#g\n'   "$(printf '%s' "$t" | _sed_esc)"
+    ) )
+}
+
+leaks_in () {  # leaks_in VARNAME < input : prints how many lines contain that variable's value.
+               # Refuses on an empty value (grep -f with an empty pattern matches EVERY line).
+  local v="${!1}"
+  [ -n "$v" ] || { echo "leaks_in: REFUSING, \$$1 is empty" >&2; return 2; }
+  grep -cF -f <(printf '%s\n' "$v") || [ $? -eq 1 ]   # grep exits 1 on a count of 0: not an error
+}
+
+window_guard () {   # proves the instruments can fire before anything relies on them
+  local TOK n v
+  TOK=$(_tok 2>/dev/null)
+  [ -n "$ARUBA_PROJECT" ] || { echo "GUARD FAILED: ARUBA_PROJECT is empty (source ~/.aruba-window.env)"; return 1; }
+  [ -n "$TOK" ]           || { echo "GUARD FAILED: token unreadable or empty (step W1)"; return 1; }
+  for v in ARUBA_PROJECT TOK; do
+    n=$(printf 'control line %s\n' "${!v}" | leaks_in "$v") || { echo "GUARD FAILED: scan of $v errored"; return 1; }
+    [ "$n" = 1 ] || { echo "GUARD FAILED: scan for $v did not fire on a line that contains it"; return 1; }
+    n=$(printf 'control line, no secret\n' | leaks_in "$v") || { echo "GUARD FAILED: scan of $v errored"; return 1; }
+    [ "$n" = 0 ] || { echo "GUARD FAILED: scan for $v fired on a line without it"; return 1; }
+    n=$(printf 'control line %s\n' "${!v}" | redact | leaks_in "$v") || { echo "GUARD FAILED: redact of $v errored"; return 1; }
+    [ "$n" = 0 ] || { echo "GUARD FAILED: redact left $v in the output"; return 1; }
+  done
+  echo "GUARD OK: redaction and both scans fire and clear on controls"
+}
+EOF
+```
+
+Self-test with **dummy** values; `_tok` is overridden, so no cluster is read and nothing real is used:
+
+```bash
+( source ~/.aruba-window-helpers.sh
+  _tok () { printf 'dum.my_tok-en+/a=='; }
+  ARUBA_PROJECT='dummy.proj[1]*#x'          # metacharacters on purpose
+  window_guard                              # expect: GUARD OK: ...
+  printf 'GET /projects/%s/vpcs\n' "$ARUBA_PROJECT" | redact   # expect: GET /projects/<PROJECT>/vpcs
+  ARUBA_PROJECT=''
+  window_guard; echo "empty-var rc=$?"      # expect: GUARD FAILED: ARUBA_PROJECT is empty ... then rc=1
+)
+```
+
+Expect exactly those three outcomes. **Stop** on any other result.
+
+*Status of this step:* the block was run offline with dummy values under bash on macOS (BSD `sed`), including a value with `[ ] * #`, and a pipeline test showed the redactor keeps running and still redacts after a SIGINT to the process group. The GNU `sed -u` branch has **not** been run. The real-token path (`_tok` reading the live Secret) cannot be exercised offline; it is first exercised by `window_guard` in W2A.
+
+**Part 0 is green when:** 0.2 passes with both counts, 0.3 prints 19 / 18, `PROJECT-SET`, `BOTH-VARS-AGREE` and `CONTEXT-EXISTS` printed, and 0.5 gave its three expected outcomes. Only then open the window.
 
 ---
 
@@ -157,9 +230,40 @@ and are sequenced last (see Optional chains):
 | `vpn` | `GA_PSK_SECRET` |
 | `job` | `GA_CS_ID` (needs a CloudServer that already exists) |
 
-Export these only when you reach that chain, reading the ids from the output of the runs that
-created them. **`GA_PSK_SECRET` and `GA_DB_USER_PASSWORD_B64` are secrets:** set them with a leading
-space so the shell keeps them out of history, and never echo them.
+**The ids cannot come from an earlier chain run.** Every chain tears down everything it creates, in the same run (checked on `cloudserver.yaml`, `network-security.yaml` and `vpn.yaml`, which create a Vpc and Subnet and carry no keep marker; the other chains were not re-checked for this document), and the fixtures say the inputs are external: `container.yaml` and `database.yaml` "name EXISTING resources in whoever's account runs the chain", and `job.yaml` says "the server is created out of band". So `GA_VPC_ID`, `GA_SUBNET_ID`, `GA_SG_ID` and `GA_CS_ID` are **resources you create by hand**, and they are billable, above all the CloudServer.
+
+**The default is to skip all four optional chains.** Run one only if you already hold the resource it needs, or accept the procedure below. `vpn` needs no hand-made resource (its `GA_PSK_SECRET` is just a string you choose), so it can run without the procedure.
+
+| optional chain | hand-made resources it needs |
+|---|---|
+| `container` | VPC, subnet |
+| `database` | VPC, subnet, security group |
+| `job` | CloudServer, and so VPC, subnet, security group and the server's boot volume |
+| `vpn` | none |
+
+**Hand-made prerequisites: create late, record at once, delete in Step W6A.**
+
+1. Create them in the Aruba console or API **after W5 finished**, not before, because they bill from the moment they exist. Name them with a prefix that is **not** `ga-` (for example `window-prereq-`): W6's sweeps look for `ga-*`, and a name that looks like a fixture must not be mistaken for one. I give no create commands: the create paths and bodies were not verified offline for this document.
+2. **Record each id the moment you create it**, before doing anything else, so a dead shell cannot lose it. Ids are not secrets. Replace `PASTE-ID`:
+
+   ```bash
+   printf 'export GA_VPC_ID=%s\n'        'PASTE-ID' >> ~/.aruba-window.env
+   printf 'export GA_SUBNET_ID=%s\n'     'PASTE-ID' >> ~/.aruba-window.env
+   printf 'export GA_SG_ID=%s\n'         'PASTE-ID' >> ~/.aruba-window.env
+   printf 'export GA_CS_ID=%s\n'         'PASTE-ID' >> ~/.aruba-window.env
+   printf 'export GA_PREREQ_BS_ID=%s\n'  'PASTE-ID' >> ~/.aruba-window.env   # the CloudServer's boot volume, if it is a separate resource
+   ```
+
+   Record only the ones you actually create.
+3. **Step W6A is mandatory if any of those lines exists, and W6 cannot see these resources.** Before creating anything, confirm that no earlier window left some behind:
+
+   ```bash
+   grep -Ec '^export GA_(VPC|SUBNET|SG|CS|PREREQ_BS)_ID=' ~/.aruba-window.env   # expect 0 before you create anything
+   ```
+
+   A non-zero count here means a previous window's prerequisites may still be running and billing: resolve them with W6A first.
+
+**`GA_PSK_SECRET` and `GA_DB_USER_PASSWORD_B64` are secrets:** set them with a leading space so the shell keeps them out of history, and never echo them (the commands are in "Optional chains"). Export the ids only when you reach that chain.
 
 ### 1.3 The safety property: `git status` stays clean the whole way through
 
@@ -224,10 +328,28 @@ Expect `HTTP 200` (`ga_chain.py` makes the same `GET /projects` and refuses anyt
 
 *What we learn:* the credential works and the API is reachable. Nothing else.
 
+### Step W2A: arm the log redaction and prove it can fire (seconds)
+
+Every log below is written through `redact`, so the project id and the token never reach a file. This is the reverse of detecting after the fact: `ga_chain.py` prints project-id URLs in normal operation, so a detector would alarm on every clean run.
+
+```bash
+source ~/.aruba-window-helpers.sh
+window_guard
+case "$HISTCONTROL" in *ignorespace*|*ignoreboth*) echo HISTORY-OK ;; *) echo "HISTCONTROL lacks ignorespace: run  set +o history  before typing any secret" ;; esac
+```
+
+Expect `GUARD OK: ...` and `HISTORY-OK`. `window_guard` runs the controls against the live values (a line containing the value must be counted, a line without it must not, and the redactor must remove it), and it **refuses and prints `GUARD FAILED` rather than reporting a leak** if the project id or token is empty. **Stop** on `GUARD FAILED`. `run_chain` calls it again before every chain. Never run `_tok` on its own: it prints the token.
+
+**Why every log pipe below is `| redact | tee -i`.** Ctrl-C goes to every process in the foreground pipeline, not only to Python. A plain `tee` dies at once while `ga_chain.py` is still running its teardown in a `finally` block, and the teardown's next `print` then writes to a closed pipe. Measured on a minimal reproduction carrying `ga_chain.py`'s signal handlers and its print-after-delete ordering (not on `ga_chain.py` itself): with plain `tee` the log kept only the line printed before the interrupt and the teardown output was lost; with `tee -i` the log was complete. `redact` ignores SIGINT for the same reason (checked offline with a pipeline test). **Do not "clean up" the `-i`.**
+
+**Residual risk, stated plainly.** `tee -i` keeps the pipe open; it does not make the teardown interrupt-proof. `scripts/ga_chain.py` at the stack tip contains no `BrokenPipeError` or `except OSError` handler (a `grep` count of 0 for each), and it prints `delete verified: ...` after each delete. If a print ever raises, the teardown stops after the delete in progress and the remaining resources of that chain would not be deleted. That is inferred from the code and the reproduction; no real run was observed stranding anything, so which resources would be left is not stated here. A comment in the script mentions an `atexit` net, but `atexit` is imported and never used, so **do not rely on any such net**. The script fix is separate from this document.
+
+**After any interrupted run (Ctrl-C, a closed terminal, a killed shell), do not start the next chain.** Go to Step W6 and run all of 6.1 to 6.3 by hand, and treat every resource that chain creates as possibly still alive until you have seen a 404 or an absent list entry for it. The saved log may be incomplete; the API is the record.
+
 ### Step W3: the path-B probe (read-only, cannot bill)
 
 ```bash
-python3 scripts/path_b_probe.py --out ~/aruba-window-logs/path-b.json 2>&1 | tee ~/aruba-window-logs/path-b.log
+window_guard && python3 scripts/path_b_probe.py --out ~/aruba-window-logs/path-b.json 2>&1 | redact | tee -i ~/aruba-window-logs/path-b.log
 echo "probe rc=${PIPESTATUS[0]}"
 ```
 
@@ -249,8 +371,8 @@ Expect:
 Run the chain whose result matters most first, so a window that dies early still got it. `registry.yaml` builds its own prerequisites (ElasticIp, a 20 GB BlockStorage, VPC and subnet) and is billable, so it needs `--with-billable`. Before anything is created, the preflight checks that every `configurationRef` exists and that every kind has a delete path.
 
 ```bash
-python3 scripts/ga_chain.py tests/ga/chains/registry.yaml --with-billable \
-  2>&1 | tee ~/aruba-window-logs/registry.log
+window_guard && python3 scripts/ga_chain.py tests/ga/chains/registry.yaml --with-billable \
+  2>&1 | redact | tee -i ~/aruba-window-logs/registry.log
 echo "registry rc=${PIPESTATUS[0]}"
 ```
 
@@ -275,7 +397,8 @@ Only if W4 returned 0. Billable resources are skipped unless `--with-billable` i
 ```bash
 run_chain () {   # run_chain <name> [flags...]
   local name="$1"; shift
-  python3 scripts/ga_chain.py "tests/ga/chains/${name}.yaml" "$@" 2>&1 | tee "$HOME/aruba-window-logs/${name}.log"
+  window_guard || return 3        # never start a billable chain with a broken redactor
+  python3 scripts/ga_chain.py "tests/ga/chains/${name}.yaml" "$@" 2>&1 | redact | tee -i "$HOME/aruba-window-logs/${name}.log"
   local rc=${PIPESTATUS[0]}
   echo "== ${name} rc=${rc}"
   return "$rc"
@@ -295,18 +418,33 @@ for c in backup-assignment cloudserver-prereqs cloudserver network-extra peering
 done
 ```
 
-The `break` is the stop-point: one failing chain must not start the next chain's billable creates. Each chain's teardown runs from a `finally`, so a failure still removes what that chain created; that does not make starting the next chain safe.
+The `break` is the stop-point: one failing chain must not start the next chain's billable creates. Each chain's teardown runs from a `finally`, so a failure still removes what that chain created; that does not make starting the next chain safe. If you interrupt a run with Ctrl-C, stop the loop too and follow the "after any interrupted run" rule in W2A: the `finally` teardown is not guaranteed to complete (see the residual risk there).
 
 *What we learn:* per chain, the drift line. The hardening is evidenced only where you can see it act: the delete-path preflight ran, drift is reported as `corrected` / `failed` / `skipped` rather than a bare pass, and teardown printed explicit `unconfirmed` / `unattributed` counts. A chain that exits 0 with drift `skipped` completed; it did not meet the GA bar.
 
 ### Optional chains: need account-specific inputs
 
-`container`, `database`, `vpn` and `job` need the extra variables in 0.3. Run them only if you hold those values, after W5, and export the values in the shell (never in files). `container`, `database` and `vpn` are billable and need `--with-billable`:
+`container`, `database`, `vpn` and `job` need the extra variables in 0.3. **The default is to skip them.** Run them only after W5 and only if you hold the values; the ids are resources you made by hand (see 1.2), which makes **Step W6A mandatory** afterwards. `container`, `database` and `vpn` are billable and need `--with-billable`.
+
+The ids are in `~/.aruba-window.env` (recorded per 1.2), so `source ~/.aruba-window.env` supplies them. The two secrets are never written to a file: the leading space on each line keeps it out of shell history (W2A checked `HISTCONTROL`), and nothing here echoes them. Replace `PASTE-...` in the shell, not in a file.
 
 ```bash
-GA_VPC_ID=... GA_SUBNET_ID=... run_chain container --with-billable
-GA_CS_ID=... run_chain job
+source ~/.aruba-window.env
+run_chain container --with-billable     # needs GA_VPC_ID, GA_SUBNET_ID
+run_chain job                            # needs GA_CS_ID
+
+# database: needs GA_VPC_ID, GA_SUBNET_ID, GA_SG_ID and the password, base64-encoded.
+ export GA_DB_USER_PASSWORD_B64='PASTE-BASE64-PASSWORD'
+run_chain database --with-billable
+unset GA_DB_USER_PASSWORD_B64
+
+# vpn: needs only the pre-shared key, and no hand-made resource.
+ export GA_PSK_SECRET='PASTE-PSK'
+run_chain vpn --with-billable
+unset GA_PSK_SECRET
 ```
+
+Whether the chain accepts a given password or key is not checked here. A secret you type here is also **not** in `redact`'s pattern set (only the project id and the token are), so it is **not** scrubbed from a log if a chain were to print it: do not assume it is.
 
 `ga_chain.py` refuses to start, before any network call and before any create, with `needs these vars supplied from the environment: ...` if one is missing. That refusal is cheap and safe.
 
@@ -314,13 +452,16 @@ GA_CS_ID=... run_chain job
 
 Money depends on this step. Each chain verifies its own teardown, but you must independently confirm that nothing this window created is still alive, using ground truth (the API and the cluster), not the scripts' own summaries.
 
+> [!WARNING]
+> **A green W6 does not mean nothing is left running.** The sweeps below match `ga-*` names (6.2) and read each chain's own `residue:` block (6.3). A resource you created by hand as an optional-chain prerequisite (1.2) is named outside `ga-*` and is in no chain's `residue:` block, so **W6 cannot see it**. Those are deleted and verified in **Step W6A**, which is mandatory whenever `~/.aruba-window.env` holds any recorded prerequisite id. Do not close the window on W6 alone.
+
 **6.1 Scan the logs for the bad words:**
 
 ```bash
-grep -nE 'unconfirmed|unattributed|run FAILED|leftover|UNVERIFIED' ~/aruba-window-logs/*.log
+window_guard && grep -nE 'unconfirmed|unattributed|run FAILED|leftover|UNVERIFIED' ~/aruba-window-logs/*.log | redact
 ```
 
-Expect no hits other than explanatory text in a clean run. Read every hit.
+The logs were redacted when written, and the output is passed through `redact` again, so a hit cannot print the project id or the token (a log that predates W2A, or a line from outside a chain, is covered by the second pass). A clean run is **not** expected to be silent: W5 says teardown prints explicit `unconfirmed` and `unattributed` counts, so those words appear even when the count is 0. Read every hit and look for a non-zero count or a line that is not a count. The exact wording of those count lines was not checked offline for this document; if every hit is a count of 0, that is the clean result.
 
 **6.2 No fixture CRs left in the cluster:**
 
@@ -348,15 +489,87 @@ Then list, for each billable collection the chains used (block storage, elastic 
 - A token that expired mid-run makes every delete and the whole residue check answer 401, leaving fates unknown. Refresh the token (W1) and re-check by hand.
 - **Do not close the window until every billable resource's fate is a positive observation (404, or absent from the list), not an absence of error.**
 
+### Step W6A: delete the hand-made prerequisites (MANDATORY if you recorded any)
+
+Separate from W6 because W6 cannot see these resources. Run it after the last optional chain, whether or not any chain passed.
+
+First list what is recorded (ids are not secrets):
+
+```bash
+grep -E '^export GA_(VPC|SUBNET|SG|CS|PREREQ_BS)_ID=' ~/.aruba-window.env
+```
+
+If this prints nothing, you recorded no prerequisite and W6A is done. Anything printed **must** be deleted below. Also open the console and look for anything named `window-prereq-*` (or whatever prefix you used) that is **not** in this list: an id you created but never recorded is invisible to every check in this document.
+
+Delete in reverse dependency order (server, its boot volume, security group, subnet, VPC), by id. This helper sends the token to curl on stdin, prints only the status code, and never prints the project id. It is **not tested**: it was written without credentials, and whether each kind's DELETE answers at `api-version=1.0` (the version `ga_chain.py` uses for its own requests) or needs `1.1` is unverified; the CloudServer is the likeliest to differ. A `4xx` is a reason to delete in the console, not to retry blindly.
+
+```bash
+source ~/.aruba-window.env
+api () {   # api METHOD PATH-AFTER-PROJECT  ->  prints "HTTP <code>" only
+  local t; t=$(_tok) || return 1
+  printf 'header = "Authorization: Bearer %s"\n' "$t" | \
+    curl -sS -o /dev/null -w 'HTTP %{http_code}\n' -K - -X "$1" \
+    "${ARUBA_API:-https://api.arubacloud.com}/projects/${ARUBA_PROJECT}/${2}?api-version=${API_VERSION:-1.0}"
+}
+gone () { api GET "$1"; }   # expect HTTP 404 after deletion
+```
+
+For each id that is set, delete, then poll until it reads `HTTP 404`. A delete is accepted before it is finished, and a parent refuses to go while a child remains:
+
+```bash
+[ -n "$GA_CS_ID" ]         && { echo "CloudServer $GA_CS_ID";      api DELETE "providers/Aruba.Compute/cloudServers/$GA_CS_ID"; }
+[ -n "$GA_PREREQ_BS_ID" ]  && { echo "BlockStorage $GA_PREREQ_BS_ID"; api DELETE "providers/Aruba.Storage/blockStorages/$GA_PREREQ_BS_ID"; }
+# wait for the server and volume to read 404 before the next lines
+[ -n "$GA_SG_ID" ]         && { echo "SecurityGroup $GA_SG_ID";    api DELETE "providers/Aruba.Network/vpcs/$GA_VPC_ID/securityGroups/$GA_SG_ID"; }
+[ -n "$GA_SUBNET_ID" ]     && { echo "Subnet $GA_SUBNET_ID";       api DELETE "providers/Aruba.Network/vpcs/$GA_VPC_ID/subnets/$GA_SUBNET_ID"; }
+# wait for the security group and subnet to read 404 before the next line
+[ -n "$GA_VPC_ID" ]        && { echo "Vpc $GA_VPC_ID";             api DELETE "providers/Aruba.Network/vpcs/$GA_VPC_ID"; }
+```
+
+The paths are copied from the URL shapes in `tests/ga/chains/cloudserver.yaml` (`/projects/${PROJECT}/providers/Aruba.Compute/cloudServers`, `.../Aruba.Storage/blockStorages`, `.../Aruba.Network/vpcs/.../subnets` and `.../securityGroups`). Then verify each one, repeating until all read 404:
+
+```bash
+[ -n "$GA_CS_ID" ]        && { echo -n "CloudServer:   "; gone "providers/Aruba.Compute/cloudServers/$GA_CS_ID"; }
+[ -n "$GA_PREREQ_BS_ID" ] && { echo -n "BlockStorage:  "; gone "providers/Aruba.Storage/blockStorages/$GA_PREREQ_BS_ID"; }
+[ -n "$GA_SG_ID" ]        && { echo -n "SecurityGroup: "; gone "providers/Aruba.Network/vpcs/$GA_VPC_ID/securityGroups/$GA_SG_ID"; }
+[ -n "$GA_SUBNET_ID" ]    && { echo -n "Subnet:        "; gone "providers/Aruba.Network/vpcs/$GA_VPC_ID/subnets/$GA_SUBNET_ID"; }
+[ -n "$GA_VPC_ID" ]       && { echo -n "Vpc:           "; gone "providers/Aruba.Network/vpcs/$GA_VPC_ID"; }
+```
+
+Every line must read `HTTP 404`. A `200` is a live, billing resource; a `401` or `403` is an expired token (W1) and **proves nothing**; a `000` or connection error is no observation. Treat anything but `404` as still alive. An optional hand-made resource that has a child outside this list (for example a VPC with a subnet you added by other means) will refuse its delete: find the child in the console.
+
+Only when every line reads `HTTP 404`, remove the recorded ids so the next window starts at 0 (1.2):
+
+```bash
+grep -Ev '^export GA_(VPC|SUBNET|SG|CS|PREREQ_BS)_ID=' ~/.aruba-window.env > ~/.aruba-window.env.new && mv ~/.aruba-window.env.new ~/.aruba-window.env
+grep -Ec '^export GA_(VPC|SUBNET|SG|CS|PREREQ_BS)_ID=' ~/.aruba-window.env   # expect 0
+```
+
 ### Step W7: close out
 
 ```bash
 git status --short -- tests/ga/chains/  # Part 1.3 — expect 0, nothing was edited
 git status --short                      # expect only: ?? scripts/path_b_probe.py
-grep -c "$ARUBA_PROJECT" ~/aruba-window-logs/* | grep -v ':0$'   # expect no output
+grep -Ec '^export GA_(VPC|SUBNET|SG|CS|PREREQ_BS)_ID=' ~/.aruba-window.env   # expect 0: W6A done
 ```
 
-A non-zero count on the last line means the project id reached a log: do not attach that log anywhere. Then record the probe's key-check outcome per kind, the Registry result, and the per-chain drift tallies. Where a measurement was skipped or unanswered, say so; do not record it as clear.
+Then scan every kept log for the project id **and** the token. The scan refuses to run on an empty value and proves it can fire first, so a count of 0 means something:
+
+```bash
+window_guard && {
+  n=0; bad=0
+  for f in ~/aruba-window-logs/*; do
+    [ -f "$f" ] || continue
+    n=$((n+1))
+    TOK=$(_tok); p=$(leaks_in ARUBA_PROJECT < "$f"); t=$(leaks_in TOK < "$f"); unset TOK
+    [ "$p" = 0 ] && [ "$t" = 0 ] || { bad=$((bad+1)); echo "LEAK  $f  project-lines=$p token-lines=$t"; }
+  done
+  echo "scanned $n file(s), $bad with a leak"
+  [ "$n" -gt 0 ]
+}
+```
+
+Expect `scanned N file(s), 0 with a leak` with N above 0 (the last test fails if the directory was empty, so an empty scan cannot read as clean). A `LEAK` line prints only the file name and counts, never the value. This scan covers the token **as it is now**: the token rotates about hourly, so a value that was current earlier in a long window and has since been replaced is not matched. A chain that prints the token is not expected, and this was not checked in the scripts. A leak means: do not attach that log anywhere. Then record the probe's key-check outcome per kind, the Registry result, and the per-chain drift tallies. Where a measurement was skipped or unanswered, say so; do not record it as clear.
 
 ---
 
@@ -369,8 +582,11 @@ A non-zero count on the last line means the project id reached a log: do not att
 | 1.1-1.3 | export `GA_PROJECT` + `ARUBA_PROJECT`; confirm no tracked file changed | seconds | no | `git status` on tracked content is not empty |
 | W1 | token key present | seconds | yes (HUMAN ONLY if absent) | no `token` key |
 | W2 | one authenticated GET | seconds | yes | not HTTP 200 |
+| 0.5 | install and self-test the log helpers (dummy values) | seconds | no | any outcome other than the three expected |
+| W2A | arm redaction, prove the scans can fire | seconds | yes (reads the token) | `GUARD FAILED` |
 | W3 | path-B probe (read-only) | about a minute | yes | rc not 0, `WARNING:`, mostly `UNREAD_*` |
 | W4 | Registry chain `--with-billable` | tens of minutes | yes, bills | rc not 0, `unconfirmed`, not Ready |
 | W5 | other chains, non-billable first | tens of minutes each | yes, bills | first failing chain |
 | W6 | teardown and verify | minutes | yes | any unconfirmed object: act before anything else |
-| W7 | close out: confirm nothing tracked changed, record results | seconds | no | `git status` on tracked content is not empty |
+| W6A | delete hand-made optional-chain prerequisites by id, verify 404 | minutes | yes | any id not reading `HTTP 404`; mandatory if any id is recorded |
+| W7 | close out: nothing tracked changed, no recorded ids, project-id and token scan of logs, record results | seconds | yes (reads the token) | `git status` not empty, a `LEAK` line, or `scanned 0 file(s)` |
