@@ -29,6 +29,8 @@ The seven are **three different questions**, and they are kept apart on purpose:
 | [#24](https://github.com/Arubacloud/api/issues/24) | `[DOCS] Aruba.Baremetal/hpcs and Aruba.Insight/alertRules are documented but return 404 in every project` | `Hpc` 404 and `AlertRule` 404 (category C) |
 | [#28](https://github.com/Arubacloud/api/issues/28) | `Aruba.Profile/aiKeys has no create endpoint, so an AI key cannot be created over the API` | `AiKey` (category A) |
 | [#21](https://github.com/Arubacloud/api/issues/21) | `[OPENAPI] RegistrySize is defined but referenced by no path, so registry size values are undiscoverable` | `Registry` size values; not one of the seven |
+| [#31](https://github.com/Arubacloud/api/issues/31) | `[OPENAPI] Aruba.Baremetal declares no DELETE on any path, so an HPC cannot be removed over the API` | `Hpc` delete (category A). **Filed 2026-12-05 from this document.** |
+| [#32](https://github.com/Arubacloud/api/issues/32) | `[OPENAPI] Aruba.Network/loadBalancers is read-only: no create, update or delete declared` | `LoadBalancer` (category A). **Filed 2026-12-05 from this document.** |
 | [#23](https://github.com/Arubacloud/api/issues/23) | `[DOCS] The new Image API (storage-provider 1.5.0) has no generated documentation pages` | Missing documentation pages for the Image API. Its body **also records the `Image` DELETE refusal** and states that this part was taken to Aruba support with the account details rather than to the tracker, because it needs an operator rather than a documentation change. |
 
 Our own measurements for the first two are in [coverage](coverage.md) (`Hpc`, `AlertRule`, `AiKey` rows) and agree with those titles. The issue bodies were not read when this draft was written, so whether #24 also names `alertRules` and what #21 and #28 request are to be checked against the issues themselves.
@@ -50,7 +52,7 @@ Sources: the per-kind notes in [coverage](coverage.md) (primary), [live-cluster-
 
 For each kind the question is the same: **is the missing operation deliberate, and if so, is there another supported way to perform it?**
 
-### `LoadBalancer` (`Aruba.Network/loadBalancers`)
+### `LoadBalancer` (`Aruba.Network/loadBalancers`): raised as [#32](https://github.com/Arubacloud/api/issues/32)
 
 - **Declared (OAS, `network-provider.json`):** `GET /projects/{projectId}/providers/Aruba.Network/loadBalancers` and `GET .../loadBalancers/{id}`. No POST, PUT or DELETE.
 - **Consequence:** the provider can find and read a load balancer but never create, update or delete one ([coverage](coverage.md), `LoadBalancer` row).
@@ -61,7 +63,7 @@ For each kind the question is the same: **is the missing operation deliberate, a
 
 Not restated. For cross-checking only: the OAS (`profile.json`) declares no POST on the collection, and a sweep on 2026-10-28 found zero AI keys in the account's projects ([coverage](coverage.md), `AiKey` row).
 
-### `Hpc` (`Aruba.Baremetal/hpcs`)
+### `Hpc` (`Aruba.Baremetal/hpcs`): raised as [#31](https://github.com/Arubacloud/api/issues/31)
 
 - **Declared (OAS, `baremetal-provider.json`):** `POST` and `GET` on the collection; `GET` on `.../hpcs/{id}`, `.../hpcs/monitor/{id}` and `.../hpcs/{id}/services`; `PUT .../hpcs/{id}/name` and `PUT .../hpcs/{id}/automaticrenew`. **No DELETE on any path.** ([coverage](coverage.md), `Hpc` row.)
 - **Consequence:** a bare-metal cluster created through the provider could not be removed through it. For that reason we created none.
