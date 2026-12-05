@@ -29,7 +29,7 @@ The seven are **three different questions**, and they are kept apart on purpose:
 | [#24](https://github.com/Arubacloud/api/issues/24) | `[DOCS] Aruba.Baremetal/hpcs and Aruba.Insight/alertRules are documented but return 404 in every project` | `Hpc` 404 and `AlertRule` 404 (category C) |
 | [#28](https://github.com/Arubacloud/api/issues/28) | `Aruba.Profile/aiKeys has no create endpoint, so an AI key cannot be created over the API` | `AiKey` (category A) |
 | [#21](https://github.com/Arubacloud/api/issues/21) | `[OPENAPI] RegistrySize is defined but referenced by no path, so registry size values are undiscoverable` | `Registry` size values; not one of the seven |
-| [#23](https://github.com/Arubacloud/api/issues/23) | `[DOCS] The new Image API (storage-provider 1.5.0) has no generated documentation pages` | Missing documentation pages **only**. It does **not** cover the `Image` DELETE refusal below, which is new. |
+| [#23](https://github.com/Arubacloud/api/issues/23) | `[DOCS] The new Image API (storage-provider 1.5.0) has no generated documentation pages` | Missing documentation pages for the Image API. Its body **also records the `Image` DELETE refusal** and states that this part was taken to Aruba support with the account details rather than to the tracker, because it needs an operator rather than a documentation change. |
 
 Our own measurements for the first two are in [coverage](coverage.md) (`Hpc`, `AlertRule`, `AiKey` rows) and agree with those titles. The issue bodies were not read when this draft was written, so whether #24 also names `alertRules` and what #21 and #28 request are to be checked against the issues themselves.
 
@@ -87,7 +87,7 @@ For `LoadBalancer` and `Hpc`: **is the absence of the named operation (create fo
 - **What it does to a controller:** the Kubernetes object that owns the image cannot be released, because the deletion finalizer waits for an upstream resource that never goes away. In the second run the object sat `Terminating` with the finalizer held while the API kept answering 200 ([coverage](coverage.md), `Image` row). This is why we cannot offer `Image` at all.
 - **Also measured:** `PUT` is refused while it sits in `InCreation`: `400 Status InCreation is invalid for Action Update`.
 - **Resource ids on record (given so Aruba can look them up):** `6ae04d3e984f54e9730dfce5` (the first probe) and `6ae08924984f54e9730e0598` (the second run). Both were last recorded in `InCreation`; their current state is not recorded here.
-- **Not covered elsewhere:** issue #23 is about missing documentation pages for the Image API, not about this behaviour.
+- **Where this was already raised:** issue #23's body describes this same behaviour and explicitly routes it **to Aruba support with the account details, not to the public tracker**, on the grounds that it needs an operator rather than a documentation change. We are not re-filing it here. This section exists so the evidence sits alongside the other blockers in one place, and so the support conversation has something to cite.
 - **Evidence strength:** strong for create-then-stuck and for the refused DELETEs. The elapsed time and count are as recorded on 2026-10-27; they are lower bounds, not a final figure. We do not claim that `400 Status is invalid` is wrong in itself: it is the state-transition refusal this API gives elsewhere. The question is why the image never leaves `InCreation`.
 
 ### `BackupPolicyAssignment` (`Aruba.Schedule/backupPolicyAssignments`)
