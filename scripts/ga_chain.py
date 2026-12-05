@@ -855,46 +855,73 @@ def _drift_explicit(kind, name, url, body, assertion):
     # Prove the write landed. Without this an API that accepts and ignores the PUT
     # looks identical to a controller that corrected it instantly, and the check
     # passes having tested nothing -- the same vacuous pass oasgen#76 produced.
-    code, after = api("GET", url)
-    if code == 200 and isinstance(after, dict) and restored(read(after)):
-        print(f"    drift: PUT was accepted but {path} is still {want!r} — the API "
-              f"ignored the write, nothing to correct", file=sys.stderr)
+    #
+    # POSITIVE confirmation, not absence of refutation. This used to return None only
+    # when ONE read came back 200 AND a dict AND already restored, so a 500, a 429 or a
+    # non-dict body fell through as though the drift had landed -- and the next poll that
+    # read the untouched original value printed DRIFT CORRECTED for a correction that
+    # never happened. Same shape and same retries as the tag path (_confirm_landed):
+    # the write may be asynchronous, and not confirming is the probe's problem, never a
+    # verdict on the controller, so every non-confirmation returns None.
+    landed, code, last = _confirm_landed(
+        url, lambda doc: not restored(read(doc)))
+    if not landed and last is None:
+        print(f"    drift: PUT was accepted ({code}) but {kind}/{name} could not be read "
+              f"back, so it is NOT KNOWN whether {path} was changed -- the probe could "
+              f"not confirm the condition it tests. Not a controller failure; skipped.",
+              file=sys.stderr)
         return None
-    print(f"    drift injected via driftBody ({path}={read(after)!r}); "
-          f"waiting for correction to {want!r}")
+    if not landed:
+        print(f"    drift: PUT was accepted but {path} is still {want!r} — the API "
+              f"ignored the write, nothing to correct. Not a controller failure; the "
+              f"probe could not create the condition.", file=sys.stderr)
+        return None
+    print(f"    drift injected via driftBody ({path}={read(last)!r}) and CONFIRMED "
+          f"present upstream; waiting for correction to {want!r}")
 
     kubectl("annotate", f"{kind}.{GROUP}", name, "-n", NS,
             f"drift-probe={int(time.time())}", "--overwrite")
-    deadline, cur = time.time() + DRIFT_TIMEOUT, None
+    return _await_restored(kind, name, url, read, restored, path)
+
+
+def _confirm_landed(url, landed, tries=6, delay=5):
+    """Poll until `landed(doc)` is true of a successful read. -> (landed, code, last_doc).
+
+    Positive confirmation that injected drift is really there, shared by both drift
+    paths. `last_doc` is the last successfully read (HTTP 200, dict) body, or None when
+    no read ever succeeded -- the caller needs that to say "the API dropped the write"
+    (a read that disagreed) rather than "we could not look" (no read at all), which are
+    different claims and must not share a message.
+    """
+    code, last = None, None
+    for _ in range(tries):
+        code, doc = api("GET", url)
+        if code == 200 and isinstance(doc, dict):
+            last = doc
+            if landed(doc):
+                return True, code, last
+        time.sleep(delay)
+    return False, code, last
+
+
+def _await_restored(kind, name, url, read, restored, where):
+    """Poll until `restored(read(doc))`. True corrected, False still drifted, None unread.
+
+    `read` extracts the observed value from a GET body, `where` names it for the message.
+    `cur` used to be assigned only inside the HTTP-200 branch, so a token that expired
+    mid-wait (every GET non-200), or DRIFT_TIMEOUT=0, reached the final print with it
+    unbound (the tag path: NameError) or as None (the explicit path: a "still None"
+    controller-failure verdict). "Never managed to read it" is not "read it and it was
+    still drifted": it is the probe failing to take a reading, so it is SKIPPED (None),
+    like the unreadable-resource return in drift_check, not a failure.
+    """
+    deadline, cur, read_ok = time.time() + DRIFT_TIMEOUT, None, False
     while time.time() < deadline:
         code, doc = api("GET", url)
         if code == 200 and isinstance(doc, dict):
+            read_ok = True
             cur = read(doc)
             if restored(cur):
-                print(f"    DRIFT CORRECTED for {kind}/{name}")
-                return True
-        time.sleep(20)
-    print(f"    DRIFT NOT CORRECTED for {kind}/{name} ({path} still {cur!r})",
-          file=sys.stderr)
-    return False
-
-
-def _await_tags_cleared(kind, name, url):
-    """Poll until the drifted tag is gone. True corrected, False still drifted, None unread.
-
-    `tags` used to be assigned only inside the HTTP-200 branch, so a token that expired
-    mid-wait (every GET non-200), or DRIFT_TIMEOUT=0, reached the final print with `tags`
-    unbound and raised NameError instead of reporting. "Never managed to read it" is not
-    "read it and it was still drifted": it is the probe failing to take a reading, so it
-    is SKIPPED (None), like the unreadable-resource return in drift_check, not a failure.
-    """
-    deadline, tags, read_ok = time.time() + DRIFT_TIMEOUT, None, False
-    while time.time() < deadline:
-        code, cur = api("GET", url)
-        if code == 200 and isinstance(cur, dict):
-            read_ok = True
-            tags = (cur.get("metadata") or {}).get("tags")
-            if tags == []:
                 print(f"    DRIFT CORRECTED for {kind}/{name}")
                 return True
         time.sleep(20)
@@ -902,8 +929,16 @@ def _await_tags_cleared(kind, name, url):
         print(f"    drift: never got a successful read of {kind}/{name} within "
               f"{DRIFT_TIMEOUT}s -- correction NOT MEASURED, skipped", file=sys.stderr)
         return None
-    print(f"    DRIFT NOT CORRECTED for {kind}/{name} (still {tags})", file=sys.stderr)
+    print(f"    DRIFT NOT CORRECTED for {kind}/{name} ({where} still {cur!r})",
+          file=sys.stderr)
     return False
+
+
+def _await_tags_cleared(kind, name, url):
+    """Poll until the drifted tag is gone. True corrected, False still drifted, None unread."""
+    return _await_restored(kind, name, url,
+                           lambda doc: (doc.get("metadata") or {}).get("tags"),
+                           lambda tags: tags == [], "tags")
 
 
 def drift_check(kind, name, url, spec=None, drift_body=None, drift_assert=None):
@@ -1046,14 +1081,8 @@ def drift_check(kind, name, url, spec=None, drift_body=None, drift_assert=None):
     # is accepted above. Not finding the tag is NOT a pass and NOT a failure of the
     # controller -- it is the probe being unable to create the condition it tests, so
     # it returns None (skipped) and says which shape was accepted.
-    injected = False
-    for _ in range(6):
-        code, now = api("GET", url)
-        if code == 200 and isinstance(now, dict):
-            if "drifted-by-hand" in ((now.get("metadata") or {}).get("tags") or []):
-                injected = True
-                break
-        time.sleep(5)
+    injected, code, _ = _confirm_landed(
+        url, lambda now: "drifted-by-hand" in ((now.get("metadata") or {}).get("tags") or []))
     if not injected:
         print(f"    drift: {shape} was ACCEPTED ({code}) but the tag did not persist "
               f"for {kind}/{name} — the API took the write and dropped it, so there is "
@@ -1604,7 +1633,7 @@ def self_test():
     Each arm is a control that FAILS if the unreadable-field fix is reverted. The number of
     arms run is asserted, so a self-test that silently skips arms cannot report success.
     """
-    EXPECTED_ARMS = 52
+    EXPECTED_ARMS = 58
     results = []
 
     def arm(name, fn):
@@ -1756,6 +1785,67 @@ def self_test():
                 r = poll_with(lambda: (200, {"metadata": {"tags": ["drifted-by-hand"]}}), 250, True)
             assert r is False, f"a real read of drifted tags returned {r!r}"
             assert "drifted-by-hand" in err.getvalue(), f"message lost the tags: {err.getvalue()!r}"
+
+        def explicit_with(gets):
+            """Run the real _drift_explicit; PUT always 200, GETs consumed from `gets`
+            (the last entry repeats). Returns (result, stdout, stderr). time advances
+            100s per time.time() call so the 250s poll window ends after ~3 polls."""
+            import io, contextlib
+            g = globals(); old = {k: g[k] for k in ("api", "kubectl", "update_method", "DRIFT_TIMEOUT")}
+            old_time, seq, clock = time.time, list(gets), {"t": 0.0}
+            def fake_time():
+                clock["t"] += 100.0
+                return clock["t"]
+            def fake_api(m, u, b=None):
+                if m != "GET":
+                    return 200, {}
+                return seq.pop(0) if len(seq) > 1 else seq[0]
+            g["api"], g["kubectl"] = fake_api, lambda *a, **k: None
+            g["update_method"], g["DRIFT_TIMEOUT"], time.time = (lambda u: "PUT"), 250, fake_time
+            out, err = io.StringIO(), io.StringIO()
+            try:
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    r = _drift_explicit("K", "n", "/u", {"x": 1}, {"path": "f", "equals": "orig"})
+            finally:
+                g.update(old); time.time = old_time
+            return r, out.getvalue(), err.getvalue()
+        _ORIG, _DRIFTED = (200, {"f": "orig"}), (200, {"f": "drifted"})
+
+        def explicit_confirm_unreadable():
+            # Every confirm read fails. Used to fall through and then print CORRECTED
+            # once a poll read the untouched original.
+            r, out, err = explicit_with([(500, None)])
+            assert r is None, f"an unconfirmable injection returned {r!r}"
+            assert "DRIFT CORRECTED" not in out, out
+            assert "could not be read back" in err, err
+
+        def explicit_confirm_non_dict():
+            r, out, err = explicit_with([(200, "oops")])
+            assert r is None and "DRIFT CORRECTED" not in out, (r, out)
+            assert "could not be read back" in err, err
+
+        def explicit_confirm_ignored_write():
+            r, out, err = explicit_with([_ORIG])
+            assert r is None, f"an ignored write returned {r!r}"
+            assert "ignored the write" in err and "could not be read back" not in err, err
+
+        def explicit_confirm_retries():
+            # CONTROL for the two above: a transient 429 then the drifted value then the
+            # original must still run to a real True, so the strictness costs no coverage.
+            r, out, err = explicit_with([(429, None), _DRIFTED, _ORIG])
+            assert r is True, (r, out, err)
+            assert "CONFIRMED present upstream" in out and "DRIFT CORRECTED" in out, out
+
+        def explicit_poll_unread():
+            # Confirmed, then every poll GET fails: not measured, not a controller failure.
+            r, out, err = explicit_with([_DRIFTED, (500, None)])
+            assert r is None, f"a window with no successful read returned {r!r}"
+            assert "NOT MEASURED" in err and "DRIFT NOT CORRECTED" not in err, err
+
+        def explicit_poll_still_drifted():
+            r, out, err = explicit_with([_DRIFTED])
+            assert r is False, f"a real read of the drifted value returned {r!r}"
+            assert "DRIFT NOT CORRECTED" in err and "'drifted'" in err, err
 
         def _chain(*kinds, billable=False):
             return {"name": "t", "resources": [dict(kind=k, name=k.lower(), billable=billable)
@@ -2187,6 +2277,12 @@ def self_test():
         arm("drift poll: loop never runs -> None (skipped), no NameError", poll_never_runs)
         arm("drift poll: every GET non-200 -> None (skipped), no NameError", poll_all_non200)
         arm("drift poll: a real read of non-empty tags -> False, tags named", poll_still_drifted)
+        arm("drift explicit: every confirm read fails -> None, never CORRECTED", explicit_confirm_unreadable)
+        arm("drift explicit: a non-dict confirm body -> None, never CORRECTED", explicit_confirm_non_dict)
+        arm("drift explicit: an ignored write -> None naming the ignored write", explicit_confirm_ignored_write)
+        arm("drift explicit: a transient failure then a landed drift still reaches True", explicit_confirm_retries)
+        arm("drift explicit: window with no successful read -> None, NOT MEASURED", explicit_poll_unread)
+        arm("drift explicit: a real read of the drifted value -> False, value named", explicit_poll_still_drifted)
         arm("GA_DRIFT line parses to the numbers it was built from", line_roundtrip)
         def token_failure_is_catchable():
             # FIXTURE: kubectl stubbed to fail, as when the context is wrong or the Secret
