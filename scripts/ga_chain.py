@@ -1075,13 +1075,63 @@ def parse_drift_line(line):
     return {k: int(v) for k, v in (p.split("=", 1) for p in parts[1:])}
 
 
+def delete_paths(root=None):
+    """Map every shipped RestDefinition kind to how the controller can delete it upstream.
+
+    A kind deletes through a native `delete` verb in spec.resource.verbsDescription OR through
+    spec.resource.deleteApiRef (delegation to a RESTAction). BOTH are real delete paths:
+    CloudServer declares no `delete` verb and is deleted only through deleteApiRef, because
+    its delete must detach data volumes first. Reading verbsDescription alone would refuse a
+    GA kind. Returns {kind: {"verb": bool, "ref": bool}}.
+    """
+    out = {}
+    pattern = os.path.join(root or os.path.join(ROOT, "restdefinitions"), "**", "*.yaml")
+    for f in sorted(glob.glob(pattern, recursive=True)):
+        with open(f) as fh:
+            for d in yaml.safe_load_all(fh):
+                if not isinstance(d, dict) or d.get("kind") != "RestDefinition":
+                    continue
+                r = (d.get("spec") or {}).get("resource") or {}
+                out[r.get("kind")] = {
+                    "verb": any((v or {}).get("action") == "delete"
+                                for v in r.get("verbsDescription") or []),
+                    "ref": bool(r.get("deleteApiRef")),
+                }
+    return out
+
+
+def undeletable(chain, flags, defs, chain_file):
+    """Resources this run would CREATE whose kind has no upstream delete path.
+
+    Nothing is returned under --existing (it observes, creates nothing), nor for a billable
+    resource this run skips for want of --with-billable. A kind with no RestDefinition at all
+    is returned too: its delete path cannot be shown, and the refusal is cheaper than a leak.
+    """
+    if "--existing" in flags:
+        return []
+    bad = []
+    for res in chain["resources"]:
+        if res.get("billable") and "--with-billable" not in flags:
+            continue
+        d = defs.get(res["kind"])
+        if d is None:
+            bad.append((res["kind"], res["name"], chain_file,
+                        "no RestDefinition under restdefinitions/ declares this kind, so "
+                        "its delete path cannot be shown"))
+        elif not d["verb"] and not d["ref"]:
+            bad.append((res["kind"], res["name"], chain_file,
+                        "its RestDefinition has no `delete` in verbsDescription and no "
+                        "deleteApiRef, so the controller cannot delete it upstream"))
+    return bad
+
+
 def self_test():
     """Offline controls for the field-reading helpers and the adopt functions.
 
     Each arm is a control that FAILS if the unreadable-field fix is reverted. The number of
     arms run is asserted, so a self-test that silently skips arms cannot report success.
     """
-    EXPECTED_ARMS = 18
+    EXPECTED_ARMS = 25
     results = []
 
     def arm(name, fn):
@@ -1234,6 +1284,67 @@ def self_test():
             assert r is False, f"a real read of drifted tags returned {r!r}"
             assert "drifted-by-hand" in err.getvalue(), f"message lost the tags: {err.getvalue()!r}"
 
+        def _chain(*kinds, billable=False):
+            return {"name": "t", "resources": [dict(kind=k, name=k.lower(), billable=billable)
+                                               for k in kinds]}
+        real_defs = delete_paths()
+
+        def deletable_verb():
+            assert real_defs["Vpc"]["verb"], "fixture assumption: Vpc has a delete verb"
+            assert undeletable(_chain("Vpc"), set(), real_defs, "c.yaml") == []
+
+        def cloudserver_deleteapiref_no_delete_verb_not_refused():
+            cs = real_defs["CloudServer"]
+            assert not cs["verb"] and cs["ref"], f"real CloudServer shape changed: {cs}"
+            assert undeletable(_chain("CloudServer"), set(), real_defs, "c.yaml") == [], \
+                "CloudServer (deleteApiRef, no delete verb) was refused"
+
+        def hpc_refused():
+            r = undeletable(_chain("Hpc"), set(), real_defs, "tests/ga/chains/x.yaml")
+            assert len(r) == 1 and r[0][0] == "Hpc" and r[0][2] == "tests/ga/chains/x.yaml", r
+            assert "no `delete`" in r[0][3] and "deleteApiRef" in r[0][3], r[0][3]
+
+        def loadbalancer_refused():
+            r = undeletable(_chain("LoadBalancer"), set(), real_defs, "c.yaml")
+            assert [x[0] for x in r] == ["LoadBalancer"], r
+
+        def existing_not_refused():
+            assert undeletable(_chain("Hpc", "LoadBalancer"), {"--existing"}, real_defs,
+                               "c.yaml") == []
+
+        def skipped_billable_not_refused():
+            assert undeletable(_chain("Hpc", billable=True), set(), real_defs, "c.yaml") == []
+            assert undeletable(_chain("Hpc", billable=True), {"--with-billable"}, real_defs,
+                               "c.yaml") != []
+
+        def refusal_before_any_create():
+            # FIXTURE: a temp chain file (Vpc then Hpc). Drives the real main() with api and
+            # kubectl stubbed to RECORD; the refusal must come with zero kubectl calls and no
+            # POST, i.e. before the Configuration preflight and before any create.
+            import tempfile
+            calls = []
+            real_k, real_a, real_argv = globals()["kubectl"], globals()["api"], sys.argv
+            globals()["kubectl"] = lambda *a, **k: calls.append(("kubectl", a)) or (_ for _ in ()).throw(AssertionError("kubectl called"))
+            globals()["api"] = lambda m, p, body=None, _retried=False: (calls.append((m, p)) or (200, {}))
+            with tempfile.TemporaryDirectory() as td:
+                cf = os.path.join(td, "undeletable.yaml")
+                with open(cf, "w") as fh:
+                    yaml.safe_dump({"name": "t", "resources": [
+                        {"kind": "Vpc", "name": "v"}, {"kind": "Hpc", "name": "h"}]}, fh)
+                sys.argv = ["ga_chain.py", cf]
+                try:
+                    try:
+                        main()
+                    except SystemExit as e:
+                        msg = str(e)
+                    else:
+                        raise AssertionError("main() did not refuse")
+                finally:
+                    globals()["kubectl"], globals()["api"], sys.argv = real_k, real_a, real_argv
+            assert "Hpc/h" in msg and cf in msg and "cannot delete it upstream" in msg, msg
+            assert "Vpc/v" not in msg, "a deletable kind was named in the refusal"
+            assert all(c[0] != "POST" and c[0] != "kubectl" for c in calls), calls
+
         arm("wrong field path over a non-empty collection -> InstrumentError, not empty", wrong_path)
         arm("wrong idp -> InstrumentError, not the string 'None', not ADOPTION FAILED", wrong_idp)
         arm("type-tolerant: integer 123 matches wanted '123'", type_tolerant)
@@ -1252,6 +1363,16 @@ def self_test():
         arm("drift poll: every GET non-200 -> None (skipped), no NameError", poll_all_non200)
         arm("drift poll: a real read of non-empty tags -> False, tags named", poll_still_drifted)
         arm("GA_DRIFT line parses to the numbers it was built from", line_roundtrip)
+        arm("delete path: a kind with a delete verb is not refused", deletable_verb)
+        arm("delete path: CloudServer (deleteApiRef, NO delete verb) is NOT refused -- the trap",
+            cloudserver_deleteapiref_no_delete_verb_not_refused)
+        arm("delete path: Hpc (neither) is refused, naming kind, chain file and reason", hpc_refused)
+        arm("delete path: LoadBalancer (neither) is refused", loadbalancer_refused)
+        arm("delete path: --existing with undeletable kinds is not refused", existing_not_refused)
+        arm("delete path: a billable kind skipped without --with-billable is not refused",
+            skipped_billable_not_refused)
+        arm("delete path: refusal precedes any kubectl call or POST (ordering, via main)",
+            refusal_before_any_create)
     finally:
         globals()["api"], time.sleep = real_api, real_sleep
 
@@ -1411,6 +1532,20 @@ def main():
     if code != 200:
         raise SystemExit(f"token is not usable (HTTP {code})")
     print(f"token OK — chain '{chain['name']}'")
+
+    # PREFLIGHT (first): refuse to CREATE a kind the controller cannot delete upstream. The
+    # resource would outlive the run with no teardown path -- for Hpc, a bare-metal cluster
+    # (docs/coverage.md documents Hpc as experimental and never created; this enforces it).
+    # Nothing is created yet. Not applied under --existing, which creates nothing.
+    undel = undeletable(chain, flags, delete_paths(), args[0])
+    if undel:
+        raise SystemExit(
+            "PREFLIGHT FAILED -- nothing was created, nothing was billed.\n"
+            + "\n".join(f"  {k}/{n} (asked for by {cf}): {why}" for k, n, cf, why in undel)
+            + "\n\nCreating it would leave a resource that cannot be torn down by the "
+              "controller. A kind is deletable through a `delete` verb OR a deleteApiRef; "
+              "this one has neither. Remove it from the chain, or pass --existing to "
+              "observe one that is already there.")
 
     # PREFLIGHT: every Configuration a resource names must already exist, checked BEFORE
     # anything is created.
