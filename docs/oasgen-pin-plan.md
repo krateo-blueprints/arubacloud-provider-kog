@@ -176,3 +176,39 @@ always reachable by inspection.** For these two fixes the evidence is: source re
 install reconciling on a real cluster, and the digest check above. **Path B's behaviour — whether
 a nil response body ever actually occurs against Aruba — is the only remaining measurement that
 would change the decision, and only a raw GET body per resource answers it.**
+
+## The four declarations that change how a response is read
+
+Four per-verb declarations can turn a response into something other than what its status code says.
+They matter to the pin because the first one is a route into the observe path #1080 fixes, and
+because a reader auditing that path needs to know which are in play here. **All four are
+declaration-driven with no hardcoded defaults** — the declarations are the whole story.
+
+| declaration | effect | declared here |
+|---|---|---|
+| `tolerateCodes` | the listed statuses become a success **with no body**, which reads as up-to-date | **0** |
+| `notFoundCodes` | the listed statuses are remapped to not-found | **0** |
+| `notFoundBody` | a jq predicate over the successful observe body; true means the resource does not exist | **1** |
+| `conflictNotCreated` | equality tests against a `409` body meaning "nothing was created" | **0** |
+
+Measured with a planted declaration of each as a positive control, and traversal confirmed against
+36 `verbsDescription` blocks in 36 files.
+
+**`tolerateCodes` being zero is what makes one of path B's two routes unreachable here** — see
+above. Were one ever added, that verb would reach the assumed-up-to-date path on the tolerated
+status with the response never read, which is worth knowing before declaring one.
+
+**The single `notFoundBody` is on `Kmip`'s `get`** (`restdefinitions/security/kmip.yaml`). Aruba
+keeps returning a deleted KMIP object with `status: deleted`, so without it a delete would never be
+observed as complete. The predicate type-checks before comparing and lowercases, so a non-string
+status cannot make it error:
+
+```jq
+if (.status | type) == "string" then (.status | ascii_downcase) == "deleted" else false end
+```
+
+Two properties of that mechanism are easy to miss and both are deliberate: **it guards itself on a
+non-nil body**, so a bodyless response skips the predicate entirely and falls through to the
+nil-body path rather than being evaluated against nothing; and **it is skipped while the resource is
+`Pending`**, because during an async create the GET may return a transient provisioning body that
+the predicate could read as absent, which would re-trigger Create in a loop.
