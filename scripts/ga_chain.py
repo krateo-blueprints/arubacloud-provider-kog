@@ -558,8 +558,14 @@ def adopt_assert(kind, name, rid, pre, coll, idp, match, mval, ad):
     code, body = api("GET", coll)
     items = _collection_items(body)
     if items is None:
-        print(f"    WARNING: GET {coll} returned {code} with no readable list; the "
-              f"no-duplicate claim is NOT established", file=sys.stderr)
+        # Was a WARNING on stderr and a normal return: the chain went on as though
+        # adoption were fully verified, and the duplicate is the case that costs money.
+        # Raised as InstrumentError, like the unread pre-created id above: the probe
+        # could not take the reading, which is not the same as the reading being bad.
+        raise InstrumentError(
+            f"adopt assert: GET {coll} returned {code} with no readable list, so the "
+            f"no-duplicate claim for '{kind}/{name}' is NOT established (this is not "
+            f"evidence that no duplicate exists)")
     else:
         same = select_by_field(items, match, mval, f"adopt assert GET {coll}")
         if len(same) != 1:
@@ -1192,6 +1198,7 @@ def undeletable(chain, flags, defs, chain_file):
 
 
 UNREAD_URL = "404 FROM A URL THIS RUN NEVER READ"
+NO_SELF_URL = "NO UPSTREAM SELF URL"
 
 
 def read_ok_before(url, tries=3):
@@ -1243,6 +1250,24 @@ def verify_delete(kind, name, url, wait_timed_out, unconfirmed, unattributed,
     """
     try:
         if not url:
+            # This used to be a bare `return`: no entry, no line, so a resource whose
+            # delete was never checked passed the run as if it had been. Its DELETE was
+            # still attempted (it is in `created` before wait_ready), what is lost is
+            # the VERIFICATION. Recorded, so teardown_rc_for sees it.
+            # The cause is stated as the usual one, not asserted: self_urls is filled
+            # only after wait_ready and wait_synced pass, so a resource that never got
+            # there has no URL; a fixture declaring neither `self:` nor `drift:` would
+            # land here too.
+            print(f"    delete UNVERIFIED: {kind}/{name} has no upstream self URL, so "
+                  f"its delete was not checked. Usually it never reached Ready/Synced "
+                  f"(its self URL is resolved only after both), so it was still "
+                  f"deleted as a CR but nothing proves the vendor resource is gone.",
+                  file=sys.stderr)
+            unconfirmed.append((kind, name, url,
+                                NO_SELF_URL + ": its upstream self URL was never "
+                                "resolved (it is resolved only after Ready and Synced "
+                                "pass, so this resource most likely never reached them), "
+                                "so its delete was NOT verified"))
             return
         deadline = time.time() + DELETE_VERIFY_SECONDS
         attempt, confirmed = 0, False
@@ -1633,7 +1658,7 @@ def self_test():
     Each arm is a control that FAILS if the unreadable-field fix is reverted. The number of
     arms run is asserted, so a self-test that silently skips arms cannot report success.
     """
-    EXPECTED_ARMS = 58
+    EXPECTED_ARMS = 60
     results = []
 
     def arm(name, fn):
@@ -1725,6 +1750,19 @@ def self_test():
             assert pre == "A", f"pre-create did not find the id: {pre!r}"
             state["get"] = (200, {"values": items})
             adopt_assert("K", "n", "A", pre, "/c", "metadata.id", "metadata.name", "web-1", ad)
+
+        def unreadable_collection_not_established():
+            # Was a stderr WARNING and a normal return: adoption read as fully verified.
+            for got in ((500, None), (200, {"total": 1}), (403, "denied"), (0, None)):
+                state["get"] = got
+                try:
+                    adopt_assert("K", "n", "A", "A", "/c", "metadata.id",
+                                 "metadata.name", "web-1", ad)
+                except InstrumentError as e:
+                    assert "no-duplicate claim" in str(e) and "NOT established" in str(e), e
+                    assert f"returned {got[0]}" in str(e), e
+                else:
+                    raise AssertionError(f"{got}: adopt_assert returned normally")
 
         def tally_all_four():
             obs = [{"kind": "A", "name": "a", "drift": "/x"}, {"kind": "B", "name": "b", "drift": "/x"},
@@ -1908,7 +1946,7 @@ def self_test():
             assert "Vpc/v" not in msg, "a deletable kind was named in the refusal"
             assert all(c[0] != "POST" and c[0] != "kubectl" for c in calls), calls
 
-        def _verify(api_fn, kubectl_fn, wait_timed_out=False, seen_readable=True):
+        def _verify(api_fn, kubectl_fn, wait_timed_out=False, seen_readable=True, url="/x/v"):
             # FIXTURE: verify_delete with api/kubectl stubbed and a fake clock that
             # only time.sleep advances (15s per poll, 60s budget -> 4 polls).
             import contextlib, io, types
@@ -1923,7 +1961,7 @@ def self_test():
             unc, una, out, err = [], [], io.StringIO(), io.StringIO()
             try:
                 with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                    verify_delete("Vpc", "v", "/x/v", wait_timed_out, unc, una,
+                    verify_delete("Vpc", "v", url, wait_timed_out, unc, una,
                                   seen_readable=seen_readable)
             finally:
                 time.time, time.sleep = real_t, real_s
@@ -1943,6 +1981,24 @@ def self_test():
             assert len(unc) == 1 and unc[0][0] == "Vpc", unc
             assert "raised ValueError: kaboom" in unc[0][3], unc
             assert teardown_rc_for(unc, una, []) == 1, "an errored check passed the run"
+
+        def no_self_url_is_unconfirmed():
+            # Was a bare `return`: nothing appended, nothing printed, rc 0. A resource that
+            # failed wait_ready/wait_synced has no self_urls entry and landed here.
+            calls = []
+            def spy(m, u, body=None, _retried=False):
+                calls.append(u)
+                return (404, None)
+            for missing in (None, ""):
+                unc, una, out, err = _verify(spy, _k(0), url=missing)
+                assert len(unc) == 1 and unc[0][:2] == ("Vpc", "v"), unc
+                assert unc[0][3].startswith(NO_SELF_URL), unc
+                assert "never resolved" in unc[0][3] and "NOT verified" in unc[0][3], unc
+                # the cause is hedged ("most likely"), never asserted as fact
+                assert "most likely" in unc[0][3], unc
+                assert "delete UNVERIFIED" in err and "no upstream self URL" in err, err
+                assert teardown_rc_for(unc, una, []) == 1, "an unchecked delete passed the run"
+            assert calls == [], f"probed the API with no URL: {calls}"
 
         def all_zero_says_unknown():
             unc, una, out, err = _verify(lambda m, u, body=None, _retried=False: (0, None),
@@ -2269,6 +2325,8 @@ def self_test():
         arm("mixed collection -> readable ones returned, nothing raises", mixed)
         arm("empty collection -> no InstrumentError", empty)
         arm("happy path: pre-create finds id, adopt_assert passes", happy_path)
+        arm("adopt_assert: unreadable collection GET -> InstrumentError, not a pass",
+            unreadable_collection_not_established)
         arm("drift tally: all four outcomes counted from a synthetic chain", tally_all_four)
         arm("drift tally: no resources -> nothing corrected", tally_empty)
         arm("drift tally: a single None (SKIPPED) is not corrected", tally_single_none)
@@ -2438,6 +2496,8 @@ def self_test():
             refusal_before_any_create)
         arm("teardown verify: a delete check that raises -> unconfirmed, rc 1, not a pass",
             check_raises_is_unconfirmed)
+        arm("teardown verify: no self URL -> unconfirmed (NO_SELF_URL), rc 1, no API call",
+            no_self_url_is_unconfirmed)
         arm("teardown verify: every poll code 0 -> UNKNOWN, never 'still reads 200'",
             all_zero_says_unknown)
         arm("teardown verify: non-tombstone 200 every poll -> still reads 200 kept",
@@ -2913,7 +2973,7 @@ def main():
                     rid = ids.get(name)
                     if not rid or rid in left_ids:
                         continue
-                    if crstate.startswith(UNREAD_URL):
+                    if crstate.startswith((UNREAD_URL, NO_SELF_URL)):
                         continue     # never read 200 here: nothing to compare against
                     # The two instruments ran MINUTES APART -- the per-resource check
                     # during this resource's teardown, the residue listing after every
