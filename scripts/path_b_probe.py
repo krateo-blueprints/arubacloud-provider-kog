@@ -67,6 +67,96 @@ def classify(status, raw):
     return NORMAL
 
 
+def is_clean_read(status):
+    """Did this status actually ANSWER the question 'what does a success body look like'?
+
+    A 2xx or a 304 did -- including a bodyless 204, which is exactly the case this probe exists
+    to find, and a bodyless 206, which is a success status the controller nonetheless hard-errors
+    on. A 404, a 500, a 401 did not: the bytes are true about THAT response and say nothing
+    about the success path.
+    """
+    return isinstance(status, int) and (200 <= status < 300 or status == 304)
+
+
+def read_outcome(status, raw):
+    """The outcome to PRINT and TALLY. The body-shape class is kept separately in the record."""
+    if not is_clean_read(status):
+        return "UNREAD_%s__no_answer_about_success_body" % status
+    return classify(status, raw)
+
+
+KEY_WIDTH = 40
+EXPECTED_ARMS = 37  # 11 classifier + 6 key-set + 1 real OAS + 17 new + 2 distinct/empty-list
+
+
+def key_cell(kc):
+    """One short cell saying whether keys were compared and what was found."""
+    kc = kc or {"keys": "KEYS_UNANSWERED__no_readable_200_body"}
+    if kc.get("keys") != "KEYS_COMPARED":
+        return kc.get("keys", "KEYS_UNANSWERED__unknown")
+    cm, ex, ms = (len(kc.get("case_mismatch") or []), len(kc.get("sent_not_declared") or []),
+                  len(kc.get("declared_not_sent") or []))
+    if not cm and not ex:
+        return "KEYS_COMPARED_CLEAN missing=%d n=%d" % (ms, kc.get("item_count", 0))
+    return "KEYS_COMPARED case=%d extra=%d missing=%d" % (cm, ex, ms)
+
+
+HEADER = "  %-2s %-24s %-7s %-9s %-7s %-6s %-44s %s" % (
+    "", "KIND", "status", "cl-header", "rawlen", "1st", "outcome", "key-set")
+
+
+def render_record(r):
+    """Printable lines for one probed kind. Pure, so the self-test can read what a human reads."""
+    kind = r.get("kind", "?")
+    if "error" in r:
+        return ["  !! %-24s TRANSPORT ERROR: %s" % (kind, r["error"])]
+    marker = "  " if r.get("clean_read") else "!!"
+    lines = ["  %-2s %-24s %-7s %-9s %-7s %-6s %-44s %s" % (
+        marker, kind, r["status"],
+        "ABSENT" if r["content_length_header"] is None else r["content_length_header"],
+        r["raw_len"], repr(r["first_non_ws_byte"])[:5] if r["first_non_ws_byte"] else "-",
+        r["outcome"], key_cell(r.get("key_check")))]
+    kc = r.get("key_check") or {}
+    for d, a in kc.get("case_mismatch") or []:
+        lines.append("        key case mismatch: declared %r, sent %r" % (d, a))
+    if kc.get("sent_not_declared"):
+        lines.append("        key sent, not declared: %s" % ", ".join(kc["sent_not_declared"]))
+    return lines
+
+
+def tally(records):
+    counts = {}
+    for r in records:
+        k = "TRANSPORT_ERROR" if "error" in r else r["outcome"]
+        counts[k] = counts.get(k, 0) + 1
+    return counts
+
+
+def unread_lines(records):
+    """The aggregate notice, naming every flagged row rather than only counting them."""
+    bad = [r for r in records if "error" in r or not r.get("clean_read")]
+    if not bad:
+        return []
+    out = ["  NOT A CLEAN READING: %d kind(s) flagged '!!' above did not answer with a success status." % len(bad),
+           "  A findby that cannot be read tells you nothing about what a readable one would return:"]
+    for r in bad:
+        out.append("      %-24s %s" % (r.get("kind", "?"),
+                   "transport error" if "error" in r else "status %s" % r["status"]))
+    return out
+
+
+def count_definitions(restdefs="restdefinitions"):
+    """The total, counted from the files and not from the probed/skipped split it checks."""
+    return len(glob.glob(os.path.join(restdefs, "**", "*.yaml"), recursive=True))
+
+
+def population_line(accounted, skipped, total):
+    """Probed + skipped must be the whole population, or the assertion is decoration."""
+    ok = accounted + skipped == total
+    return ok, "records accounted for %d probed + %d skipped = %d of %d definitions in restdefinitions/%s" % (
+        accounted, skipped, accounted + skipped, total, "" if ok else "  <-- MISMATCH")
+
+
 def self_test():
     """Each case must come out DIFFERENT from the others, or the classifier cannot discriminate."""
     cases = [
@@ -83,9 +173,11 @@ def self_test():
         ("object with empty list",  200, b'{"values":[]}',    NORMAL),
     ]
     ok = True
+    arms = 0
     print("  self-test (no network): does the classifier DISCRIMINATE?")
     for name, st, raw, want in cases:
         got = classify(st, raw)
+        arms += 1
         mark = "ok " if got == want else "FAIL"
         if got != want:
             ok = False
@@ -119,6 +211,7 @@ def self_test():
     for name, body, decl, want in kcases:
         r = key_report(body, P, declared=decl)
         good = False
+        arms += 1
         try:
             good = bool(want(r))
         except Exception:
@@ -134,6 +227,7 @@ def self_test():
     # "non-empty" is NOT a sufficient control here: it passed for the whole time the resolver
     # could not descend allOf and returned only the 3 envelope keys. Require real nesting.
     good = bool(decl) and bool(nested)
+    arms += 1
     print("    %-4s %-36s -> %d names (%d nested) from %s" % (
         "ok  " if good else "FAIL", "real OAS item schema resolves", len(decl), len(nested), doc))
     if nested:
@@ -142,15 +236,90 @@ def self_test():
         print("         FAIL: no NESTED name resolved -- the comparison cannot see field names")
         ok = False
     print()
+    # --- read-cleanliness: a status that did not answer must not be described by its bytes
+    print("  self-test: is a non-success status kept OUT of the body-shape tally?")
+    body = b'{"values":[1]}'
+    mk = lambda kind, st, raw, kc=None: {
+        "kind": kind, "status": st, "content_length_header": None, "raw_len": len(raw),
+        "first_non_ws_byte": "{" if raw else None, "body_shape": classify(st, raw),
+        "clean_read": is_clean_read(st), "outcome": read_outcome(st, raw),
+        "key_check": kc or {"keys": "KEYS_UNANSWERED__no_readable_200_body"}}
+    r404, r500, r204, r206, r200 = (mk("K404", 404, body), mk("K500", 500, b""),
+                                    mk("K204", 204, b""), mk("K206", 206, b""), mk("K200", 200, body))
+    recs = [r404, r500, r204, r206, r200]
+    t = tally(recs)
+    notice = "\n".join(unread_lines(recs))
+    nm = [
+        ("404 with a parseable body is UNREAD, not NORMAL",
+         r404["outcome"].startswith("UNREAD_404") and r404["body_shape"] == NORMAL),
+        ("500 with no bytes is UNREAD, not HARD_ERROR",
+         r500["outcome"].startswith("UNREAD_500") and r500["body_shape"] == ERR_REQUIRES_BODY),
+        ("tally: NORMAL counts only the real 200", t.get(NORMAL) == 1),
+        ("tally: no UNREAD row lands in a body-shape class",
+         sum(v for k, v in t.items() if not k.startswith("UNREAD_")) == 3 and sum(t.values()) == 5),
+        ("204 bodyless stays CLEAN (nil body)", r204["clean_read"] and r204["outcome"] == NIL_BODY),
+        ("206 bodyless stays HARD_ERROR, clean read",
+         r206["clean_read"] and r206["outcome"] == ERR_REQUIRES_BODY),
+        ("304 is a clean read; 301, 401 and None are not",
+         is_clean_read(304) and not is_clean_read(301) and not is_clean_read(401)
+         and not is_clean_read(None)),
+        ("unread row carries the !! marker, clean rows do not",
+         render_record(r404)[0].lstrip().startswith("!!")
+         and not render_record(r204)[0].lstrip().startswith("!!")
+         and not render_record(r206)[0].lstrip().startswith("!!")),
+        ("aggregate notice NAMES the flagged kinds",
+         "K404" in notice and "K500" in notice and "K204" not in notice
+         and unread_lines([r204, r206, r200]) == []),
+    ]
+    print("  self-test: does the key-set answer reach the rendered table?")
+    decl = {"properties", "properties.default"}
+    kmis = mk("KMIS", 200, body, key_report(b'{"values": [{"properties": {"Default": 1}}]}', P, declared=decl))
+    kcln = mk("KCLN", 200, body, key_report(b'{"values": [{"properties": {"default": 1}}]}', P, declared=decl))
+    kuna = mk("KUNA", 200, body)
+    kex = mk("KEX", 200, body, key_report(b'{"values": [{"a": 1, "surprise": 2}]}', P, declared={"a"}))
+    tx = lambda r: "\n".join(render_record(r))
+    nm += [
+        ("case mismatch pairs are printed in the row text",
+         "properties.default" in tx(kmis) and "properties.Default" in tx(kmis) and "case=1" in tx(kmis)),
+        ("compared-clean is visible and says clean", "KEYS_COMPARED_CLEAN" in tx(kcln)),
+        ("clean vs unanswered vs mismatch are three different cells",
+         len({key_cell(kmis["key_check"]), key_cell(kcln["key_check"]), key_cell(kuna["key_check"])}) == 3
+         and "KEYS_UNANSWERED__no_readable_200_body" in tx(kuna)),
+        ("key sent-not-declared names are printed", "surprise" in tx(kex)),
+    ]
+    print("  self-test: does the denominator assertion cover probed + skipped?")
+    good_ok, good_txt = population_line(23, 13, 36)
+    lost_ok, _ = population_line(23, 12, 36)
+    over_ok, _ = population_line(23, 14, 36)
+    nm += [
+        ("23 + 13 = 36 passes and prints all three numbers",
+         good_ok and "23 probed" in good_txt and "13 skipped" in good_txt and "of 36" in good_txt),
+        ("a silently missing skipped kind fails", not lost_ok),
+        ("a double-counted kind fails", not over_ok),
+        ("total is counted from the files, nonzero", count_definitions() > 0),
+    ]
+    for name, good in nm:
+        arms += 1
+        if not good:
+            ok = False
+        print("    %-4s %s" % ("ok  " if good else "FAIL", name))
+    print()
     distinct = {classify(st, raw) for _, st, raw, _ in cases}
     print("    distinct outcomes produced: %d (need >= 5 for the classes exercised here)" % len(distinct))
     if len(distinct) < 5:
         print("    FAIL: the classifier collapses outcomes it must separate")
         ok = False
+    arms += 1
     # A populated object and an object holding an empty list must NOT collapse: the second is
     # how a collection says "no resources", which is a normal body and not an empty response.
     if classify(200, b'{"values":[]}') != classify(200, b'{"values":[1]}'):
         print("    FAIL: a collection's empty list must classify as NORMAL, like any other body")
+        ok = False
+    arms += 1
+    # A self-test that silently skips arms must not report success: the count is a literal.
+    print("    arms executed: %d (expected %d)" % (arms, EXPECTED_ARMS))
+    if arms != EXPECTED_ARMS:
+        print("    FAIL: arm count differs -- an arm was skipped or added without updating EXPECTED_ARMS")
         ok = False
     print("  self-test: %s" % ("PASS" if ok else "FAIL"))
     return 0 if ok else 1
@@ -373,7 +542,10 @@ def read_token(context, secret, ns, token_file):
     except Exception:
         pass
     if token_file and os.path.isfile(token_file):
-        t = open(token_file).read().strip()
+        try:
+            t = open(token_file).read().strip()
+        except OSError:
+            return None, None
         if t:
             return t, "file %s" % token_file
     return None, None
@@ -402,7 +574,8 @@ def fetch(api, path, project, token, api_version="1.0"):
         first = m.group(0).decode("latin-1")
     rec = {"status": status, "content_length_header": cl, "content_type": ct,
            "raw_len": len(raw or b""), "first_non_ws_byte": first,
-           "outcome": classify(status, raw), "head": (raw or b"")[:120].decode("utf-8", "replace")}
+           "body_shape": classify(status, raw), "clean_read": is_clean_read(status),
+           "outcome": read_outcome(status, raw), "head": (raw or b"")[:120].decode("utf-8", "replace")}
     # Same request, second question: do the names the vendor SENDS match the ones declared?
     rec["key_check"] = key_report(raw, path) if (raw and status == 200) else {
         "keys": "KEYS_UNANSWERED__no_readable_200_body"}
@@ -435,7 +608,7 @@ def main():
                             os.environ.get("ARUBA_TOKEN_SECRET_NS", "default"),
                             os.environ.get("ARUBA_TOKEN_FILE", "/tmp/aruba.token"))
     if not token:
-        sys.stderr.write("no token found in the secret or the token file\n")
+        sys.stderr.write("no usable token: the secret did not yield one and the token file is missing, empty or unreadable\n")
         return 2
     print("  token source: %s (%d bytes, value never printed)" % (src, len(token)))
 
@@ -444,39 +617,36 @@ def main():
     print("  needs a parent resource first     : %d  (SKIPPED, listed below)" % len(blocked))
     print()
 
-    records, counts = [], {}
-    print("  %-24s %-7s %-9s %-7s %-6s %s" % ("KIND", "status", "cl-header", "rawlen", "1st", "outcome"))
+    records = []
+    print(HEADER)
     for kind, path, _ in free:
         r = fetch(api, path, project, token)
         r.update({"kind": kind, "path": path})
         records.append(r)
-        if "error" in r:
-            print("  %-24s %s" % (kind, "TRANSPORT ERROR: " + r["error"]))
-            counts["TRANSPORT_ERROR"] = counts.get("TRANSPORT_ERROR", 0) + 1
-            continue
-        counts[r["outcome"]] = counts.get(r["outcome"], 0) + 1
-        print("  %-24s %-7s %-9s %-7s %-6s %s" % (
-            kind, r["status"],
-            "ABSENT" if r["content_length_header"] is None else r["content_length_header"],
-            r["raw_len"], repr(r["first_non_ws_byte"])[:5] if r["first_non_ws_byte"] else "-",
-            r["outcome"]))
+        for line in render_record(r):
+            print(line)
 
+    counts = tally(records)
     print()
-    print("  === outcome tally over %d probed kinds ===" % len(free))
+    print("  === outcome tally over %d probed kinds (UNREAD_* rows are not body-shape evidence) ===" % len(free))
     for k in sorted(counts):
-        print("      %-40s %d" % (k, counts[k]))
-    # Assert the DENOMINATOR, not merely the absence of bad outcomes: a run that probed
-    # nothing would otherwise print a clean tally.
-    probed = sum(counts.values())
-    print("      %-40s %d of %d" % ("records accounted for", probed, len(free)))
-    if probed != len(free):
-        print("      WARNING: unaccounted kinds -- the tally above does not cover the set")
+        print("      %-44s %d" % (k, counts[k]))
+    # Assert the DENOMINATOR over the WHOLE population, not merely the probed half: a run that
+    # lost a skipped kind would otherwise print a clean tally.
+    accounted = sum(counts.values())
+    pop_ok, pop_txt = population_line(accounted, len(blocked), count_definitions())
+    print("      " + pop_txt)
+    if accounted != len(free):
+        pop_ok = False
+        print("      WARNING: %d probed kind(s) have no tallied record" % (len(free) - accounted))
+    if not pop_ok:
+        print("      WARNING: the tally above does not cover the whole population")
 
-    nonauth = [r for r in records if r.get("status") not in (200, None)]
-    if nonauth:
+    notice = unread_lines(records)
+    if notice:
         print()
-        print("  NOT A CLEAN READING: %d kind(s) answered with a non-200. A findby that cannot be" % len(nonauth))
-        print("  read tells you nothing about what a readable one would have returned.")
+        for line in notice:
+            print(line)
 
     if blocked:
         print()
@@ -490,7 +660,7 @@ def main():
                        "skipped": [{"kind": k, "blocked_by": e} for k, _, e in blocked]}, fh, indent=2)
         print()
         print("  full records: %s" % a.out)
-    return 0
+    return 0 if pop_ok else 1
 
 
 if __name__ == "__main__":
