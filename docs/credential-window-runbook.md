@@ -99,7 +99,8 @@ The two scripts default to **different** kube contexts (`ga_chain.py` to `kind-a
 ```bash
 umask 077
 cat > ~/.aruba-window.env <<'EOF'
-export ARUBA_PROJECT='<paste the project id here>'
+export ARUBA_PROJECT='<paste the project id here>'   # read by path_b_probe.py
+export GA_PROJECT='<paste the same project id here>'  # read by ga_chain.py as vars.PROJECT
 export KUBE_CONTEXT='<the kube context holding the token Secret>'
 export ARUBA_TOKEN_SECRET=arubacloud-token
 export ARUBA_TOKEN_SECRET_NS=default
@@ -108,73 +109,69 @@ EOF
 ${EDITOR:-vi} ~/.aruba-window.env
 source ~/.aruba-window.env
 test -n "$ARUBA_PROJECT" && test "$ARUBA_PROJECT" != '<paste the project id here>' && echo PROJECT-SET
+test "$ARUBA_PROJECT" = "$GA_PROJECT" && echo BOTH-VARS-AGREE
 kubectl config get-contexts -o name | grep -Fx "$KUBE_CONTEXT" && echo CONTEXT-EXISTS
 ```
 
-Expect `PROJECT-SET` and `CONTEXT-EXISTS`. Never `echo "$ARUBA_PROJECT"` into a shared log or a PR comment.
+Expect `PROJECT-SET`, `BOTH-VARS-AGREE` and `CONTEXT-EXISTS`. Never `echo "$ARUBA_PROJECT"` into a shared log or a PR comment.
 
-**Part 0 is green when:** 0.2 passes with both counts, 0.3 prints 19 / 18, and `PROJECT-SET` and `CONTEXT-EXISTS` printed. Only then open the window.
+**Part 0 is green when:** 0.2 passes with both counts, 0.3 prints 19 / 18, and `PROJECT-SET`, `BOTH-VARS-AGREE` and `CONTEXT-EXISTS` printed. Only then open the window.
 
 ---
 
-## Part 1: One substitution, two places
+## Part 1: Supply the vars from the environment — no file is edited
 
-The id must live in **two** places: the environment (`ARUBA_PROJECT`, read by the probe) and each chain's `vars.PROJECT` (read by the chains). Half-doing it is the failure this part prevents. Do it once, by script, **before** the window opens (it needs no credential).
+**Nothing in this runbook modifies a tracked file.** An earlier draft of this document substituted
+the project id into the 18 chain files and then undid it. That was wrong, and it worked against the
+design: `ga_chain.py` resolves **any** chain var from the environment, and its own comment says why
+the fixtures ship empty.
 
-### 1.1 Substitute
+> *"Any var may be overridden from the environment, and a var declared with an empty value MUST be.
+> That is how a secret reaches a run without being committed: a VPN pre-shared key belongs in the
+> operator's shell, not in a fixture in git."*
+> — `scripts/ga_chain.py`, the var-resolution block
+
+So the empty values are the mechanism, not an obstacle. Writing a real id into tracked files is
+precisely what they exist to prevent. For each var it accepts either `<NAME>` or `GA_<NAME>`, and it
+exits before any network call, naming every var still missing.
+
+### 1.1 Export what the 15 sequenced chains need
+
+`GA_PROJECT` and `ARUBA_PROJECT` are already in `~/.aruba-window.env` from step 0.4. That is
+everything the 15 sequenced chains require.
 
 ```bash
 source ~/.aruba-window.env
-python3 - <<'PY'
-import glob, os, re
-pid = os.environ["ARUBA_PROJECT"]
-assert pid and "'" not in pid and "\n" not in pid, "ARUBA_PROJECT empty or contains a quote"
-n = 0
-for f in sorted(glob.glob("tests/ga/chains/*.yaml")):
-    s = open(f).read()
-    new, k = re.subn(r"(?m)^(  PROJECT: )''[ \t]*$", lambda m: m.group(1) + "'" + pid + "'", s)
-    assert k in (0, 1), f"{f}: {k} matches"
-    if k:
-        open(f, "w").write(new); n += 1
-print("files substituted:", n)
-assert n == 18, "expected 18"
-PY
+env | grep -c '^GA_PROJECT=\|^ARUBA_PROJECT='        # expect 2
 ```
 
-Expect `files substituted: 18`. A second run substitutes 0 and trips the assert, which is the signal that the files are already filled.
+### 1.2 Only if you run an optional chain
 
-### 1.2 Prove all 19 places agree (prints no id)
+Four chains need values that exist only in the live account, so they cannot be prepared in advance
+and are sequenced last (see Optional chains):
+
+| chain | extra vars |
+|---|---|
+| `container` | `GA_VPC_ID`, `GA_SUBNET_ID` |
+| `database` | `GA_VPC_ID`, `GA_SUBNET_ID`, `GA_SG_ID`, `GA_DB_USER_PASSWORD_B64` |
+| `vpn` | `GA_PSK_SECRET` |
+| `job` | `GA_CS_ID` (needs a CloudServer that already exists) |
+
+Export these only when you reach that chain, reading the ids from the output of the runs that
+created them. **`GA_PSK_SECRET` and `GA_DB_USER_PASSWORD_B64` are secrets:** set them with a leading
+space so the shell keeps them out of history, and never echo them.
+
+### 1.3 The safety property: `git status` stays clean the whole way through
+
+There is no undo step, because nothing is changed. That is the point — verify it rather than trust it:
 
 ```bash
-python3 - <<'PY'
-import glob, os, yaml
-pid = os.environ["ARUBA_PROJECT"]
-files = sorted(glob.glob("tests/ga/chains/*.yaml"))
-ok = [f for f in files if (yaml.safe_load(open(f)).get("vars") or {}).get("PROJECT") == pid]
-print("chains agreeing with the environment:", len(ok), "of 18 expected; env set:", bool(pid))
-assert len(ok) == 18
-PY
-git status --short | grep -c '^ M tests/ga/chains/'      # expect 18
-git status --short -- openapi restdefinitions | wc -l     # expect 0
+git status --short -- tests/ga/chains/ openapi restdefinitions | wc -l   # expect 0, at any time
 ```
 
-Expect `18 of 18 expected`, `18` modified chain files, and `0` for `openapi/` and `restdefinitions/` (read-only content; nothing in this runbook touches it). 18 files plus the environment make 19 places; `project-folder.yaml` needs none.
-
-**Stop** if the count is not 18.
-
-> `ga_chain.py` also accepts `PROJECT` or `GA_PROJECT` from the environment, which overrides the file value. The probe has no such fallback, and a mismatch between file and environment is silent. This runbook keeps them identical.
-
-### 1.3 UNDO. Mandatory after the window, and before any commit
-
-The chain files are tracked. A real id must never be committed.
-
-```bash
-git checkout -- tests/ga/chains/
-git status --short                                          # expect only: ?? scripts/path_b_probe.py
-git diff origin/ga-chain-teardown-verify --stat | tail -1   # expect empty
-```
-
-Do this even if the window is aborted. Do not `git add -A` or `git commit -a` in this worktree while the substitution is live. The worktree is throwaway; delete it with `git worktree remove --force ../kog-window` when done.
+**Expect `0` before, during and after the window.** If it is ever non-zero, something wrote to
+tracked content and the run should stop until you know what. A real project id must never reach a
+commit, and the surest way to guarantee that is for no file to contain one.
 
 ---
 
@@ -354,7 +351,7 @@ Then list, for each billable collection the chains used (block storage, elastic 
 ### Step W7: close out
 
 ```bash
-git checkout -- tests/ga/chains/        # Part 1.3 UNDO
+git status --short -- tests/ga/chains/  # Part 1.3 — expect 0, nothing was edited
 git status --short                      # expect only: ?? scripts/path_b_probe.py
 grep -c "$ARUBA_PROJECT" ~/aruba-window-logs/* | grep -v ':0$'   # expect no output
 ```
@@ -369,11 +366,11 @@ A non-zero count on the last line means the project id reached a log: do not att
 |---|---|---|---|---|
 | 0.2 | compile and both self-tests | seconds | no | any arm count other than 31 and 37 |
 | 0.3 | chain census (19 files / 18 empty) | seconds | no | any other count |
-| 1.1-1.2 | substitute project id, prove 18 files + env agree | seconds | no | agreement is not 18 |
+| 1.1-1.3 | export `GA_PROJECT` + `ARUBA_PROJECT`; confirm no tracked file changed | seconds | no | `git status` on tracked content is not empty |
 | W1 | token key present | seconds | yes (HUMAN ONLY if absent) | no `token` key |
 | W2 | one authenticated GET | seconds | yes | not HTTP 200 |
 | W3 | path-B probe (read-only) | about a minute | yes | rc not 0, `WARNING:`, mostly `UNREAD_*` |
 | W4 | Registry chain `--with-billable` | tens of minutes | yes, bills | rc not 0, `unconfirmed`, not Ready |
 | W5 | other chains, non-billable first | tens of minutes each | yes, bills | first failing chain |
 | W6 | teardown and verify | minutes | yes | any unconfirmed object: act before anything else |
-| W7 | undo substitution, record results | seconds | no | any modified chain file left |
+| W7 | close out: confirm nothing tracked changed, record results | seconds | no | `git status` on tracked content is not empty |
