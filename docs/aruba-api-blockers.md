@@ -20,7 +20,20 @@ The seven are **three different questions**, and they are kept apart on purpose:
 | **B** | The endpoint exists and the operation does not complete. | `Image`, `BackupPolicyAssignment` |
 | **C** | The provider or resource does not appear to be reachable on our test account. | `Hpc`, `AlertRule`, `KaasBackup` |
 
-`Hpc` is in both A and C: its OAS has no DELETE (A), and separately its collection answers 404 on our account (C). Both are stated below.
+`Hpc` is in both A and C: its OAS declares no DELETE (A), and separately its collection answers 404 on our account (C).
+
+**Already raised, not repeated here.** These are open issues on the public `Arubacloud/api` tracker; this document does not restate them.
+
+| Issue | Title | Covers |
+|---|---|---|
+| [#24](https://github.com/Arubacloud/api/issues/24) | `[DOCS] Aruba.Baremetal/hpcs and Aruba.Insight/alertRules are documented but return 404 in every project` | `Hpc` 404 and `AlertRule` 404 (category C) |
+| [#28](https://github.com/Arubacloud/api/issues/28) | `Aruba.Profile/aiKeys has no create endpoint, so an AI key cannot be created over the API` | `AiKey` (category A) |
+| [#21](https://github.com/Arubacloud/api/issues/21) | `[OPENAPI] RegistrySize is defined but referenced by no path, so registry size values are undiscoverable` | `Registry` size values; not one of the seven |
+| [#23](https://github.com/Arubacloud/api/issues/23) | `[DOCS] The new Image API (storage-provider 1.5.0) has no generated documentation pages` | Missing documentation pages **only**. It does **not** cover the `Image` DELETE refusal below, which is new. |
+
+Our own measurements for the first two are in [coverage](coverage.md) (`Hpc`, `AlertRule`, `AiKey` rows) and agree with those titles. The issue bodies were not read when this draft was written, so whether #24 also names `alertRules` and what #21 and #28 request are to be checked against the issues themselves.
+
+**The four items that are new** are `Image` and `BackupPolicyAssignment` (B), `LoadBalancer` (A) and `KaasBackup` (C), plus one narrow addition under A: `Hpc` declares no DELETE, which #24 as titled does not mention.
 
 Sources: the per-kind notes in [coverage](coverage.md) (primary), [live-cluster-test](live-cluster-test.md), [ga-readiness](ga-readiness.md), and the vendored OpenAPI documents under `openapi/`, which are unmodified copies of the documents Aruba publishes. "OAS" below means those documents. Paths use `{projectId}` for the project; no account identifiers appear here.
 
@@ -44,22 +57,19 @@ For each kind the question is the same: **is the missing operation deliberate, a
 - **Our understanding, not measured by us:** a load balancer comes into existence only as a side effect of a Kubernetes `Service` of type `LoadBalancer` inside a KaaS cluster ([ga-readiness](ga-readiness.md), "`network/LoadBalancer`"). We did not provision a cluster to confirm it.
 - **Evidence strength:** thin. This rests on the OAS alone; no live request against this collection is recorded in the repository.
 
-### `AiKey` (`Aruba.Profile/aiKeys`)
+### `AiKey` (`Aruba.Profile/aiKeys`): already raised as [#28](https://github.com/Arubacloud/api/issues/28)
 
-- **Declared (OAS, `profile.json`):** `GET` on the collection; `GET`, `PUT`, `DELETE` on `.../aiKeys/{id}`; `POST .../aiKeys/{id}/enable` and `POST .../aiKeys/{id}/disable`. **No POST on the collection.**
-- **Measured:** a sweep on 2026-10-28 found zero AI keys in all five projects on the account, so there was nothing to adopt either ([coverage](coverage.md), `AiKey` row).
-- **Consequence:** no sequence of API calls we know of creates one, so none of the declared operations has been exercised against a real resource.
-- **Evidence strength:** the OAS declaration and the sweep are solid; there is no recorded response from the collection GET beyond "empty".
+Not restated. For cross-checking only: the OAS (`profile.json`) declares no POST on the collection, and a sweep on 2026-10-28 found zero AI keys in the account's projects ([coverage](coverage.md), `AiKey` row).
 
 ### `Hpc` (`Aruba.Baremetal/hpcs`)
 
 - **Declared (OAS, `baremetal-provider.json`):** `POST` and `GET` on the collection; `GET` on `.../hpcs/{id}`, `.../hpcs/monitor/{id}` and `.../hpcs/{id}/services`; `PUT .../hpcs/{id}/name` and `PUT .../hpcs/{id}/automaticrenew`. **No DELETE on any path.** ([coverage](coverage.md), `Hpc` row.)
 - **Consequence:** a bare-metal cluster created through the provider could not be removed through it. For that reason we created none.
-- **Evidence strength:** the OAS declaration is solid. Nothing was created, so there is no live behaviour to report. The separate account-level question is in category C.
+- **Evidence strength:** the OAS declaration is solid. Nothing was created, so there is no live behaviour to report. This is separate from the 404 in category C.
 
 ### Ask A
 
-For each of `LoadBalancer`, `AiKey` and `Hpc`: **is the absence of the named operation (create for `LoadBalancer` and `AiKey`; delete for `Hpc`) intentional? If it is, which API or console action is the supported way to create an AI key, to create a load balancer, and to release a bare-metal cluster, so that we can document the resource as read-only or unmanageable instead of leaving it half-supported?** If it is not intentional, is an endpoint planned?
+For `LoadBalancer` and `Hpc`: **is the absence of the named operation (create for `LoadBalancer`; delete for `Hpc`) intentional? If it is, which API or console action is the supported way to create a load balancer and to release a bare-metal cluster, so that we can document the resource as read-only or unmanageable instead of leaving it half-supported?** If it is not intentional, is an endpoint planned? (The same question for `AiKey` is already in #28.)
 
 ---
 
@@ -74,8 +84,10 @@ For each of `LoadBalancer`, `AiKey` and `Hpc`: **is the absence of the named ope
   - Over that time **54 DELETEs** were issued, every one refused with `400 {"field":"Status","errorMessage":"Status is invalid"}`.
   - Its `status` never carried more than `{creationDate, state}`: no `failureReason`, no `error`, no terminal state. It never reached `Failed`.
 - **A confound we removed:** the first probe deleted the source volume about 13 minutes in. A second run kept the source volume alive for the whole image delete attempt and the image still would not delete. Losing the source was not the cause.
+- **What it does to a controller:** the Kubernetes object that owns the image cannot be released, because the deletion finalizer waits for an upstream resource that never goes away. In the second run the object sat `Terminating` with the finalizer held while the API kept answering 200 ([coverage](coverage.md), `Image` row). This is why we cannot offer `Image` at all.
 - **Also measured:** `PUT` is refused while it sits in `InCreation`: `400 Status InCreation is invalid for Action Update`.
 - **Resource ids on record (given so Aruba can look them up):** `6ae04d3e984f54e9730dfce5` (the first probe) and `6ae08924984f54e9730e0598` (the second run). Both were last recorded in `InCreation`; their current state is not recorded here.
+- **Not covered elsewhere:** issue #23 is about missing documentation pages for the Image API, not about this behaviour.
 - **Evidence strength:** strong for create-then-stuck and for the refused DELETEs. The elapsed time and count are as recorded on 2026-10-27; they are lower bounds, not a final figure. We do not claim that `400 Status is invalid` is wrong in itself: it is the state-transition refusal this API gives elsewhere. The question is why the image never leaves `InCreation`.
 
 ### `BackupPolicyAssignment` (`Aruba.Schedule/backupPolicyAssignments`)
@@ -108,16 +120,9 @@ For each of `LoadBalancer`, `AiKey` and `Hpc`: **is the absence of the named ope
 
 None of this is claimed to be a defect. The question is whether the account is entitled to, or provisioned for, the service.
 
-### `Hpc` (see also A)
+### `Hpc` and `AlertRule`: already raised as [#24](https://github.com/Arubacloud/api/issues/24)
 
-- **Measured 2026-10-20 ([coverage](coverage.md), `Hpc` row):** `GET /projects/{projectId}/providers/Aruba.Baremetal/hpcs` returns **404**, on api-version 1.0 and on 1.1. We read that as the provider not being enabled on this account.
-- **Evidence strength:** thin. The recorded result is the status code on those two versions; the response body is not recorded in the repository. No `POST` was attempted (see A for why).
-
-### `AlertRule` (`Aruba.Insight/alertRules`)
-
-- **Declared (OAS, `metering.json`):** `POST`, `GET` on the collection; `GET`, `PUT`, `DELETE` on `.../alertRules/{alertRulesId}`.
-- **Measured 2026-10-20 ([coverage](coverage.md), `AlertRule` row):** `Aruba.Insight/alertRules` returns **404** on api-version 1.0 and 1.1. This is a collection `GET` answering 404, not an empty list. The provider name `Aruba.Metering/alertRules` is refused as `Unknown Provider`. Our findby is a collection read, so it answers 404 as well.
-- **Evidence strength:** thin to moderate. Status codes and the `Unknown Provider` string are recorded; response bodies for the 404 are not. We did not attempt a create.
+Not restated. For cross-checking only: our measurement, 2026-10-20, is `GET /projects/{projectId}/providers/Aruba.Baremetal/hpcs` and `GET .../Aruba.Insight/alertRules` both answering **404** on api-version 1.0 and 1.1 ([coverage](coverage.md), `Hpc` and `AlertRule` rows). Our records do not hold the response bodies. Our repository also records that `Aruba.Metering/alertRules` is refused as `Unknown Provider`, which may help if the correct provider name is in question.
 
 ### `KaasBackup` (`Aruba.Container/kaas/{kaasId}/backups`)
 
@@ -132,8 +137,7 @@ This kind differs from the other two in C, and the difference matters: the endpo
 
 ### Ask C
 
-1. **`Hpc` and `AlertRule`:** **is `Aruba.Baremetal` enabled for our account, and is `Aruba.Insight/alertRules` the correct, enabled provider path for alert rules? If either needs enabling or a different api-version, what is the supported way to get it?** (`Aruba.Metering` was refused as unknown, so we need the correct name if `Insight` is not it.)
-2. **`KaasBackup` (and `Registry`):** **do Kaas backups and registries require an entitlement, quota or backing service that our account lacks, and is there a way to surface that as an error instead of a silent `Failed` with no `failureReason`?** If they should provision, what in the request are we missing?
+**`KaasBackup` (and `Registry`):** **do Kaas backups and registries require an entitlement, quota or backing service that our account lacks, and is there a way to surface that as an error instead of a silent `Failed` with no `failureReason`?** If they should provision, what in the request are we missing? (The `Hpc` and `AlertRule` provider questions are in #24.)
 
 ---
 
@@ -141,6 +145,6 @@ This kind differs from the other two in C, and the difference matters: the endpo
 
 | Cat. | Kinds | Ask in one line |
 |---|---|---|
-| A | `LoadBalancer`, `AiKey`, `Hpc` | Is the missing create/delete deliberate, and what is the supported alternative? |
+| A | `LoadBalancer`, `Hpc` | Is the missing create / delete deliberate, and what is the supported alternative? |
 | B | `Image`, `BackupPolicyAssignment` | Why does a delete or an initial creation not complete for the listed resource ids, and can they be cleared? |
-| C | `Hpc`, `AlertRule`, `KaasBackup` | Is the provider enabled for our account, and what is the correct path or entitlement? |
+| C | `KaasBackup` | Does provisioning need an entitlement our account lacks? |
