@@ -42,7 +42,7 @@ CLUSTER_PROVIDER=gke GKE_ZONE=europe-west3-b OASGEN_VERSION=0.62.0 \
 KUBE_CONTEXT=<ctx> PROJECT=<project> python3 -I tests/experimental/findby-pagination/probe.py
 ```
 
-`KEEP=1` is deliberate here even though the GKE default is now to delete: the probe runs
+`KEEP=1` is deliberate here even though the default is to delete: the probe runs
 after `pin_verify` exits, so the cluster has to outlive it. **Delete it yourself
 afterwards** and verify with `describe` returning 404 — not with a piped `$?`.
 
