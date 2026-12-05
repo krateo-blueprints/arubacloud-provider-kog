@@ -1758,6 +1758,52 @@ def self_test():
     return 0 if n_ok == EXPECTED_ARMS else 1
 
 
+class _PipeSafeStream:
+    """A text stream that survives its reader going away.
+
+    Ctrl-C on `ga_chain.py | tee log` signals the whole foreground pipeline, so `tee`
+    dies while this process is still inside the teardown. The next print() then raises
+    BrokenPipeError, and an exception from a progress line would abort the teardown
+    and strand every billable resource after the current one. Output is advisory;
+    deletes are not -- so a failed write must never be able to stop a delete.
+
+    On the first BrokenPipeError the underlying descriptor is pointed at /dev/null
+    (dup2), after which writes, and the interpreter's own flush at shutdown, succeed
+    silently instead of printing "Exception ignored ... BrokenPipeError". Only
+    BrokenPipeError is absorbed; any other write error still surfaces.
+    """
+
+    def __init__(self, stream):
+        self._s = stream
+
+    def _sink(self):
+        try:
+            self._s.flush()
+        except Exception:
+            pass
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        try:
+            os.dup2(devnull, self._s.fileno())
+        finally:
+            os.close(devnull)
+
+    def write(self, data):
+        try:
+            return self._s.write(data)
+        except BrokenPipeError:
+            self._sink()
+            return len(data)
+
+    def flush(self):
+        try:
+            self._s.flush()
+        except BrokenPipeError:
+            self._sink()
+
+    def __getattr__(self, name):
+        return getattr(self._s, name)
+
+
 def main():
     if "--self-test" in sys.argv[1:]:
         return self_test()
@@ -1871,7 +1917,9 @@ def main():
     # SIGTERM (a CI timeout, an impatient operator, a harness limit) does not raise in
     # Python, so `finally` never runs and the teardown is skipped -- which already left
     # a resource live once. Turn the signal into an exception so the finally block does
-    # its job, and keep an atexit net for anything that still slips past.
+    # its job. A second signal arriving DURING the teardown raises inside the finally
+    # and abandons the rest of it; the chain Secrets (credentials) are the one thing
+    # that must still go, so _drop_secrets is also registered with atexit below.
     def _term(signum, frame):
         raise KeyboardInterrupt(f"received signal {signum}")
     for _sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
@@ -2019,6 +2067,11 @@ def main():
         drift_rc = 0 if all(v is not False for v in drift_results.values()) else 1
 
     finally:
+        # Before the first teardown print: see _PipeSafeStream. Installed here rather
+        # than at startup so a closed pipe during the run itself still fails loudly.
+        sys.stdout = _PipeSafeStream(sys.stdout)
+        sys.stderr = _PipeSafeStream(sys.stderr)
+
         if "--keep" in flags:
             # Deliberately not `return`: returning from a finally block swallows an
             # exception that was propagating, turning a failed run into a silent pass.
@@ -2030,10 +2083,16 @@ def main():
         # credential, so it is removed even on the paths where the CR teardown is
         # skipped or fails.
         def _drop_secrets():
-            for sname in secrets_created:
+            # Idempotent: it runs once in the normal path below and again from atexit
+            # if an exception or a second signal skipped that call.
+            n = 0
+            while secrets_created:
+                sname = secrets_created.pop()
                 kubectl("delete", "secret", sname, "-n", NS, "--ignore-not-found")
-            if secrets_created:
-                print(f"    removed {len(secrets_created)} chain Secret(s)")
+                n += 1
+            if n:
+                print(f"    removed {n} chain Secret(s)")
+        atexit.register(_drop_secrets)
 
         # Deletes that could not be proven. A teardown that leaves a billable
         # resource wedged MUST NOT exit 0: this chain reported exactly that tonight
