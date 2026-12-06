@@ -15,8 +15,8 @@
 # cluster, so it is piped cluster-to-cluster and never touches disk, argv or a log.
 #
 # Usage:
-#   scripts/pin_verify.sh            # build, verify, and LEAVE the cluster up
-#   KEEP=0 scripts/pin_verify.sh     # delete the cluster afterwards
+#   scripts/pin_verify.sh            # build, verify, and DELETE the cluster afterwards
+#   KEEP=1 scripts/pin_verify.sh     # leave the cluster up (you then own deleting it)
 set -uo pipefail
 
 PIN="${OASGEN_VERSION:-0.84.0}"              # 0.84.0 is the PIN; 0.36.0 is the FLOOR.
@@ -222,19 +222,31 @@ AUTHN_VERSION="${AUTHN_VERSION:-0.27.3}"
 # rather than inherited, because an empty server-url fails at delegation time
 # with a live resource already created.
 ARUBA_API="${ARUBA_API:-https://api.arubacloud.com}"
-# Keeping the cluster is the right default for kind -- it costs idle CPU on a machine you
-# already own, and a kept cluster is how you debug a failed run without rebuilding. On GKE
-# it is the wrong default: an idle cluster bills. Two e2-standard-4 nodes left up overnight
-# because someone read a result and moved on is a real cost, and the person who forgets is
-# the person who just got the answer they wanted.
+# The default is to DELETE the cluster, for every provider. A cluster's lifetime must be
+# bounded by the run that created it, and keeping one has to be a choice somebody makes,
+# not what happens when nobody chooses.
 #
-# So the default is per-provider. Passing KEEP explicitly still wins either way, and a
-# failed GKE run that you want to inspect is KEEP=1.
-if [ "$CLUSTER_PROVIDER" = "gke" ]; then
-  KEEP="${KEEP:-0}"
-else
-  KEEP="${KEEP:-1}"
-fi
+# This used to default to keeping a kind cluster, on the reasoning that it costs only idle
+# CPU on a machine you already own. That reasoning failed on a shared host: on 2026-12-05
+# the fleet reached a load of 147+ on 8 cores with several kind clusters still running
+# long after the tests that built them had finished. Each was idle by intent and was not
+# idle in practice, since a kube-apiserver, etcd and the controllers keep running. Nobody
+# had decided to keep any of them; they were kept because that was the default.
+#
+# This script also has an explicit exemption from the fleet's rule to hold a heavy.sh slot
+# for the cluster's whole life: with CRED_SOURCE=bootstrap it waits up to 30 minutes for a
+# human to type a secret at a tty, and holding one of only three slots on a keyboard is
+# worse than not holding one. The exemption was granted on the condition that the cluster
+# never outlives the run. A kind default of keep contradicted that condition.
+#
+# On GKE the case is stronger: an idle cluster bills. Two e2-standard-4 nodes left up
+# overnight because someone read a result and moved on is a real cost, and the person who
+# forgets is the person who just got the answer they wanted.
+#
+# What is NOT lost: a kept cluster is still how you debug a failed run without rebuilding,
+# and KEEP=1 asks for exactly that, on kind or GKE. Passing KEEP explicitly wins either
+# way. Whoever passes KEEP=1 owns deleting the cluster afterwards.
+KEEP="${KEEP:-0}"
 
 say() { printf '\n=== %s ===\n' "$*"; }
 # Split registry/repository:tag into --set arguments for one of the chart's image
