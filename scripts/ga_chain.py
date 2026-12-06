@@ -1504,6 +1504,35 @@ def residue_check(endpoints, variables, ids, created, readable_before, problems,
     return left
 
 
+def drop_secrets(secrets_created, problems):
+    """Delete the chain's credential Secrets; return how many were confirmed removed.
+
+    Idempotent, and the retry is real: a name leaves `secrets_created` only once its
+    delete SUCCEEDED, so a failed delete is still there when the atexit call runs this
+    again. The count is of Secrets confirmed removed, not attempted (`--ignore-not-found`
+    makes an already-absent Secret rc 0, which is a removal). A Secret that could not be
+    removed is recorded via flag_residue so it reaches the exit code. Only the Secret's
+    NAME and kubectl's exit code are ever printed, never its contents.
+    """
+    n = 0
+    for sname in list(secrets_created):
+        try:
+            r = kubectl("delete", "secret", sname, "-n", NS, "--ignore-not-found")
+            rc = r.returncode
+        except Exception:                 # kubectl missing, etc.: not removed
+            rc = None
+        if rc == 0:
+            secrets_created.remove(sname)
+            n += 1
+        else:
+            flag_residue(problems, f"chain Secret {sname} could NOT be removed "
+                         f"(kubectl exit {rc if rc is not None else 'did not run'}) "
+                         f"— it holds credentials and is still in the cluster")
+    if n:
+        print(f"    removed {n} chain Secret(s)")
+    return n
+
+
 def teardown_rc_for(unconfirmed, unattributed, residue_problems):
     # All three are required, with no default: a new failure channel must be wired in
     # here or it cannot be passed at all.
@@ -1516,7 +1545,7 @@ def self_test():
     Each arm is a control that FAILS if the unreadable-field fix is reverted. The number of
     arms run is asserted, so a self-test that silently skips arms cannot report success.
     """
-    EXPECTED_ARMS = 45
+    EXPECTED_ARMS = 46
     results = []
 
     def arm(name, fn):
@@ -1805,6 +1834,38 @@ def self_test():
             assert unc == [] and "delete verified" in out, out
             # (a 500 used to be asserted here as `unc == []`; that pinned the defect,
             # and is now asserted correctly in non_gone_status_is_unconfirmed.)
+
+        def drop_secrets_failed_delete_is_kept_and_fails_the_run():
+            import contextlib, io, types
+            real_k = globals()["kubectl"]
+            def run(rcs):
+                globals()["kubectl"] = lambda *a, **k: types.SimpleNamespace(
+                    returncode=rcs[a[2]], stdout="", stderr="SECRETBODY")
+                names, problems = list(rcs), []
+                out, err = io.StringIO(), io.StringIO()
+                try:
+                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                        n = drop_secrets(names, problems)
+                finally:
+                    globals()["kubectl"] = real_k
+                return n, names, problems, out.getvalue(), err.getvalue()
+            n, names, problems, out, err = run({"a": 0, "b": 1})
+            assert n == 1 and names == ["b"], (n, names)
+            assert "removed 1 chain Secret" in out and len(problems) == 1, (out, problems)
+            assert "SECRETBODY" not in out + err + "".join(problems)
+            assert teardown_rc_for([], [], problems) == 1, "a surviving Secret passed"
+            # the atexit retry has something to retry, and succeeds once kubectl does
+            globals()["kubectl"] = lambda *a, **k: types.SimpleNamespace(
+                returncode=0, stdout="", stderr="")
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    assert drop_secrets(names, []) == 1 and names == []
+            finally:
+                globals()["kubectl"] = real_k
+            # control: all succeed -> count is exact, rc 0
+            n, names, problems, out, err = run({"a": 0, "b": 0})
+            assert n == 2 and names == [] and problems == [], (n, names, problems)
+            assert teardown_rc_for([], [], problems) == 0
 
         def non_gone_status_is_unconfirmed():
             # Only 404/410 confirm. 403/429/500/502/503 say nothing about the resource:
@@ -2154,6 +2215,8 @@ def self_test():
             read_url_404_still_verified_and_attributed)
         arm("residue: parent-gone 404 excused only if the URL read 200 before teardown",
             residue_excuse_needs_prior_read)
+        arm("drop_secrets: a failed delete stays in the list, fails the run, is retried",
+            drop_secrets_failed_delete_is_kept_and_fails_the_run)
         arm("teardown verify: 403/429/5xx -> unconfirmed, rc 1; 404 and 410 still confirm",
             non_gone_status_is_unconfirmed)
         arm("residue: a leftover on all six attempts reaches the exit code",
@@ -2517,13 +2580,7 @@ def main():
         def _drop_secrets():
             # Idempotent: it runs once in the normal path below and again from atexit
             # if an exception or a second signal skipped that call.
-            n = 0
-            while secrets_created:
-                sname = secrets_created.pop()
-                kubectl("delete", "secret", sname, "-n", NS, "--ignore-not-found")
-                n += 1
-            if n:
-                print(f"    removed {n} chain Secret(s)")
+            drop_secrets(secrets_created, residue_problems)
         atexit.register(_drop_secrets)
 
         # Deletes that could not be proven. A teardown that leaves a billable
