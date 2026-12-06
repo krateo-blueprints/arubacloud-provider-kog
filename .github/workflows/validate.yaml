@@ -96,6 +96,16 @@ jobs:
           python3 -I scripts/check_transform_census_disjoint.py --self-test
           python3 -I scripts/check_transform_census_disjoint.py
 
+      - name: Every checking script opens every vendored document it claims to cover
+        # Runs each claiming script in a child with an audit hook and reports any
+        # document inside its claimed scope that it never opened (#205). It takes a few
+        # minutes (one child per script). --self-test first: it plants a withheld
+        # document and must see it. auditing.json is vendored but consumed by no
+        # RestDefinition, so it is out of every consumed-scope claim by design.
+        run: |
+          python3 -I scripts/check_document_coverage.py --self-test
+          python3 -I scripts/check_document_coverage.py
+
       - name: Generators are deterministic
         # The committed artefacts must be exactly what the generators produce. If
         # someone hand-edits a generated RestDefinition, the next regeneration
