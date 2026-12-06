@@ -788,7 +788,21 @@ def mkpod(name, image, restarts=0, finished=None, started=None):
 
 
 CDC_IMG = "ghcr.io/krateoplatformops/composition-dynamic-controller:1.0.0"
-RDC_IMG = "ghcr.io/krateo-platformops/rest-dynamic-controller:0.84.0"
+
+
+def _pinned_oasgen_version():
+    """The pin, read from the one place validate.py's pin check reads it, so this image tag
+    tracks the pin instead of being a third literal that goes stale unseen. No test asserts
+    the tag's digits; it only has to be a well-formed RDC image reference."""
+    import re
+    wf = os.path.join(HERE, "..", "..", ".github", "workflows", "validate.yaml")
+    with open(wf) as f:
+        m = re.search(r'^\s*OASGEN_VERSION:\s*"([0-9]+\.[0-9]+\.[0-9]+)"', f.read(), re.M)
+    assert m, f"no OASGEN_VERSION in {wf}"
+    return m.group(1)
+
+
+RDC_IMG = f"ghcr.io/krateo-platformops/rest-dynamic-controller:{_pinned_oasgen_version()}"
 REJ_RDC = ('2026-01-01T10:05:00Z E0101 event_broadcaster.go:270] "Server rejected event '
            '(will not retry!)" err="Too long: may not be more than 1024 bytes" '
            'event="&Event{involvedObject:{Kind:Vpc Name:aruba-vpc-1},}"')
