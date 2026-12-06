@@ -6,6 +6,20 @@
     KUBE_CONTEXT=<ctx> PROJECT=<id> python3 -I scripts/vendor_shape_probe.py     # LIVE
 
     python3 -I scripts/vendor_shape_probe.py --render FILE    # offline: replay a saved read
+    KUBE_CONTEXT=<ctx> PROJECT=<id> python3 -I scripts/vendor_shape_probe.py --dump-bodies DIR
+
+    --dump-bodies DIR  (live run only) also writes each read kind's RAW GET body to
+      DIR/<kind>.<verb>.json (verb = findby: the collection; get: the one item the controller's
+      Observe reads), the input `scripts/value_drift_compare.py --returned` wants. RAW means the
+      bytes the vendor sent, parsed and re-serialised: this probe applies NO responseTransform
+      anywhere (it never loads the get verb's transform), so a dumped body is upstream of it and
+      shows what a transform still has to fix. READ-ONLY, like the rest of the probe: it only
+      reports on resources that already exist. DIR must not exist or be empty; files are 0600.
+      A body is NEVER written with a credential in it: the value of any key whose name looks
+      like a secret (secret, password, token, credential, apikey, privatekey, bearer,
+      authorization) is replaced by "<redacted>" and the key PATH (never the value) is listed on
+      stdout, so value drift on that one key is not judged. It does not change the exit code of
+      a normal run; it exits 2 (VOID) if it was asked to dump and dumped nothing.
 
     The live run writes the raw rows (counts, states, reasons, divergent key names; no
     values) to PROBE_OUT, default vendor_shape_probe_<UTC>.json in the cwd, BEFORE it renders
@@ -655,7 +669,73 @@ def _dig(item, dotted):
     return cur if isinstance(cur, (str, int)) and not isinstance(cur, bool) else None
 
 
-def probe(plan, base, project, token, version_override, deadline):
+CRED_KEY = re.compile(r"secret|passw|token|credential|api[-_]?key|private[-_]?key|bearer|"
+                      r"authorization", re.I)
+REDACTED = "<redacted>"
+_SAFE_NAME = re.compile(r"^[A-Za-z0-9]+$")
+
+
+def redact(node, path=""):
+    """-> (copy of node, [paths]). A string/number value under a credential-looking key is
+    replaced; containers are walked, so `secretRef: {name: x}` keeps its structure."""
+    hits = []
+    if isinstance(node, dict):
+        out = {}
+        for k, v in node.items():
+            p = "%s.%s" % (path, k) if path else str(k)
+            if CRED_KEY.search(str(k)) and isinstance(v, (str, int, float)) \
+                    and not isinstance(v, bool) and v != "":
+                out[k] = REDACTED
+                hits.append(p)
+            else:
+                out[k], h = redact(v, p)
+                hits += h
+        return out, hits
+    if isinstance(node, list):
+        out = []
+        for v in node:
+            c, h = redact(v, path + "[]")
+            out.append(c)
+            hits += h
+        return out, sorted(set(hits))
+    return node, hits
+
+
+class BodyDumper:
+    """Writes raw GET bodies to DIR/<kind>.<verb>.json. Holds the token only to prove it did
+    not reach a file."""
+
+    def __init__(self, directory, token):
+        self.dir = pathlib.Path(directory)
+        self.token = token
+        self.written = []          # filenames
+        self.redacted = {}         # filename -> key paths
+        self.refused = []          # kind.verb whose body held the bearer token: not written
+
+    def prepare(self):
+        if self.dir.exists() and (not self.dir.is_dir() or any(self.dir.iterdir())):
+            raise ShapeError("--dump-bodies: %s exists and is not an empty directory"
+                             % self.dir.name)
+        self.dir.mkdir(mode=0o700, exist_ok=True)
+
+    def __call__(self, kind, verb, body):
+        if not _SAFE_NAME.match(kind) or verb not in ("findby", "get"):
+            raise ShapeError("refusing to build a dump filename from kind/verb")
+        clean, hits = redact(body)
+        text = json.dumps(clean, indent=2, ensure_ascii=False) + "\n"
+        if self.token and self.token in text:
+            self.refused.append("%s.%s" % (kind, verb))     # one bad body must not cost the run
+            return
+        name = "%s.%s.json" % (kind, verb)
+        fd = os.open(self.dir / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        self.written.append(name)
+        if hits:
+            self.redacted[name] = hits
+
+
+def probe(plan, base, project, token, version_override, deadline, dump=None):
     rows = []
     for e in plan:
         if e["excluded"]:
@@ -674,6 +754,8 @@ def probe(plan, base, project, token, version_override, deadline):
         row = diff_response(f["doc"], f["schema"], fetched, True)
         row.update(kind=e["kind"], verb="findby", excluded=False)
         rows.append(row)
+        if dump and row["state"] == "read":      # the body as received: no transform exists here
+            dump(e["kind"], "findby", classify_response(fetched, True)[2])
         # the GET verb the controller's Observe actually calls, for the first item seen
         gb = e["get"]
         grow = {"kind": e["kind"], "verb": "get", "excluded": False, "state": "unread",
@@ -697,6 +779,8 @@ def probe(plan, base, project, token, version_override, deadline):
                 g = http_get(base, gpath, version_override or gb["api_version"], token)
                 grow = diff_response(gb["doc"], gb["schema"], g, False)
                 grow.update(kind=e["kind"], verb="get", excluded=False)
+                if dump and grow["state"] == "read":
+                    dump(e["kind"], "get", classify_response(g, False)[2])
         rows.append(grow)
     return rows
 
@@ -994,6 +1078,13 @@ def self_test():
             print("          %s" % l)
         if not ok:
             print("          %s" % why)
+
+    def must(*needles):          # explicit raise: survives python -O, unlike assert
+        def check(got):
+            missing = [n for n in needles if n not in str(got)]
+            if missing:
+                raise AssertionError("missing %r in %r" % (missing, got))
+        return check
 
     def eq(want):
         def check(got):
@@ -1399,7 +1490,77 @@ def self_test():
         [("render first, dump after", {"finish": lambda rows, plan, out_path: (
             report_and_exit_code(rows, plan), dump_rows(rows, out_path))})])
 
-    expected = 32
+    # 21 -- --dump-bodies: probe -> dump -> file -> value_drift_compare, on the real code path.
+    # Explicit raises (never bare assert: python -O strips those).
+    def dump_roundtrip():
+        job = json.load(open(ROOT / "tests" / "value-drift" / "job_get_response.json",
+                             encoding="utf-8"))
+        plan, problems = build_plan()
+        if problems:
+            raise AssertionError("plan problems: %r" % problems)
+        routes = _fake_vendor(plan, "PID", {("ScheduledJob", "get"): (200, job),
+                                            ("Kaas", "get"): (200, {"id": "k1",
+                                             "clientSecret": "SELFTEST-SECRET-VALUE",
+                                             "echo": "SELFTEST-NOT-A-TOKEN"})})
+
+        def handler(h):
+            st, body = routes.get(h.path.split("?")[0], (404, {}))
+            h.send_response(st)
+            h.end_headers()
+            h.wfile.write(json.dumps(body).encode())
+
+        srv, tmp = _Srv(handler), __import__("tempfile").mkdtemp(prefix="vsp-dump-")
+        d = BodyDumper(os.path.join(tmp, "out"), "SELFTEST-NOT-A-TOKEN")
+        d.prepare()
+        try:
+            with patched(RETRIES=()):
+                probe(plan, srv.base, "PID", "SELFTEST-NOT-A-TOKEN", None, time.time() + 120, d)
+            leaked = d.refused == ["Kaas.get"] and "Kaas.get.json" not in d.written
+        finally:
+            srv.close()
+        path = d.dir / "ScheduledJob.get.json"
+        if not path.is_file():
+            return "no ScheduledJob.get.json written (%d files)" % len(d.written)
+        body = json.load(open(path, encoding="utf-8"))
+        r = subprocess.run([sys.executable, "-I", str(ROOT / "scripts" / "value_drift_compare.py"),
+                            "--sent", str(ROOT / "tests" / "ga" / "chains" / "job.yaml"),
+                            "--resource", "ga-job", "--returned", str(path)],
+                           capture_output=True, text=True)
+        alltext = "".join(open(d.dir / f, encoding="utf-8").read() for f in os.listdir(d.dir))
+        return ("valid json=%s | vdc rc=%d actionUri=%s executeUntil=%s | files=%d | "
+                "token echo refused=%s | secret value on disk=%s | mode=%s" % (
+                    isinstance(body, dict), r.returncode, "actionUri" in r.stdout,
+                    "executeUntil" in r.stdout, len(d.written), leaked,
+                    "SELFTEST-SECRET-VALUE" in alltext,
+                    oct(os.stat(path).st_mode & 0o777)))
+    arm("--dump-bodies: raw body written, valid JSON, round-trips into value_drift_compare "
+        "(rc 10, both findings); a token echo is refused",
+        dump_roundtrip,
+        must("valid json=True", "vdc rc=10", "actionUri=True", "executeUntil=True",
+             "token echo refused=True", "secret value on disk=False", "mode=0o600"),
+        [("dump does nothing", {"BodyDumper": type("N", (), {
+            "__init__": lambda self, *a: None, "prepare": lambda self: None,
+            "__call__": lambda self, *a: None, "written": [], "redacted": {}, "refused": [],
+            "dir": pathlib.Path("/nonexistent-vsp")})})])
+
+    def dump_zero():
+        d = BodyDumper(os.path.join(__import__("tempfile").mkdtemp(prefix="vsp-dump-"), "o"), "t")
+        buf = __import__("io").StringIO()
+        with contextlib.redirect_stdout(buf):
+            return "rc=%d" % _dump_verdict(d)
+    arm("--dump-bodies: a dump of zero bodies exits 2, never 0", dump_zero, must("rc=2"),
+        [("zero reported as success", {"_dump_verdict": lambda d: 0})])
+
+    def redaction():
+        c, h = redact({"a": {"clientSecret": "x", "secretRef": {"name": "n"}, "ok": "y"},
+                       "l": [{"password": "p"}], "t": True})
+        return "%s | %s" % (json.dumps(c, sort_keys=True), h)
+    arm("redaction: credential-looking leaves replaced, references and others kept", redaction,
+        must('"clientSecret": "<redacted>"', '"name": "n"', '"ok": "y"', '"password": "<redacted>"',
+             "['a.clientSecret', 'l[].password']"),
+        [("redaction disabled", {"redact": lambda n, p="": (n, [])})])
+
+    expected = 35
     assert len(results) == expected, "self-test ran %d arms, expected %d: an arm was skipped" % (
         len(results), expected)
     n_ok = sum(results)
@@ -1409,7 +1570,22 @@ def self_test():
 
 
 # ------------------------------------------------------------------------------------ main
+def _dump_arg(argv):
+    """-> (dir or None, error or None). A bare `--dump-bodies` is an error, never 'off'."""
+    if "--dump-bodies" not in argv:
+        return None, None
+    i = argv.index("--dump-bodies")
+    if i + 1 >= len(argv) or argv[i + 1].startswith("--"):
+        return None, "--dump-bodies needs a DIR"
+    return argv[i + 1], None
+
+
 def main(argv):
+    dump_dir, dump_err = _dump_arg(argv)
+    if dump_err or (dump_dir and any(f in argv for f in ("--self-test", "--render", "--plan"))):
+        print("VOID: %s" % (dump_err or "--dump-bodies applies to a live run only (it would "
+                            "dump nothing here)"))
+        return 2
     if "--self-test" in argv:
         return self_test()
     if "--render" in argv:
@@ -1441,20 +1617,49 @@ def main(argv):
         print("VOID: KUBE_CONTEXT and PROJECT must be set for a live run (or use --plan / "
               "--self-test).")
         return 2
+    dumper = BodyDumper(dump_dir, None) if dump_dir else None
+    if dumper:                      # fail on a bad DIR before the token is read
+        try:
+            dumper.prepare()
+        except (ShapeError, OSError) as e:
+            print("VOID: %s" % (e if isinstance(e, ShapeError) else type(e).__name__))
+            return 2
     try:
         token = read_token(ctx)
     except Exception as e:                    # type only: never the message, never the value
         print("VOID: could not read the token from Secret default/arubacloud-token (%s)"
               % type(e).__name__)
         return 2
+    if dumper:
+        dumper.token = token
     deadline = time.time() + float(os.environ.get("PROBE_DEADLINE_S", "900"))
-    rows = probe(plan, API, project, token, os.environ.get("API_VERSION"), deadline)
+    rows = probe(plan, API, project, token, os.environ.get("API_VERSION"), deadline, dumper)
     print("=== vendor shape probe: %d kinds, %d attempted, %d structurally excluded  (GET only)"
           % (len(plan), sum(not e["excluded"] for e in plan),
              sum(e["excluded"] for e in plan)))
     out_path = os.environ.get("PROBE_OUT") or time.strftime(
         "vendor_shape_probe_%Y%m%dT%H%M%SZ.json", time.gmtime())
-    return finish(rows, plan, out_path)
+    rc = finish(rows, plan, out_path)
+    if dumper:
+        rc = max(rc, _dump_verdict(dumper))
+    return rc
+
+
+def _dump_verdict(d):
+    """Prints what was dumped; 2 if NOTHING was (a clean zero from an instrument that wrote
+    nothing), else 0 so a normal run's exit code is untouched."""
+    print("\n--dump-bodies: %d raw bod%s written to %s (0600)" % (
+        len(d.written), "y" if len(d.written) == 1 else "ies", d.dir.name))
+    for n in d.written:
+        print("    %s%s" % (n, "   [credential-looking keys redacted: %s]"
+                            % ", ".join(d.redacted[n]) if n in d.redacted else ""))
+    for n in d.refused:
+        print("    %s  NOT WRITTEN: the body contained the bearer token" % n)
+    if not d.written:
+        print("VOID: --dump-bodies was given and no body was dumped -- there is nothing to "
+              "feed value_drift_compare.py")
+        return 2
+    return 0
 
 
 if __name__ == "__main__":
