@@ -319,9 +319,13 @@ def _field(item, param):
     return v
 
 
-def concrete_paths(path, fetch, trace):
+def concrete_paths(path, fetch, trace, subs=None):
     """Fully bound collection URLs for a findby path, listing parents as needed.
-    `trace` collects (parents-read) so a kind's cost is reportable."""
+    `trace` collects (parents-read) so a kind's cost is reportable; `subs` collects one
+    entry per parent id actually substituted into a path (the code path that assumes the
+    `...Id`/`...Name` field names). A parent read that returned nothing adds to `trace`
+    and never to `subs`."""
+    subs = [] if subs is None else subs
     params = [p for p in re.findall(r"\{(\w+)\}", path)]
     if not params:
         return [path]
@@ -333,10 +337,11 @@ def concrete_paths(path, fetch, trace):
         raise Unenumerable(f"path shape not understood: ...{path[idx:]}")
     parent = path[:idx].rstrip("/")
     out = []
-    for ppath in concrete_paths(parent, fetch, trace):
+    for ppath in concrete_paths(parent, fetch, trace, subs):
         trace.append(ppath)
         for it in read_collection(fetch, ppath):
             out.append(f"{ppath}/{urllib.parse.quote(_field(it, p), safe='')}{rest}")
+            subs.append(ppath)
     return out
 
 
@@ -349,9 +354,9 @@ def enumerate_kind(kind, defs, project, fetch):
         return {"status": "UNCHECKED", "reason": "no findby verb -- no collection to list"}
     path = d["findby"].replace("{projectId}", project)
     mode = "direct" if not re.findall(r"\{(\w+)\}", path) else "via parents"
-    trace, items = [], []
+    trace, subs, items = [], [], []
     try:
-        for cpath in concrete_paths(path, fetch, trace):
+        for cpath in concrete_paths(path, fetch, trace, subs):
             for it in read_collection(fetch, cpath):
                 md = it.get("metadata") if isinstance(it.get("metadata"), dict) else {}
                 items.append({
@@ -362,7 +367,8 @@ def enumerate_kind(kind, defs, project, fetch):
                     "where": cpath.split("/providers/")[-1]})
     except Unenumerable as e:
         return {"status": "UNCHECKED", "mode": mode, "reason": str(e)}
-    return {"status": "COVERED", "mode": mode, "items": items, "parents_read": len(trace)}
+    return {"status": "COVERED", "mode": mode, "items": items, "parents_read": len(trace),
+            "parents_substituted": len(subs)}
 
 
 def sweep(requested, defs, project, fetch, reconcile=True):
@@ -409,6 +415,43 @@ def classify(results, held=()):
     return residue, unattributed, covered, unchecked, held_found, held_absent
 
 
+def _mark(kind, r, residue, unattributed, held_found):
+    """The summary-table annotation. Derived from the classified lists, NOT from the raw
+    items: a held item matches the fixture pattern and is still not residue. Residue wins
+    over HELD, so a kind holding both a held and an unheld fixture item shows residue."""
+    if any(k == kind for k, _ in residue):
+        return "  <-- RESIDUE"
+    if any(k == kind for k, _ in unattributed):
+        return "  <-- UNATTRIBUTED"
+    if any(k == kind for k, _, _ in held_found):
+        return "  <-- HELD"
+    return ""
+
+
+def _mark_ignoring_held(kind, r, residue, unattributed, held_found):
+    """PLANT (self-test only): the shipped defect -- tests raw items, ignores the held set."""
+    if any(FIXTURE.match(i["name"] or "") for i in r["items"]):
+        return "  <-- RESIDUE"
+    return "  <-- UNATTRIBUTED" if r["items"] else ""
+
+
+def method_exercised(via_kinds):
+    """Which code path ran, NOT coverage: a kind enumerated through an empty parent list is
+    COVERED and its zero is sound, but the parent-id substitution never ran for it."""
+    n = len(via_kinds)
+    ex = sorted(k for k, r in via_kinds.items() if r["parents_substituted"] > 0)
+    un = sorted(k for k in via_kinds if k not in ex)
+    lines = [f"METHOD EXERCISED: {len(ex)} of {n} via-parents kinds resolved at least one "
+             "real parent id."]
+    if un:
+        lines += [f"  {len(un)} enumerated through an EMPTY parent list: sound (no parents -> no "
+                  "children), but the",
+                  "  parent-id substitution is UNEXERCISED for them, so the field-name "
+                  "assumption is untested.",
+                  f"  unexercised: {', '.join(un)}"]
+    return lines
+
+
 def report(requested, results, allow_unattributed, out, held=()):
     residue, unattributed, covered, unchecked, held_found, held_absent = classify(results, held)
     w = lambda s="": print(s, file=out)
@@ -418,19 +461,20 @@ def report(requested, results, allow_unattributed, out, held=()):
     for k in sorted(covered):
         r = covered[k]
         cnt = len(r["items"])
-        mark = ""
-        if any(FIXTURE.match(i["name"] or "") for i in r["items"]):
-            mark = "  <-- RESIDUE"
-        elif cnt:
-            mark = "  <-- UNATTRIBUTED"
-        via = f" ({r['parents_read']} parent collection(s) read)" if r["mode"] == "via parents" else ""
+        mark = _mark(k, r, residue, unattributed, held_found)
+        via = (f" ({r['parents_read']} parent collection(s) read, "
+               f"{r['parents_substituted']} parent id(s) substituted)"
+               if r["mode"] == "via parents" else "")
         w(f"  {k:18} {r['mode']:11} {cnt} item(s){via}{mark}")
     w(f"UNCHECKED ({len(unchecked)} of {n}) -- NOT enumerated; says NOTHING about these:")
     for k in sorted(unchecked):
         w(f"  {k:18} {unchecked[k]['reason']}")
     if not unchecked:
         w("  (none)")
-    if any(r["mode"] == "via parents" for r in covered.values()):
+    via_kinds = {k: r for k, r in covered.items() if r["mode"] == "via parents"}
+    if via_kinds:
+        for line in method_exercised(via_kinds):
+            w(line)
         w("BOUND: `via parents` kinds are enumerated through LISTED parents only. A child "
           "whose parent is no longer listed is INVISIBLE to this method; a clean result for "
           "those kinds means \"no children under the parents that still exist\".")
@@ -677,6 +721,103 @@ def self_test(mutate=None):
                 continue
             check(False, f"held entry accepted: {bad}")
 
+    # 5c. summary-table annotation: a kind whose only fixture-named item is HELD reads HELD
+    def held_mark_arm():
+        wm = {k: list(v) for k, v in empty.items()}
+        wm[bs] = [_item("ga-bpa-vol", "6adb13e47903aaaaaaaaaaaa", "NotUsed")]
+        rm, _ = _run(billable, defs, wm)
+        b = io.StringIO()
+        report(billable, rm, False, b, held)
+        row = [ln for ln in b.getvalue().splitlines() if ln.startswith("  BlockStorage ")]
+        check(len(row) == 1 and row[0].endswith("<-- HELD") and "RESIDUE" not in row[0],
+              f"a held-only kind is not annotated HELD: {row}")
+        wm[PRV + "Aruba.Storage/images"] = [_item("ga-image", "img1")]
+        rm, _ = _run(billable, defs, wm)
+        b = io.StringIO()
+        report(billable, rm, False, b, held)
+        row = [ln for ln in b.getvalue().splitlines() if ln.startswith("  Image ")]
+        check(len(row) == 1 and row[0].endswith("<-- RESIDUE"), f"unheld fixture lost RESIDUE: {row}")
+        wm[bs].append(_item("ga-extra", "x9"))        # held + unheld fixture in ONE kind
+        rm, _ = _run(billable, defs, wm)
+        b = io.StringIO()
+        report(billable, rm, False, b, held)
+        row = [ln for ln in b.getvalue().splitlines() if ln.startswith("  BlockStorage ")]
+        check(len(row) == 1 and row[0].endswith("<-- RESIDUE"),
+              f"held+unheld in one kind must show RESIDUE: {row}")
+
+    _real_mark = _mark
+    if mutate == "held-mark":
+        globals()["_mark"] = _mark_ignoring_held
+    try:
+        held_mark_arm()
+        globals()["_mark"] = _mark_ignoring_held
+        try:
+            held_mark_arm()
+            caught = False
+        except ControlFailure:
+            caught = True
+        check(caught, "PLANT NOT CAUGHT: an annotation that ignores the held set passed")
+    finally:
+        globals()["_mark"] = _real_mark
+
+    # 5d. METHOD EXERCISED: empty parents -> unexercised (exit unaffected); a real parent
+    # whose id is substituted -> exercised
+    def method_arm(sweep_world):
+        rs, _ = _run(billable, defs, sweep_world)
+        vk = {k: r for k, r in rs.items() if r["mode"] == "via parents"}
+        b = io.StringIO()
+        rc_ = report(billable, rs, False, b)
+        return rs, vk, b.getvalue(), rc_
+
+    def method_checks():
+        rs, vk, t, rc_ = method_arm(empty)
+        nvia = len(vk)
+        check(all(r["parents_substituted"] == 0 and r["parents_read"] >= 1 for r in vk.values()),
+              f"empty parents: substitution counted or parent not read: "
+              f"{ {k: (r['parents_read'], r['parents_substituted']) for k, r in vk.items()} }")
+        check(f"METHOD EXERCISED: 0 of {nvia} via-parents kinds" in t
+              and f"{nvia} enumerated through an EMPTY parent list" in t
+              and "UNEXERCISED" in t, f"empty-parent report wrong:\n{t}")
+        check(rc_ == 0 and "UNCHECKED (0 of" in t and "VERDICT: CLEAN" in t,
+              f"an empty parent list changed the verdict/exit (rc={rc_}) or became UNCHECKED:\n{t}")
+        vpcs = PRV + "Aruba.Network/vpcs"
+        check(vpcs in world, "fixture has no Vpc parent collection")
+        wv = {k: list(v) for k, v in empty.items()}
+        wv[vpcs] = list(world[vpcs])
+        rs, vk, t, rc_ = method_arm(wv)
+        exer = sorted(k for k, r in vk.items() if r["parents_substituted"] > 0)
+        check(exer == ["VpcPeeringRoute"] and vk["VpcPeeringRoute"]["parents_substituted"] == 1,
+              f"one real Vpc parent: exercised set wrong: {exer}")
+        check(f"METHOD EXERCISED: 1 of {nvia} via-parents kinds resolved" in t
+              and f"{nvia - 1} enumerated through an EMPTY parent list" in t and rc_ == 0,
+              f"partial-exercise report wrong (rc={rc_}):\n{t}")
+        rs, vk, t, rc_ = method_arm(world)
+        check(all(r["parents_substituted"] >= 1 for r in vk.values())
+              and f"METHOD EXERCISED: {nvia} of {nvia}" in t and "EMPTY parent list" not in t,
+              f"full-parent report wrong:\n{t}")
+
+    _real_enum_m = enumerate_kind
+
+    def enumerate_miscounting(kind, *a, **k):         # PLANT: counts reads as substitutions
+        r = _real_enum_m(kind, *a, **k)
+        if r.get("mode") == "via parents" and r["status"] == "COVERED":
+            r = dict(r, parents_substituted=r["parents_read"])
+        return r
+
+    if mutate == "subs-count":
+        globals()["enumerate_kind"] = enumerate_miscounting
+    try:
+        method_checks()
+        globals()["enumerate_kind"] = enumerate_miscounting
+        try:
+            method_checks()
+            caught = False
+        except ControlFailure:
+            caught = True
+        check(caught, "PLANT NOT CAUGHT: counting parent reads as substitutions passed")
+    finally:
+        globals()["enumerate_kind"] = _real_enum_m
+
     # 6. PLANT: a kind silently dropped from enumeration must be caught
     def enumerate_dropping(kind, *a, **k):
         r = _real_enumerate(kind, *a, **k)
@@ -740,7 +881,7 @@ def self_test(mutate=None):
     # 9. redirects are refused (the Authorization header must not follow one)
     check(_NoRedirect().redirect_request(None, None, 302, "", {}, "http://evil/") is None,
           "a redirect would be followed with the Authorization header")
-    print("self-test OK: split, residue at depth, held exemption, UNCHECKED, paging, drop plant, parser plant, "
+    print("self-test OK: split, residue at depth, held exemption, HELD annotation, method-exercised report, UNCHECKED, paging, drop plant, parser plant, "
           "zero-subject voids")
     return 0
 
@@ -767,7 +908,7 @@ def main(argv=None):
     _refuse_under_optimize()
     ap = argparse.ArgumentParser(description="read-only sweep of billable residue")
     ap.add_argument("--self-test", action="store_true")
-    ap.add_argument("--self-test-mutate", choices=["reconcile", "crosscheck"],
+    ap.add_argument("--self-test-mutate", choices=["reconcile", "crosscheck", "held-mark", "subs-count"],
                     help="disable one control; the self-test must then FAIL")
     ap.add_argument("--allow-unattributed", action="store_true")
     ap.add_argument("--include-nonbillable", action="store_true")
