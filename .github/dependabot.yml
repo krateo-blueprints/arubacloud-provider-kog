@@ -15,6 +15,21 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
+    # 12, not the default 5. This repo has 5 SHA-pinned reusable-workflow refs and 6
+    # tag-pinned actions = 11 tracked refs. At the default, the five SHA pins alone fill
+    # the budget: on 2026-12-05 Dependabot opened #176-#180 for exactly those five, and
+    # while they were open a MAJOR bump on any of the six could not surface at all. The
+    # tag pins auto-follow their major, so patch and minor fixes still arrive silently --
+    # it is the major bump, the one that most needs review, that was blocked.
+    #
+    # That defeats the trade this file exists for. The comment above says the bump
+    # "arrives as a reviewable PR"; a budget smaller than the pin count means some bumps
+    # never arrive at all. 12 leaves one slot of headroom over the 11 tracked refs.
+    #
+    # 5 is the DEFAULT whether or not it is written here, so a repo that never configured
+    # Dependabot is already capped. Measured across the fleet on 2026-12-05: four sibling
+    # repos are over the cap without ever having set it, one of them with 14 SHA-pinned
+    # refs against a budget of 5.
+    open-pull-requests-limit: 12
     commit-message:
       prefix: "chore(actions)"
