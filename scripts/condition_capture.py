@@ -415,23 +415,90 @@ def build_provenance(kube, comp_summary_first):
     return prov
 
 
-def read_cdc_logs(kube, since):
-    """One `kubectl logs --since=<since>s` per controller pod; returns every raw line.
+COMPONENTS = (("cdc", "composition-dynamic-controller"),
+              ("rdc", "rest-dynamic-controller"))
 
-    Fetched once and filtered twice (filter_cdc_lines for the cadence analysis,
-    rejection_lines for the Event-rejection count) so both see the identical window.
-    """
-    pods = pods_by_image(kube, "composition-dynamic-controller")
-    if not pods:
-        raise NothingFound("no composition-dynamic-controller pod found on the cluster; "
-                           "there are no cdc log lines to read parent pass times from")
+
+def _parse_ts(v):
+    """RFC3339 -> epoch seconds, or None when absent/unparseable."""
+    if not v:
+        return None
+    try:
+        return dt.datetime.fromisoformat(str(v).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def restart_gap(status, window_start):
+    """Does a restart of this container leave part of the --since window unreadable by a
+    single `--previous` fetch, and if so why. Returns (restarted_in_window, gap_reasons_if_
+    previous_unavailable, extra_gap_reason_even_if_previous_fetched).
+
+    restartCount alone is the signal that a restart happened; lastState.terminated says
+    WHEN. `--previous` reaches only the one instance before the current one, so when more
+    than one restart happened and that instance started inside the window, an even earlier
+    instance overlaps the window and nothing can read it."""
+    n = status.get("restartCount") or 0
+    if n == 0:
+        return False, None, None
+    term = ((status.get("lastState") or {}).get("terminated")) or {}
+    fin, started = _parse_ts(term.get("finishedAt")), _parse_ts(term.get("startedAt"))
+    if fin is not None and fin < window_start:
+        return False, None, None          # last restart is older than the window
+    when = "finished inside the window" if fin is not None else \
+        "finish time unknown, assumed inside the window"
+    unavailable = f"restartCount={n}, previous instance {when}, its log could not be read"
+    extra = None
+    if n >= 2 and (started is None or started > window_start):
+        extra = (f"restartCount={n}: --previous reaches only the most recent earlier "
+                 "instance, an older one overlaps the window and is unreadable")
+    return True, unavailable, extra
+
+
+def read_component_logs(kube, since, needle, now=None):
+    """Logs of every pod whose container image contains `needle`, current instance and, for
+    a container whose restartCount > 0, a best-effort `--previous` fetch.
+
+    Returns {"lines": [...], "coverage": {...}}. coverage says which pods were read,
+    which containers had a previous instance fetched, and every gap, so a count over
+    these lines is reported as covering exactly that and no more. Zero pods is NOT an
+    error here: it is recorded as pods=[] so the rejection count says NOT MEASURED."""
+    now = time.time() if now is None else now
+    window_start = now - since
+    pods = pods_by_image(kube, needle)
+    cov = {"needle": needle, "pods": [], "previous_fetched": [], "gaps": [],
+           "window_s": int(since)}
     lines = []
     for p in pods:
         ns, nm = p["metadata"]["namespace"], p["metadata"]["name"]
-        r = kube.run("logs", "-n", ns, nm, "--timestamps", f"--since={since}s",
-                     check=False)
-        lines += r.stdout.splitlines()
-    return lines
+        cov["pods"].append(f"{ns}/{nm}")
+        statuses = {c.get("name"): c for c in
+                    (p.get("status") or {}).get("containerStatuses") or []}
+        for c in p["spec"].get("containers", []):
+            if needle not in c.get("image", ""):
+                continue
+            cn = c["name"]
+            r = kube.run("logs", "-n", ns, nm, "-c", cn, "--timestamps",
+                         f"--since={int(since)}s", check=False)
+            if r.returncode != 0:
+                cov["gaps"].append(f"{ns}/{nm}/{cn}: current log unreadable "
+                                   f"(exit {r.returncode}): {r.stderr.strip()[:200]}")
+            lines += r.stdout.splitlines()
+            restarted, unavailable, extra = restart_gap(statuses.get(cn) or {}, window_start)
+            if not restarted:
+                continue
+            rp = kube.run("logs", "-n", ns, nm, "-c", cn, "--previous", "--timestamps",
+                          f"--since={int(since)}s", check=False)
+            if rp.returncode == 0:
+                lines += rp.stdout.splitlines()
+                cov["previous_fetched"].append(f"{ns}/{nm}/{cn}")
+                if extra:
+                    cov["gaps"].append(f"{ns}/{nm}/{cn}: {extra}")
+            else:
+                cov["gaps"].append(f"{ns}/{nm}/{cn}: {unavailable} "
+                                   f"(--previous exit {rp.returncode}: "
+                                   f"{rp.stderr.strip()[:200]})")
+    return {"lines": lines, "coverage": cov}
 
 
 def filter_cdc_lines(lines, comp_names):
@@ -505,6 +572,59 @@ def event_rejections(lines, source=SRC_FILTERED):
             "samples": samples, "source": source}
 
 
+CDC_CAPS_FROM = (2, 13, 160)   # first core-provider release whose cdc caps notes (plumbing v1.121.0)
+
+
+def cdc_cap_state(rec):
+    """('capped'|'drops'|'unknown', version-or-None) from the DEPLOYED core-provider version
+    already in the record's provenance. Unparseable or absent is 'unknown', never a branch."""
+    v = (((rec.get("provenance") or {}).get("core_provider")) or {}).get("version")
+    m = re.match(r"^v?(\d+)\.(\d+)\.(\d+)", str(v)) if v else None
+    if not m:
+        return "unknown", v
+    return ("capped" if tuple(int(x) for x in m.groups()) >= CDC_CAPS_FROM else "drops"), v
+
+
+def cdc_cap_note(rec):
+    st, v = cdc_cap_state(rec)
+    tail = ("; the patterns match a refusal from ANY cause, and the rest-dynamic-controller "
+            "pin (0.84.0, no clamp) is exposed to the length cause")
+    if st == "capped":
+        return (f"deployed core-provider {v} >= 2.13.160, whose composition-dynamic-controller "
+                "caps notes client-side: a cdc zero for the 1024-byte NOTE-LENGTH cause is "
+                "expected, not reassurance" + tail)
+    if st == "drops":
+        return (f"deployed core-provider {v} < 2.13.160, whose composition-dynamic-controller "
+                "does NOT cap notes: over-long cdc notes are refused and lost, so the cdc "
+                "count is meaningful for the length cause, not structurally zero" + tail)
+    return ("deployed core-provider version UNKNOWN (status.writtenBy absent or "
+            "unparseable): whether the composition-dynamic-controller caps notes "
+            "(core-provider >= 2.13.160) is not established, so a cdc zero is neither "
+            "expected nor meaningful on that ground" + tail)
+
+
+def component_report(rec):
+    """Per component: what was read, what the count covers, and its own count.
+    measured is False when no pod of that component was found: that is NOT MEASURED,
+    never a count of 0."""
+    by = rec.get("event_rejection_lines_by_component") or {}
+    out = {}
+    for key, needle in COMPONENTS:
+        cov = (rec["log_coverage"] or {}).get(key)
+        if cov is None:
+            out[key] = {"needle": needle, "measured": False, "pods": [],
+                        "previous_fetched": [], "gaps": ["record has no coverage entry"],
+                        "total": None}
+            continue
+        er = event_rejections(by.get(key) or [], SRC_UNFILTERED)
+        out[key] = {"needle": cov.get("needle", needle), "measured": bool(cov.get("pods")),
+                    "pods": cov.get("pods") or [],
+                    "previous_fetched": cov.get("previous_fetched") or [],
+                    "gaps": cov.get("gaps") or [], "window_s": cov.get("window_s"),
+                    "total": er["total"] if cov.get("pods") else None}
+    return out
+
+
 def live_capture(a):
     kube = Kube(a.context)
     comps = discover_compositions(kube)
@@ -517,11 +637,17 @@ def live_capture(a):
             break
         time.sleep(a.interval)
     first = samples[0]["compositions"][0]["parent"] if samples[0]["compositions"] else {}
-    raw = read_cdc_logs(kube, int(time.time() - started) + 60)
+    since = int(time.time() - started) + 60
+    logs = {key: read_component_logs(kube, since, needle) for key, needle in COMPONENTS}
+    by_comp = {key: rejection_lines(v["lines"]) for key, v in logs.items()}
     return {"provenance": build_provenance(kube, first), "samples": samples,
             "events": capture_events(kube, comps),
-            "cdc_log_lines": filter_cdc_lines(raw, [c[2] for c in comps]),
-            "event_rejection_lines": rejection_lines(raw)}
+            # cadence reads composition-dynamic-controller lines ONLY: rdc lines must never
+            # reach it, parent pass times come from the cdc
+            "cdc_log_lines": filter_cdc_lines(logs["cdc"]["lines"], [c[2] for c in comps]),
+            "event_rejection_lines": [ln for key in by_comp for ln in by_comp[key]],
+            "event_rejection_lines_by_component": by_comp,
+            "log_coverage": {key: v["coverage"] for key, v in logs.items()}}
 
 
 # ---------------------------------------------------------------------- analysis
@@ -922,6 +1048,10 @@ def analyse(rec, pass_gap=DEFAULT_PASS_GAP_S):
                            f"expected >= {MIN_COMPOSITIONS})")
     lines = rec.get("cdc_log_lines") or []
     times = cdc_times(lines)
+    cdc_cov = (rec.get("log_coverage") or {}).get("cdc")
+    if cdc_cov is not None and not cdc_cov.get("pods"):
+        raise NothingFound("no composition-dynamic-controller pod found on the cluster; "
+                           "there are no cdc log lines to read parent pass times from")
     if len(times) < MIN_CDC_LINES:
         raise NothingFound(f"no cdc log lines mentioning the composition(s) with a "
                            f"parseable timestamp ({len(lines)} line(s) given, "
@@ -930,6 +1060,8 @@ def analyse(rec, pass_gap=DEFAULT_PASS_GAP_S):
     passes = passes_from(times, pass_gap)
     if rec.get("event_rejection_lines") is not None:
         rejections = event_rejections(rec["event_rejection_lines"], SRC_UNFILTERED)
+        if rec.get("log_coverage"):
+            rejections["components"] = component_report(rec)
     else:
         rejections = event_rejections(lines, SRC_FILTERED)
     # TWO CLOCKS, and each question takes the one that answers it.
@@ -1093,10 +1225,20 @@ def render(rec, rep):
     else:
         head = (f"  events captured: {rep['events_captured']}  \u00b7  events REJECTED BY "
                 "THE APISERVER: ")
-        if er["source"] == SRC_UNFILTERED:
-            o.append(head + "0 in the captured window (REAL zero: counted over the "
-                     "UNFILTERED controller log, so a rejection naming only a child would "
-                     "have been seen; the window is still bounded by --since)")
+        comps = er.get("components")
+        if er["source"] == SRC_UNFILTERED and comps:
+            holes = [k for k, c in comps.items() if not c["measured"] or c["gaps"]]
+            if holes:
+                o.append(head + "none seen in what was read (NOT a zero: "
+                         + ", ".join(holes) + " not fully covered, see coverage below)")
+            else:
+                o.append(head + "0 in the scanned logs (every pod of both components "
+                         "read over the --since window, unfiltered; see coverage below)")
+        elif er["source"] == SRC_UNFILTERED:
+            o.append(head + "0 in the captured window of the composition-dynamic-"
+                     "controller log ONLY (this record has no log_coverage: the "
+                     "rest-dynamic-controller pods, which emit the Events for the managed "
+                     "resources, were NOT read, so this says nothing about them)")
         else:
             o.append(head + "none seen in the captured window (FLOOR, not a zero: this "
                      "record has no event_rejection_lines, so only log lines naming a "
@@ -1104,6 +1246,20 @@ def render(rec, rep):
                      "does NOT show that zero occurred)")
         o.append("  a thin event list is still not proof that nothing happened: below oasgen-provider "
                  "1.4.0 (we pin 0.84.0) notes over 1024 bytes are dropped by the apiserver")
+    for key, c in (er.get("components") or {}).items():
+        if not c["measured"]:
+            o.append(f"  rejection coverage {key} ({c['needle']}): NOT MEASURED, no pod "
+                     "whose image matches was found; the count above says nothing about it")
+            continue
+        prev = (f"--previous included for {', '.join(c['previous_fetched'])}"
+                if c["previous_fetched"] else "--previous: none fetched (no restart reported inside the window)")
+        o.append(f"  rejection coverage {key} ({c['needle']}): scanned "
+                 f"{', '.join(c['pods'])}; {prev}; {c['total']} rejection line(s) in the "
+                 f"last {c.get('window_s', '?')}s window")
+        for g in c["gaps"]:
+            o.append(f"    GAP (count is a floor for this component): {g}")
+    if er.get("components"):
+        o.append("  note: " + cdc_cap_note(rec))
     o.append("== parent passes (from cdc log timestamps) ==")
     P = rep["P"]
     o.append(f"  passes observed: {rep['passes_observed']}   "
