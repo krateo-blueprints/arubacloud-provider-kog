@@ -136,6 +136,7 @@ def main():
     verify_parity_page_names_every_kind(errors)
     verify_status_fields_exist_in_response_schema(errors)
     verify_create_absence_is_declared(errors)
+    verify_findby_query_params_cannot_exclude_target(errors)
     charts = validate_charts(errors)
     validate_composition_generated(errors)
 
@@ -1858,6 +1859,49 @@ def validate_charts(errors):
 
 
 
+def _deref(doc, node, seen=None):
+    seen = seen or set()
+    while isinstance(node, dict) and "$ref" in node:
+        ref = node["$ref"]
+        if ref in seen or not ref.startswith("#/"):
+            return None
+        seen.add(ref)
+        cur = doc
+        for seg in ref[2:].split("/"):
+            if not isinstance(cur, dict) or seg not in cur:
+                return None
+            cur = cur[seg]
+        node = cur
+    return node
+
+def _props_of(doc, schema):
+    schema = _deref(doc, schema)
+    if not isinstance(schema, dict):
+        return {}
+    out = dict(schema.get("properties") or {})
+    for sub in schema.get("allOf") or []:
+        sub = _deref(doc, sub)
+        if isinstance(sub, dict):
+            out.update(sub.get("properties") or {})
+    return out
+
+
+def _load_configmap_docs():
+    """{configmap name: {key: parsed OpenAPI document}} for every JSON document."""
+    out = {}
+    for f in sorted(glob.glob("configmaps/*.yaml")):
+        cm = yaml.safe_load(open(f))
+        name = ((cm or {}).get("metadata") or {}).get("name")
+        if not name:
+            continue
+        for key, raw in (cm.get("data") or {}).items():
+            try:
+                out.setdefault(name, {})[key] = json.loads(raw)
+            except Exception:                                     # noqa: BLE001
+                pass
+    return out
+
+
 def verify_status_fields_exist_in_response_schema(errors):
     """Every additionalStatusFields path must exist in the verb's RESPONSE schema.
 
@@ -1880,31 +1924,7 @@ def verify_status_fields_exist_in_response_schema(errors):
         if cm and (cm.get("metadata") or {}).get("name"):
             cm_by_name[cm["metadata"]["name"]] = cm.get("data") or {}
 
-    def deref(doc, node, seen=None):
-        seen = seen or set()
-        while isinstance(node, dict) and "$ref" in node:
-            ref = node["$ref"]
-            if ref in seen or not ref.startswith("#/"):
-                return None
-            seen.add(ref)
-            cur = doc
-            for seg in ref[2:].split("/"):
-                if not isinstance(cur, dict) or seg not in cur:
-                    return None
-                cur = cur[seg]
-            node = cur
-        return node
-
-    def props_of(doc, schema):
-        schema = deref(doc, schema)
-        if not isinstance(schema, dict):
-            return {}
-        out = dict(schema.get("properties") or {})
-        for sub in schema.get("allOf") or []:
-            sub = deref(doc, sub)
-            if isinstance(sub, dict):
-                out.update(sub.get("properties") or {})
-        return out
+    deref, props_of = _deref, _props_of
 
     examined = 0
     for path in sorted(glob.glob("restdefinitions/**/*.yaml", recursive=True)):
@@ -2089,6 +2109,177 @@ def verify_create_absence_is_declared(errors):
         print("Checked `create` reachability across %d RestDefinitions "
               "(%d exempt by design; createApiRef and dispatch count as create)"
               % (parsed, len(lacking)))
+
+
+def verify_findby_query_params_cannot_exclude_target(errors):
+    """A findby query parameter must not name a field a write body can change.
+
+    oasgen-provider#1090: a findby query parameter whose name matches a spec field is
+    sent as a list FILTER carrying that field's value. If the field is also user-mutable
+    the filter can disagree with the target's CURRENT state and exclude the very
+    resource being looked for. findby then reports not-found, the controller takes the
+    create path, and a DUPLICATE BILLABLE resource appears. The upstream test: a findby
+    query parameter is safe to declare only when its value cannot disagree with the
+    target's current state.
+
+    A shared name alone is NOT a defect. The static signal for "can change" used here is
+    that the name is a property of the `create` or `update` verb's request body, at ANY
+    depth (properties and array items, allOf flattened, $ref cycles guarded by a seen
+    set). A shared name on a field in no write body is safe and is not reported. The walk
+    is unbounded on purpose: the one known instance sits at depth 2
+    (alertInfo.serviceTypology), and a one-level walk over the same corpus returns a
+    tidy, well-denominated, wrong zero (410 spec fields / 0 hits at depth 1, 536 / 1 at
+    depth 2, 569 / 1 from depth 3 on). Top-level names in excludedSpecFields are not
+    spec fields and are skipped.
+
+    The OpenAPI document for each verb is found by WHICH configmap document contains
+    that path+method, asserting exactly one: file names under openapi/ do not match the
+    configmap keys, and compute has two candidate documents.
+
+    UNRESOLVED IS NOT ABSENT. A missing document, an ambiguous document, a missing verb
+    or a body schema that does not resolve is its own error naming the stage, never a
+    "no defect" result.
+
+    Known instances live in KNOWN_FINDBY_FILTER_HAZARD and are REPORTED, not failed:
+    there is no local remedy (findby query parameters are pruned here, a findby cannot
+    be blinded via a Configuration, and the vendored OAS is never modified), and a
+    permanently red gate gets ignored. A kind NOT in the list fails the build, and a
+    listed kind that no longer hits is an error (a stale exemption stops guarding).
+
+    What it cannot see: a write that changes the field through a path other than the
+    create/update body (e.g. a dedicated sub-resource verb); oneOf/anyOf body branches
+    (only properties and allOf are flattened, as in the status-field check); and whether
+    oasgen actually maps the shared name at runtime. It is a static over-approximation of
+    "can disagree", not a proof that the filter is sent.
+    """
+    KNOWN_FINDBY_FILTER_HAZARD = {
+        "AlertRule": "findby GET alertRules declares query parameter serviceTypology, and "
+                     "the create/update body carries alertInfo.serviceTypology; "
+                     "oasgen-provider#1090. No local remedy exists.",
+    }
+    docs = _load_configmap_docs()
+    all_docs = [(n, k, d) for n, kd in sorted(docs.items()) for k, d in sorted(kd.items())]
+    if not all_docs:
+        errors.append("verify_findby_query_params_cannot_exclude_target loaded ZERO "
+                      "OpenAPI documents from configmaps/, so nothing was checked.")
+        return
+
+    def find_doc(kind, verb):
+        path, method = verb.get("path"), (verb.get("method") or "get").lower()
+        hits = [(n, k, d) for n, k, d in all_docs
+                if method in ((d.get("paths") or {}).get(path) or {})]
+        if len(hits) != 1:
+            errors.append("%s: %s %s matches %d configmap documents (%s), expected "
+                          "exactly 1, so its findby hazard was NOT checked"
+                          % (kind, method.upper(), path, len(hits),
+                             ", ".join("%s/%s" % (n, k) for n, k, _ in hits) or "none"))
+            return None
+        d = hits[0][2]
+        return d, d["paths"][path], d["paths"][path][method]
+
+    def query_params(doc, item, op):
+        out = {}
+        for p in (item.get("parameters") or []) + (op.get("parameters") or []):
+            p = _deref(doc, p)
+            if isinstance(p, dict) and p.get("in") == "query" and p.get("name"):
+                out[p["name"]] = p
+        return out
+
+    def body_names(doc, schema, seen, depth=0, acc=None):
+        """All property names reachable from schema, at any depth, with the depth."""
+        acc = {} if acc is None else acc
+        node = _deref(doc, schema)
+        if not isinstance(node, dict):
+            return acc
+        key = id(node)
+        if key in seen:
+            return acc
+        seen = seen | {key}
+        for name, sub in _props_of(doc, node).items():
+            acc.setdefault(name, depth + 1)
+            body_names(doc, sub, seen, depth + 1, acc)
+        body_names(doc, node.get("items"), seen, depth, acc)
+        for sub in node.get("allOf") or []:
+            body_names(doc, sub, seen, depth, acc)
+        return acc
+
+    def write_body_names(kind, verb):
+        found = find_doc(kind, verb)
+        if not found:
+            return None
+        doc, _, op = found
+        rb = _deref(doc, op.get("requestBody"))
+        if not isinstance(rb, dict):
+            return {}                      # a write verb with no body is a real "none"
+        schema = None
+        for ctype, c in (rb.get("content") or {}).items():
+            if (c or {}).get("schema"):
+                schema = c["schema"]
+                break
+        if schema is None:
+            errors.append("%s: %s %s declares a requestBody with no schema, so its "
+                          "write fields were NOT checked"
+                          % (kind, verb.get("method"), verb.get("path")))
+            return None
+        return body_names(doc, schema, frozenset())
+
+    examined_params, kinds, hits = 0, 0, {}
+    for path in sorted(glob.glob("restdefinitions/**/*.yaml", recursive=True)):
+        d = yaml.safe_load(open(path))
+        if not d or d.get("kind") != "RestDefinition":
+            continue
+        res = (d.get("spec") or {}).get("resource") or {}
+        kind = res.get("kind", path)
+        verbs = {v.get("action"): v for v in (res.get("verbsDescription") or [])}
+        fb = verbs.get("findby")
+        if not fb:
+            continue
+        found = find_doc(kind, fb)
+        if not found:
+            continue
+        kinds += 1
+        qp = query_params(found[0], found[1], found[2])
+        examined_params += len(qp)
+        excluded = set(res.get("excludedSpecFields") or [])
+        for action in ("create", "update"):
+            if action not in verbs:
+                continue
+            names = write_body_names(kind, verbs[action])
+            if names is None:
+                continue
+            for q in sorted(qp):
+                if q in names and not (names[q] == 1 and q in excluded):
+                    hits.setdefault(kind, []).append((q, action, names[q], path))
+
+    for kind, items in sorted(hits.items()):
+        detail = "; ".join("query parameter %r is a depth-%d property of the %s body"
+                           % (q, dep, act) for q, act, dep, _ in items)
+        if kind in KNOWN_FINDBY_FILTER_HAZARD:
+            print("WARNING (known, reported not failed): %s: %s. %s"
+                  % (kind, detail, KNOWN_FINDBY_FILTER_HAZARD[kind]))
+        else:
+            errors.append(
+                "%s (%s): the findby query parameter(s) share a name with a field a write "
+                "body can change -- %s. oasgen-provider#1090: that parameter is sent as a "
+                "list filter, can exclude the resource being looked for, findby reports "
+                "not-found and the controller CREATES A DUPLICATE billable resource. "
+                "Remove the parameter from findby, or add the kind to "
+                "KNOWN_FINDBY_FILTER_HAZARD with the reason if no remedy exists."
+                % (kind, items[0][3], detail))
+    for kind in sorted(set(KNOWN_FINDBY_FILTER_HAZARD) - set(hits)):
+        errors.append("%s is listed in KNOWN_FINDBY_FILTER_HAZARD but no longer hits (or "
+                      "was not examined). Remove the entry; a stale exemption exempts the "
+                      "next defect under a comment about a different resource." % kind)
+
+    if examined_params == 0 or kinds == 0:
+        errors.append("verify_findby_query_params_cannot_exclude_target examined ZERO "
+                      "findby query parameters. There were 36 kinds on 2026-12-06, so "
+                      "zero means the walk broke, not that the repository changed.")
+    else:
+        print("Examined %d findby query parameter(s) across %d kind(s): %d kind(s) with a "
+              "write-body collision (%d known)"
+              % (examined_params, kinds, len(hits),
+                 len(set(hits) & set(KNOWN_FINDBY_FILTER_HAZARD))))
 
 
 if __name__ == "__main__":
