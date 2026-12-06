@@ -1,0 +1,24 @@
+{
+  "_provenance": "SYNTHESISED, NOT CAPTURED. Shape follows tests/ga/chains/job.yaml; the two drifted values (properties.executeUntil returned as +00:00, properties.steps[0].actionUri returned with a leading slash) are the live observation recorded in the schedule/ScheduledJob row of docs/coverage.md. Every other value equals what the chain sends. Replace with a raw GET body once the live capture step exists.",
+  "metadata": {
+    "id": "fixture-job-id",
+    "name": "ga-job",
+    "location": {"value": "ITBG-Bergamo"},
+    "tags": []
+  },
+  "properties": {
+    "scheduleJobType": "Recurring",
+    "cron": "0 3 * * *",
+    "enabled": false,
+    "executeUntil": "2027-01-01T00:00:00+00:00",
+    "steps": [
+      {
+        "name": "ga-poweroff",
+        "httpVerb": "POST",
+        "resourceUri": "/projects/fixture-project/providers/Aruba.Compute/cloudServers/fixture-cs",
+        "actionUri": "/poweroff"
+      }
+    ]
+  },
+  "status": {"state": "Active"}
+}
