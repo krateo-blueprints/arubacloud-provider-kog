@@ -5,11 +5,18 @@
     python3 -I scripts/vendor_shape_probe.py --plan           # offline: what would be read
     KUBE_CONTEXT=<ctx> PROJECT=<id> python3 -I scripts/vendor_shape_probe.py     # LIVE
 
+    python3 -I scripts/vendor_shape_probe.py --render FILE    # offline: replay a saved read
+
+    The live run writes the raw rows (counts, states, reasons, divergent key names; no
+    values) to PROBE_OUT, default vendor_shape_probe_<UTC>.json in the cwd, BEFORE it renders
+    anything, and prints the path. A rendering fault therefore never costs the read.
+
     env (live run only)
       KUBE_CONTEXT      required. kubectl context holding Secret default/arubacloud-token.
       PROJECT           required. Aruba project id; substituted into URLs, never printed.
       PROBE_DEADLINE_S  optional, default 900. Kinds not reached by then are reported as
                         "could not read: deadline", never as clean.
+      PROBE_OUT         optional. Where the rows JSON goes.
       API_VERSION       optional. Overrides the api-version the document declares.
 
       exit 0  every attempted kind was read or had no resource, and at least one was read
@@ -694,6 +701,38 @@ def probe(plan, base, project, token, version_override, deadline):
     return rows
 
 
+ROWS_SCHEMA = "vendor_shape_probe.rows/1"
+
+
+def dump_rows(rows, path):
+    """Persist the raw rows BEFORE anything renders them. Counts, states, reasons, statuses
+    and the divergent key NAMES the table already prints -- never a response value, never a
+    free-form map's key names (those are counted as `open` and discarded upstream), never the
+    token. A renderer fault then costs nothing: `--render FILE` replays it."""
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump({"schema": ROWS_SCHEMA, "rows": rows}, fh, indent=1, sort_keys=True,
+                  default=lambda o: sorted(o) if isinstance(o, set) else str(o))
+    return path
+
+
+def load_rows(path):
+    doc = json.load(open(path, encoding="utf-8"))
+    if doc.get("schema") != ROWS_SCHEMA or not isinstance(doc.get("rows"), list):
+        raise ValueError("not a %s file" % ROWS_SCHEMA)
+    for r in doc["rows"]:                       # JSON turns the sweep tuples into lists
+        if r.get("sweep"):
+            r["sweep"]["rows"] = [tuple(x) for x in r["sweep"]["rows"]]
+    return doc["rows"]
+
+
+def finish(rows, plan, out_path):
+    """Dump first, render second. The dump is the only copy of an expensive read."""
+    dump_rows(rows, out_path)
+    print("rows written to %s (counts, states, reasons, key names; no values). Re-render "
+          "with: python3 -I scripts/vendor_shape_probe.py --render %s" % (out_path, out_path))
+    return report_and_exit_code(rows, plan)
+
+
 def _cell(row, key):
     if row["counts"] is None:
         return "-"
@@ -1298,7 +1337,69 @@ def self_test():
         eq("no-resource-only rc=0 | every-collection-500 rc=2 verdict-void=True"),
         [("exit always 0", {"report_and_exit_code": lambda rows, plan: 0})])
 
-    expected = 30
+    # 20 -- the guard in _cell(): print_rows() short-circuits unread rows before _cell() is
+    # ever called, so no end-to-end arm can reach it; this arm calls it directly
+    def cell_none():
+        r = {"counts": None}
+        return "%s|%s|%s|%s" % (_cell(r, "compared"), _cell(r, "absent"), _cell(r, "case"),
+                                _cell(r, "open"))
+    def _inverted_cell(row, key):
+        if row["counts"] is not None:           # the guard, inverted
+            return "-"
+        return str(len(row["counts"][key]))
+    arm("_cell() on a row with counts None renders `-` (never a number, never a crash)",
+        cell_none, eq("-|-|-|-"),
+        [("guard inverted", {"_cell": _inverted_cell})])
+
+    # 21 -- persistence: the rows are on disk BEFORE rendering, so a renderer fault is free
+    def persist():
+        import tempfile
+        plan, _ = build_plan()
+        routes = _fake_vendor(plan, "PID", {("Folder", "findby"): (200, {"values": []}),
+                                            ("Project", "findby"): (204, None)})
+
+        def handler(h):
+            st, body = routes.get(h.path.split("?")[0], (404, {}))
+            h.send_response(st)
+            h.end_headers()
+            h.wfile.write(b"" if body is None else json.dumps(body).encode())
+        srv = _Srv(handler)
+        out = os.path.join(tempfile.mkdtemp(), "rows.json")
+        try:
+            with patched(RETRIES=()):
+                rows = probe(plan, srv.base, "PID", "SELFTEST-NOT-A-TOKEN", None,
+                             time.time() + 60)
+        finally:
+            srv.close()
+        def boom(rows, plan):
+            raise TypeError("renderer fault")
+        buf = __import__("io").StringIO()
+        raised = False
+        with contextlib.redirect_stdout(buf), patched(report_and_exit_code=boom):
+            try:
+                finish(rows, plan, out)
+            except TypeError:
+                raised = True
+        on_disk = os.path.exists(out)
+        n = len(load_rows(out)) if on_disk else 0
+        raw = open(out).read() if on_disk else ""
+        # a fresh process replays it: same RESULT line as rendering the in-memory rows
+        live, replay = __import__("io").StringIO(), __import__("io").StringIO()
+        with contextlib.redirect_stdout(live):
+            report_and_exit_code(rows, plan)
+        with contextlib.redirect_stdout(replay):
+            report_and_exit_code(load_rows(out), None)
+        same = live.getvalue() == replay.getvalue()
+        clean = "ID1" not in raw and "SELFTEST-NOT-A-TOKEN" not in raw and '"raw"' not in raw
+        return "renderer raised=%s file written=%s rows=%d replay==live=%s no values/token=%s" % (
+            raised, on_disk, n, same, clean)
+    arm("rows JSON is written before rendering; a renderer fault leaves it replayable",
+        persist, eq("renderer raised=True file written=True rows=59 replay==live=True "
+                    "no values/token=True"),
+        [("render first, dump after", {"finish": lambda rows, plan, out_path: (
+            report_and_exit_code(rows, plan), dump_rows(rows, out_path))})])
+
+    expected = 32
     assert len(results) == expected, "self-test ran %d arms, expected %d: an arm was skipped" % (
         len(results), expected)
     n_ok = sum(results)
@@ -1311,6 +1412,14 @@ def self_test():
 def main(argv):
     if "--self-test" in argv:
         return self_test()
+    if "--render" in argv:
+        i = argv.index("--render")
+        try:
+            rows = load_rows(argv[i + 1])
+        except Exception as e:
+            print("VOID: cannot load rows (%s)" % type(e).__name__)
+            return 2
+        return report_and_exit_code(rows, None)
     plan, problems = build_plan()
     if problems:
         print("PRECONDITION FAILED: %d problem(s). Each is something that could not be read, "
@@ -1343,7 +1452,9 @@ def main(argv):
     print("=== vendor shape probe: %d kinds, %d attempted, %d structurally excluded  (GET only)"
           % (len(plan), sum(not e["excluded"] for e in plan),
              sum(e["excluded"] for e in plan)))
-    return report_and_exit_code(rows, plan)
+    out_path = os.environ.get("PROBE_OUT") or time.strftime(
+        "vendor_shape_probe_%Y%m%dT%H%M%SZ.json", time.gmtime())
+    return finish(rows, plan, out_path)
 
 
 if __name__ == "__main__":
