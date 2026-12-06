@@ -89,6 +89,13 @@ jobs:
         # lints and renders.
         run: python3 scripts/validate.py
 
+      - name: No responseTransform can touch a status-field-census field
+        # exit 0 disjoint / 1 intersection / 2 VOID (saw nothing to compare). The census
+        # reads declarations; a transform rewrites the body first. See the script docstring.
+        run: |
+          python3 -I scripts/check_transform_census_disjoint.py --self-test
+          python3 -I scripts/check_transform_census_disjoint.py
+
       - name: Generators are deterministic
         # The committed artefacts must be exactly what the generators produce. If
         # someone hand-edits a generated RestDefinition, the next regeneration
