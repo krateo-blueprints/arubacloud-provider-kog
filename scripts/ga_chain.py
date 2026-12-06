@@ -829,12 +829,15 @@ def _drift_explicit(kind, name, url, body, assertion):
     """
     # A screen that cannot detect a known-bad case is a function that returns false.
     # Both directions, and the oasgen#322 shape explicitly.
-    assert _subset("a", "a") and not _subset("a", "b")
-    assert _subset({"uri": "/x"}, {"uri": "/x", "id": "1"})      # api added keys: ok
-    assert not _subset({"uri": "/x"}, {})                        # oasgen#322 shape
-    assert not _subset({"uri": "/x"}, None)
-    assert _subset({"a": {"b": 1}}, {"a": {"b": 1, "c": 2}})
-    assert not _subset({"a": {"b": 1}}, {"a": {"b": 2}})
+    for _ok, _what in (
+            (_subset("a", "a") and not _subset("a", "b"), "scalar equality"),
+            (_subset({"uri": "/x"}, {"uri": "/x", "id": "1"}), "api added keys: ok"),
+            (not _subset({"uri": "/x"}, {}), "oasgen#322 shape"),
+            (not _subset({"uri": "/x"}, None), "None remote"),
+            (_subset({"a": {"b": 1}}, {"a": {"b": 1, "c": 2}}), "nested superset"),
+            (not _subset({"a": {"b": 1}}, {"a": {"b": 2}}), "nested mismatch")):
+        if not _ok:  # explicit, not assert: must survive python -O
+            raise RuntimeError(f"_subset screen cannot discriminate: {_what}")
 
     has = [k for k in ("equals", "contains") if k in (assertion or {})]
     if not assertion or "path" not in assertion or len(has) != 1:
@@ -1162,7 +1165,8 @@ def drift_line(t):
 def parse_drift_line(line):
     """Inverse of drift_line, for the self-test (shell callers parse it with sed)."""
     parts = line.split()
-    assert parts and parts[0] == "GA_DRIFT", f"not a GA_DRIFT line: {line!r}"
+    if not (parts and parts[0] == "GA_DRIFT"):
+        raise ValueError(f"not a GA_DRIFT line: {line!r}")
     return {k: int(v) for k, v in (p.split("=", 1) for p in parts[1:])}
 
 
@@ -2709,7 +2713,18 @@ class _PipeSafeStream:
         return getattr(self._s, name)
 
 
+def _refuse_under_optimize():
+    """Bare asserts are the control layer here; `python -O` / PYTHONOPTIMIZE strips them
+    and the run would exit 0 having checked nothing. A control that cannot run must not
+    report success (#205). Exits 1 (never 2: 2 means VOID elsewhere in this repo)."""
+    import sys as _s
+    if _s.flags.optimize or not __debug__:
+        _s.exit("ga_chain.py: refusing to run under python -O / PYTHONOPTIMIZE -- assert "
+                "statements are stripped, so its controls would be silently skipped")
+
+
 def main():
+    _refuse_under_optimize()
     if "--self-test" in sys.argv[1:]:
         return self_test()
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
@@ -2963,7 +2978,8 @@ def main():
             print(f"  drift {k}: {'ok' if v else ('SKIPPED' if v is None else 'FAILED')}")
         observed = [r for r in chain["resources"] if (r["kind"], r["name"]) in set(created)]
         tally = drift_tally(observed, drift_results)
-        assert drift_tally_consistent(tally), f"drift tally does not add up: {tally}"
+        if not drift_tally_consistent(tally):
+            raise RuntimeError(f"drift tally does not add up: {tally}")
         print("  drift summary: %(corrected)d corrected, %(failed)d failed, %(skipped)d skipped, "
               "%(undeclared)d undeclared (no drift: key) of %(total)d observed" % tally)
         print(drift_line(tally))

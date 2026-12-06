@@ -148,7 +148,18 @@ def broken_walk(doc, schema, *a, **kw):
     return {n: (frozenset(), False) for n in f.get("properties", {})}
 
 
+def _refuse_under_optimize():
+    """Bare asserts are the control layer here; `python -O` / PYTHONOPTIMIZE strips them
+    and the run would exit 0 having checked nothing. A control that cannot run must not
+    report success (#205). Exits 1 (never 2: 2 means VOID elsewhere in this repo)."""
+    import sys as _s
+    if _s.flags.optimize or not __debug__:
+        _s.exit("check_1177.py --self-test: refusing to run under python -O / PYTHONOPTIMIZE -- assert "
+                "statements are stripped, so its controls would be silently skipped")
+
+
 def self_test():
+    _refuse_under_optimize()
     print("-- clean run")
     rc, _ = run(verbose=False)
     assert rc == 0, "clean run exit %d" % rc

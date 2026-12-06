@@ -33,7 +33,18 @@ from providers import CONFIGMAP_PROVIDERS, PROVIDERS  # one list; see scripts/pr
 OASPATH_PATTERN = r"^(configmap:\/\/([a-z0-9-]+)\/([a-z0-9-]+)\/([a-zA-Z0-9.-_]+)|https?:\/\/\S+)$"
 
 
+def _refuse_under_optimize():
+    """Bare asserts are the control layer here; `python -O` / PYTHONOPTIMIZE strips them
+    and the run would exit 0 having checked nothing. A control that cannot run must not
+    report success (#205). Exits 1 (never 2: 2 means VOID elsewhere in this repo)."""
+    import sys as _s
+    if _s.flags.optimize or not __debug__:
+        _s.exit("validate.py: refusing to run under python -O / PYTHONOPTIMIZE -- assert "
+                "statements are stripped, so its controls would be silently skipped")
+
+
 def main():
+    _refuse_under_optimize()
     os.chdir(ROOT)
     errors = []
     verify_oas_unmodified(errors)

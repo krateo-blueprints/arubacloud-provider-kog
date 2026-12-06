@@ -109,7 +109,18 @@ def _self_test_declared_method():
     assert declared_method(doc({"c": {"type": "apiKey", "in": "cookie"}}))[0] is None
 
 
+def _refuse_under_optimize():
+    """Bare asserts are the control layer here; `python -O` / PYTHONOPTIMIZE strips them
+    and the run would exit 0 having checked nothing. A control that cannot run must not
+    report success (#205). Exits 1 (never 2: 2 means VOID elsewhere in this repo)."""
+    import sys as _s
+    if _s.flags.optimize or not __debug__:
+        _s.exit("assert_auth_crds.py: refusing to run under python -O / PYTHONOPTIMIZE -- assert "
+                "statements are stripped, so its controls would be silently skipped")
+
+
 def main():
+    _refuse_under_optimize()
     _self_test_declared_method()
     ctx = os.environ.get("KUBE_CONTEXT")
     pre = ["--context", ctx] if ctx else []

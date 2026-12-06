@@ -767,11 +767,13 @@ class FakeKube:
         self.pods, self.logs, self.calls = pods, logs, []
 
     def json(self, *args):
-        assert args[:3] == ("get", "pods", "-A"), args
+        if args[:3] != ("get", "pods", "-A"):
+            raise AssertionError(args)
         return {"items": self.pods}
 
     def run(self, *args, check=True):
-        assert args[0] == "logs"
+        if args[0] != "logs":
+            raise AssertionError(args)
         self.calls.append(args)
         pod, cont = args[3], args[args.index("-c") + 1]
         return self.logs.get((pod, cont, "--previous" in args),
@@ -798,7 +800,8 @@ def _pinned_oasgen_version():
     wf = os.path.join(HERE, "..", "..", ".github", "workflows", "validate.yaml")
     with open(wf) as f:
         m = re.search(r'^\s*OASGEN_VERSION:\s*"([0-9]+\.[0-9]+\.[0-9]+)"', f.read(), re.M)
-    assert m, f"no OASGEN_VERSION in {wf}"
+    if not m:
+        raise AssertionError(f"no OASGEN_VERSION in {wf}")
     return m.group(1)
 
 
