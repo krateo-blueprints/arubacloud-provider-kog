@@ -198,9 +198,12 @@ def derive_billable(chains_dir=CHAINS_DIR, crosscheck=True):
     return kinds
 
 
+HOLD_KINDS = ("evidence", "cost")
+
+
 def load_held(chains_dir=CHAINS_DIR):
     """Resources that exist on the account on purpose, declared by the chains' own top-level
-    `held:` block (kind, name, reason). Returns [{kind, name, reason, file, line}], where
+    `held:` block (kind, name, kind_of_hold, reason). Returns [{kind, name, reason, file, line}], where
     file:line is where the entry is declared, found by scanning the text -- not typed in.
     A held entry must be an exact literal name: a pattern here would exempt a whole class."""
     held = []
@@ -217,6 +220,10 @@ def load_held(chains_dir=CHAINS_DIR):
         for e in entries:
             ok = isinstance(e, dict) and all(isinstance(e.get(k), str) and e.get(k)
                                              for k in ("kind", "name", "reason"))
+            if ok and e.get("kind_of_hold") not in HOLD_KINDS:
+                raise SweepVoid(f"{f}: held entry {e['name']!r} needs `kind_of_hold`, one of "
+                                f"{'/'.join(HOLD_KINDS)} (required, never defaulted: got "
+                                f"{e.get('kind_of_hold')!r})")
             if not ok or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", e["name"]):
                 raise SweepVoid(f"{f}: malformed held entry {e!r} (needs literal kind, "
                                 "name and reason; no patterns)")
@@ -230,7 +237,7 @@ def load_held(chains_dir=CHAINS_DIR):
                 shown = str(pathlib.Path(f).resolve().relative_to(REPO_ROOT))
             except ValueError:
                 shown = f
-            held.append({"kind": e["kind"], "name": e["name"],
+            held.append({"kind": e["kind"], "name": e["name"], "kind_of_hold": e["kind_of_hold"],
                          "reason": " ".join(e["reason"].split()), "file": shown, "line": at})
     return held
 
@@ -490,6 +497,9 @@ def report(requested, results, allow_unattributed, out, held=()):
         w("\nHELD (exempt, NOT counted as residue -- present on purpose):")
         for kind, it, h in held_found:
             w(f"  {kind}/{it['name']}  id={it['id']}  state={it['state']}")
+            enf = ("delete_one.py refuses, no override" if h["kind_of_hold"] == "evidence"
+                   else "delete_one.py refuses unless --override-cost-hold names it")
+            w(f"    hold: {h['kind_of_hold']} ({enf})")
             w(f"    why: {h['reason']}")
             w(f"    declared at {h['file']}:{h['line']}")
     for h in held_absent:
@@ -695,7 +705,7 @@ def self_test(mutate=None):
     check("HELD (exempt" in t and f"{hv[0]['file']}:{hv[0]['line']}" in t and "RESIDUE (" not in t
           and "support case" in t, f"held output lacks reason/file:line:\n{t}")
     # the exemption is exact: another fixture beside it is still residue
-    wh[PRV + "Aruba.Storage/images"] = [_item("ga-image", "img1")]
+    wh[PRV + "Aruba.Storage/images"] = [_item("ga-unheld-image", "img1")]
     res, _ = _run(billable, defs, wh)
     check(report(billable, res, False, io.StringIO(), held) == 1, "held swallowed a different resource")
     # two same-named resources cannot be told apart: neither is exempt
@@ -713,13 +723,56 @@ def self_test(mutate=None):
     import tempfile as _tf
     with _tf.TemporaryDirectory() as td:
         for bad in ("  - {kind: BlockStorage, name: 'ga-*', reason: x}",
-                    "  - {kind: BlockStorage, name: ga-a}"):
+                    "  - {kind: BlockStorage, name: ga-a}",
+                    "  - {kind: BlockStorage, name: ga-a, reason: x}",           # no kind_of_hold
+                    "  - {kind: BlockStorage, name: ga-a, reason: x, kind_of_hold: soft}"):
             pathlib.Path(td, "h.yaml").write_text("held:\n" + bad + "\nresources: []\n")
             try:
                 load_held(td)
             except SweepVoid:
                 continue
             check(False, f"held entry accepted: {bad}")
+
+    # 5b2. a MULTI-item held block: every entry is parsed, located and reported (a loader
+    # that stops after the first entry would pass 5b, which holds a single item per file)
+    def multi_arm(loader):
+        import tempfile as _tf2
+        with _tf2.TemporaryDirectory() as td:
+            pathlib.Path(td, "m.yaml").write_text(
+                "name: m\nheld:\n- kind: Image\n  name: ga-m-one\n  kind_of_hold: cost\n  reason: first\n"
+                "- kind: Image\n  name: ga-m-two\n  kind_of_hold: evidence\n  reason: second\nresources: []\n")
+            mh = loader(td)
+        check([h["name"] for h in mh] == ["ga-m-one", "ga-m-two"],
+              f"multi-item held block did not yield both entries: {mh}")
+        check([h["line"] for h in mh] == [4, 8], f"multi-item held file:line wrong: {mh}")
+        wi = {k: list(v) for k, v in empty.items()}
+        wi[PRV + "Aruba.Storage/images"] = [_item("ga-m-one", "i1"), _item("ga-m-two", "i2")]
+        res, _ = _run(billable, defs, wi)
+        buf = io.StringIO()
+        check(report(billable, res, False, buf, mh) == 0,
+              f"two held items failed the run:\n{buf.getvalue()}")
+        t = buf.getvalue()
+        check("Image/ga-m-one" in t and "Image/ga-m-two" in t and "why: first" in t
+              and "why: second" in t, f"both held entries must be reported with reasons:\n{t}")
+
+    def load_held_first_only(chains_dir):             # PLANT: handles only the first entry
+        return [load_held(chains_dir)[0]]
+
+    multi_arm(load_held_first_only if mutate == "held-multi" else load_held)
+    try:
+        multi_arm(load_held_first_only)
+        caught = False
+    except ControlFailure:
+        caught = True
+    check(caught, "PLANT NOT CAUGHT: a loader reading only the first held entry passed")
+    # the real chains hold both fixture Images, each with a cost-hold reason
+    rn = {h["name"]: h for h in held if h["kind"] == "Image"}
+    check(set(rn) == {"ga-chain-image", "ga-image"}, f"real chains' held Images: {sorted(rn)}")
+    check(all(h["kind_of_hold"] == "cost" for h in rn.values()),
+          "the real Image holds are not declared kind_of_hold: cost")
+    check(hv[0]["kind_of_hold"] == "evidence", "ga-bpa-vol is not declared kind_of_hold: evidence")
+    check(all("COST HOLD" in h["reason"] and "billable" in h["reason"] for h in rn.values()),
+          "an Image hold reason lost its cost-hold wording")
 
     # 5c. summary-table annotation: a kind whose only fixture-named item is HELD reads HELD
     def held_mark_arm():
@@ -731,7 +784,7 @@ def self_test(mutate=None):
         row = [ln for ln in b.getvalue().splitlines() if ln.startswith("  BlockStorage ")]
         check(len(row) == 1 and row[0].endswith("<-- HELD") and "RESIDUE" not in row[0],
               f"a held-only kind is not annotated HELD: {row}")
-        wm[PRV + "Aruba.Storage/images"] = [_item("ga-image", "img1")]
+        wm[PRV + "Aruba.Storage/images"] = [_item("ga-unheld-image", "img1")]
         rm, _ = _run(billable, defs, wm)
         b = io.StringIO()
         report(billable, rm, False, b, held)
@@ -881,7 +934,7 @@ def self_test(mutate=None):
     # 9. redirects are refused (the Authorization header must not follow one)
     check(_NoRedirect().redirect_request(None, None, 302, "", {}, "http://evil/") is None,
           "a redirect would be followed with the Authorization header")
-    print("self-test OK: split, residue at depth, held exemption, HELD annotation, method-exercised report, UNCHECKED, paging, drop plant, parser plant, "
+    print("self-test OK: split, residue at depth, held exemption, multi-item held, HELD annotation, method-exercised report, UNCHECKED, paging, drop plant, parser plant, "
           "zero-subject voids")
     return 0
 
@@ -908,7 +961,7 @@ def main(argv=None):
     _refuse_under_optimize()
     ap = argparse.ArgumentParser(description="read-only sweep of billable residue")
     ap.add_argument("--self-test", action="store_true")
-    ap.add_argument("--self-test-mutate", choices=["reconcile", "crosscheck", "held-mark", "subs-count"],
+    ap.add_argument("--self-test-mutate", choices=["reconcile", "crosscheck", "held-mark", "held-multi", "subs-count"],
                     help="disable one control; the self-test must then FAIL")
     ap.add_argument("--allow-unattributed", action="store_true")
     ap.add_argument("--include-nonbillable", action="store_true")
