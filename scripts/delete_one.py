@@ -12,10 +12,12 @@ billable resources first. This one creates and updates nothing; its only mutatio
 single DELETE, and only when --delete is given.
 
 THE GUARDS, all checked before any DELETE is sent:
-  * A resource the chains declare `held:` (tests/ga/chains/*.yaml) is refused OUTRIGHT,
+  * A resource the chains declare `held:` (tests/ga/chains/*.yaml) is refused,
     before any request, naming the file and line that holds it. The name guard below would
     pass for it -- the name genuinely matches -- so this is a separate refusal. Today:
-    BlockStorage ga-bpa-vol (live evidence under an open Aruba support case).
+    BlockStorage ga-bpa-vol (kind_of_hold: evidence -- no override of any kind). A
+    `kind_of_hold: cost` entry (the fixture Images) is refused by default and proceeds only
+    with `--override-cost-hold <its exact name>`, which prints its reason and file:line.
   * --kind must be an exact kind name with a project-level collection and a declared
     delete verb. Child kinds (needing a parent id) are refused: no wildcard, no
     "every X", no prefix. Nothing here takes a pattern.
@@ -91,18 +93,33 @@ def _state(item):
     return (item.get("status") or {}).get("state") or (item.get("properties") or {}).get("state")
 
 
-def check_held(kind, name, held):
+def check_held(kind, name, held, override=None, notes=None):
+    """Refuse a held target. kind_of_hold=evidence is refused with NO override. A cost hold is
+    refused unless `override` equals the held entry's own name (the flag names the resource,
+    so it cannot authorise a different or future hold); then the reason and file:line are
+    appended to `notes` for the caller to print."""
     for h in held:
         if h["kind"] == kind and h["name"] == name:
-            raise Refused(f"HELD: {kind} {name!r} is declared held at {h['file']}:{h['line']} "
-                          f"-- {h['reason']}. Not deletable with this tool; remove the "
-                          "declaration first, deliberately, if that is really intended.")
+            where = f"{h['file']}:{h['line']}"
+            if h["kind_of_hold"] == "cost" and override == h["name"]:
+                if notes is not None:
+                    notes.append(f"OVERRIDING COST HOLD on {kind} {name!r} (declared at "
+                                 f"{where}): {h['reason']}")
+                continue
+            if h["kind_of_hold"] == "cost":
+                how = (f"Refused by default; re-run with --override-cost-hold {name} to proceed "
+                       "(the flag must name this exact resource).")
+            else:
+                how = ("EVIDENCE hold: no flag overrides it. Change the declaration "
+                       "deliberately, and explain it in the diff, if that is really intended.")
+            raise Refused(f"HELD ({h['kind_of_hold']}): {kind} {name!r} is declared held at "
+                          f"{where} -- {h['reason']}. {how}")
 
 
-def plan(kind, rid, name, defs, project, fetch, guard_name=True, held=(), guard_held=True):
+def plan(kind, rid, name, defs, project, fetch, guard_name=True, held=(), guard_held=True, override=None, notes=None):
     """Validate + re-fetch. Returns (item, url) or raises Refused. Sends GETs only."""
     if guard_held:
-        check_held(kind, name, held)             # before any request
+        check_held(kind, name, held, override, notes)   # before any request
     if not isinstance(kind, str) or not kind or not re.fullmatch(r"[A-Za-z]+", kind):
         raise Refused(f"--kind {kind!r} is not a single exact kind name")
     if not isinstance(rid, str) or not ID_OK.fullmatch(rid):
@@ -122,7 +139,7 @@ def plan(kind, rid, name, defs, project, fetch, guard_name=True, held=(), guard_
                       "or it cannot be proven to be the intended target")
     got_id, got_name = _ident(body)
     if guard_held:
-        check_held(kind, got_name, held)         # the id may name a held resource
+        check_held(kind, got_name, held, override, notes)  # the id may name a held resource
     if got_id != rid:
         raise Refused(f"re-fetched id {got_id!r} != requested {rid!r}")
     if guard_name and got_name != name:
@@ -142,13 +159,17 @@ def plan(kind, rid, name, defs, project, fetch, guard_name=True, held=(), guard_
 
 
 def execute(kind, rid, name, defs, project, fetch, delete_fn, do_delete, out,
-            guard_name=True, sleep=time.sleep, held=(), guard_held=True):
+            guard_name=True, sleep=time.sleep, held=(), guard_held=True, override=None):
     w = lambda s: print(s, file=out)
+    notes = []
     try:
-        item, url, (got_id, got_name) = plan(kind, rid, name, defs, project, fetch, guard_name, held, guard_held)
+        item, url, (got_id, got_name) = plan(kind, rid, name, defs, project, fetch, guard_name,
+                                             held, guard_held, override, notes)
     except Refused as e:
         w(f"REFUSED: {e}")
         return 1
+    for n in dict.fromkeys(notes):
+        w(n)
     desc = f"{kind}  name={got_name}  id={got_id}  state={_state(item)}"
     if not do_delete:
         w(f"DRY-RUN -- would DELETE: {desc}")
@@ -192,17 +213,18 @@ def self_test(mutate=None):
     SECRET = "SECRET-TOKEN-VALUE-123"
 
     class World:
-        def __init__(self, items, delete_code=202, gone_after_delete=True):
+        def __init__(self, items, delete_code=202, gone_after_delete=True, base=None):
+            self.base = base or coll
             self.items = {i["metadata"]["id"]: i for i in items}
             self.log, self.delete_code, self.gone = [], delete_code, gone_after_delete
 
         def fetch(self, pathq):
             path, _, q = pathq.partition("?")
             self.log.append(("GET", path))
-            if path == coll:
+            if path == self.base:
                 return 200, {"values": list(self.items.values()), "total": len(self.items)}
             rid = path.rsplit("/", 1)[-1]
-            if path.startswith(coll + "/") and rid in self.items:
+            if path.startswith(self.base + "/") and rid in self.items:
                 return 200, self.items[rid]
             return 404, None
 
@@ -257,6 +279,68 @@ def self_test(mutate=None):
     w = World([vol("ga-test-vol")])
     rc, text = go(w, do_delete=True)
     ck(rc == 0 and len(w.deletes()) == 1, f"held entry blocked an unrelated delete: {text}")
+
+    # HOLD KINDS. Subjects are the REAL declarations: ga-bpa-vol (evidence) and ga-image (cost),
+    # so every control traverses the code path a real delete takes. The fake delete records a
+    # request instead of sending one; "proceeds" means a DELETE reached the fake.
+    imgcoll = f"/projects/{P}/providers/Aruba.Storage/images"
+    IMG = "6ae04d3e984f54e9730dfce5"
+    gi = [h for h in held if (h["kind"], h["name"]) == ("Image", "ga-image")]
+    ck(len(gi) == 1 and gi[0]["kind_of_hold"] == "cost", f"ga-image is not a declared cost hold: {gi}")
+    ck(hv[0]["kind_of_hold"] == "evidence", f"ga-bpa-vol is not a declared evidence hold: {hv}")
+
+    def evidence_plant(kind, name, held, override=None, notes=None):   # PLANT: override beats evidence
+        h2 = [dict(h, kind_of_hold="cost") for h in held]
+        return _real_check_held(kind, name, h2, override, notes)
+
+    def hold_arm():
+        # evidence: refused even with the override flag present and correctly spelled
+        w = World([vol("ga-bpa-vol")])
+        rc, text = go(w, name="ga-bpa-vol", do_delete=True, override="ga-bpa-vol")
+        ck(rc == 1 and not w.log and "no flag overrides" in text,
+           f"evidence hold honoured an override: rc={rc} requests={w.log} {text}")
+        # ... by id under another name, and with the name guard off
+        w = World([vol("ga-bpa-vol")])
+        rc, text = go(w, name="ga-x", do_delete=True, override="ga-bpa-vol")
+        ck(rc == 1 and not w.deletes(), f"evidence hold deleted by id with override: {text}")
+        rc, text = go(w, name="ga-x", do_delete=True, override="ga-bpa-vol", guard_name=False)
+        ck(rc == 1 and not w.deletes(), f"evidence hold deleted with name guard off: {text}")
+        # cost: refused without the flag, before any request
+        w = World([vol("ga-image", IMG)], base=imgcoll)
+        rc, text = go(w, kind="Image", rid=IMG, name="ga-image", do_delete=True)
+        ck(rc == 1 and not w.log and "--override-cost-hold ga-image" in text,
+           f"cost hold not refused by default: rc={rc} requests={w.log} {text}")
+        # cost: a flag naming a DIFFERENT resource does not authorise the target
+        for other in ("ga-chain-image", "ga-bpa-vol", "ga-imag", ""):
+            w = World([vol("ga-image", IMG)], base=imgcoll)
+            rc, text = go(w, kind="Image", rid=IMG, name="ga-image", do_delete=True, override=other)
+            ck(rc == 1 and not w.deletes(), f"override {other!r} authorised ga-image: {text}")
+        # cost: the exact flag proceeds as far as issuing the DELETE, and says what it overrode
+        w = World([vol("ga-image", IMG)], base=imgcoll)
+        rc, text = go(w, kind="Image", rid=IMG, name="ga-image", do_delete=True, override="ga-image")
+        ck(rc == 0 and w.deletes() == [("DELETE", f"{imgcoll}/{IMG}")]
+           and "OVERRIDING COST HOLD" in text and f"{gi[0]['file']}:{gi[0]['line']}" in text
+           and "COST HOLD, not evidence" in text, f"override did not proceed visibly: rc={rc} {w.log} {text}")
+        # the flag does not widen: an unrelated Image of another name is unaffected either way
+        w = World([vol("ga-other-image", IMG)], base=imgcoll)
+        rc, text = go(w, kind="Image", rid=IMG, name="ga-other-image", do_delete=True, override="ga-image")
+        ck(rc == 0 and len(w.deletes()) == 1, f"flag broke an unheld delete: {text}")
+
+    _real_check_held = check_held
+    if mutate == "evidence-override":
+        globals()["check_held"] = evidence_plant
+    try:
+        hold_arm()
+        globals()["check_held"] = evidence_plant
+        try:
+            hold_arm()
+            caught = False
+        except ac.ControlFailure:
+            caught = True
+        ck(caught, "PLANT NOT CAUGHT: an evidence hold that honours --override-cost-hold passed")
+    finally:
+        globals()["check_held"] = _real_check_held
+
 
     # PLANT: re-fetched name differs from the caller's expected name -> hard error, no delete
     w = World([vol("ga-image-keepme")])
@@ -341,7 +425,7 @@ def self_test(mutate=None):
         ac._OPENER = real
     ck(code == 0 and err.getvalue() and SECRET not in err.getvalue(),
        f"transport failure: code={code} stderr={err.getvalue()!r}")
-    print("self-test OK: dry-run, single delete, held refusal, wrong-name plant, id typo, duplicate name, "
+    print("self-test OK: dry-run, single delete, held refusal, evidence/cost hold kinds, wrong-name plant, id typo, duplicate name, "
           "unreadable listing, wildcard/prefix/child refusals, vendor refusal, unconfirmed")
     return 0
 
@@ -353,8 +437,11 @@ def main(argv=None):
     ap.add_argument("--id")
     ap.add_argument("--name")
     ap.add_argument("--delete", action="store_true", help="actually delete (default: dry-run)")
+    ap.add_argument("--override-cost-hold", metavar="NAME",
+                    help="proceed on a `kind_of_hold: cost` resource; NAME must equal the "
+                         "target's name. Never overrides an `evidence` hold.")
     ap.add_argument("--self-test", action="store_true")
-    ap.add_argument("--self-test-mutate", choices=["name-guard", "held-guard"],
+    ap.add_argument("--self-test-mutate", choices=["name-guard", "held-guard", "evidence-override"],
                     help="disable one control; the self-test must then FAIL")
     a = ap.parse_args(argv)
     try:
@@ -377,7 +464,8 @@ def main(argv=None):
         tok = ac.get_token()
         return execute(a.kind, a.id, a.name, defs, project,
                        lambda p: ac.http("GET", p, tok),
-                       lambda p: ac.http("DELETE", p, tok)[0], a.delete, sys.stdout, held=ac.load_held())
+                       lambda p: ac.http("DELETE", p, tok)[0], a.delete, sys.stdout, held=ac.load_held(),
+                       override=a.override_cost_hold)
     except ac.SweepVoid as e:
         print(f"VOID: {e}", file=sys.stderr)
         return 2

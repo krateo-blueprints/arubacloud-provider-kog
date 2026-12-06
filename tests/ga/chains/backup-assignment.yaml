@@ -99,6 +99,7 @@ residue:
 held:
   - kind: BlockStorage
     name: ga-bpa-vol
+    kind_of_hold: evidence
     reason: live evidence under an open Aruba support case (wedged assignment ga-bpa-b);
       an earlier force-delete of its volume already confounded ga-bpa
 resources:

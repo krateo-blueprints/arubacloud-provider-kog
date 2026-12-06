@@ -198,9 +198,12 @@ def derive_billable(chains_dir=CHAINS_DIR, crosscheck=True):
     return kinds
 
 
+HOLD_KINDS = ("evidence", "cost")
+
+
 def load_held(chains_dir=CHAINS_DIR):
     """Resources that exist on the account on purpose, declared by the chains' own top-level
-    `held:` block (kind, name, reason). Returns [{kind, name, reason, file, line}], where
+    `held:` block (kind, name, kind_of_hold, reason). Returns [{kind, name, reason, file, line}], where
     file:line is where the entry is declared, found by scanning the text -- not typed in.
     A held entry must be an exact literal name: a pattern here would exempt a whole class."""
     held = []
@@ -217,6 +220,10 @@ def load_held(chains_dir=CHAINS_DIR):
         for e in entries:
             ok = isinstance(e, dict) and all(isinstance(e.get(k), str) and e.get(k)
                                              for k in ("kind", "name", "reason"))
+            if ok and e.get("kind_of_hold") not in HOLD_KINDS:
+                raise SweepVoid(f"{f}: held entry {e['name']!r} needs `kind_of_hold`, one of "
+                                f"{'/'.join(HOLD_KINDS)} (required, never defaulted: got "
+                                f"{e.get('kind_of_hold')!r})")
             if not ok or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", e["name"]):
                 raise SweepVoid(f"{f}: malformed held entry {e!r} (needs literal kind, "
                                 "name and reason; no patterns)")
@@ -230,7 +237,7 @@ def load_held(chains_dir=CHAINS_DIR):
                 shown = str(pathlib.Path(f).resolve().relative_to(REPO_ROOT))
             except ValueError:
                 shown = f
-            held.append({"kind": e["kind"], "name": e["name"],
+            held.append({"kind": e["kind"], "name": e["name"], "kind_of_hold": e["kind_of_hold"],
                          "reason": " ".join(e["reason"].split()), "file": shown, "line": at})
     return held
 
@@ -490,6 +497,9 @@ def report(requested, results, allow_unattributed, out, held=()):
         w("\nHELD (exempt, NOT counted as residue -- present on purpose):")
         for kind, it, h in held_found:
             w(f"  {kind}/{it['name']}  id={it['id']}  state={it['state']}")
+            enf = ("delete_one.py refuses, no override" if h["kind_of_hold"] == "evidence"
+                   else "delete_one.py refuses unless --override-cost-hold names it")
+            w(f"    hold: {h['kind_of_hold']} ({enf})")
             w(f"    why: {h['reason']}")
             w(f"    declared at {h['file']}:{h['line']}")
     for h in held_absent:
@@ -713,7 +723,9 @@ def self_test(mutate=None):
     import tempfile as _tf
     with _tf.TemporaryDirectory() as td:
         for bad in ("  - {kind: BlockStorage, name: 'ga-*', reason: x}",
-                    "  - {kind: BlockStorage, name: ga-a}"):
+                    "  - {kind: BlockStorage, name: ga-a}",
+                    "  - {kind: BlockStorage, name: ga-a, reason: x}",           # no kind_of_hold
+                    "  - {kind: BlockStorage, name: ga-a, reason: x, kind_of_hold: soft}"):
             pathlib.Path(td, "h.yaml").write_text("held:\n" + bad + "\nresources: []\n")
             try:
                 load_held(td)
@@ -727,12 +739,12 @@ def self_test(mutate=None):
         import tempfile as _tf2
         with _tf2.TemporaryDirectory() as td:
             pathlib.Path(td, "m.yaml").write_text(
-                "name: m\nheld:\n- kind: Image\n  name: ga-m-one\n  reason: first\n"
-                "- kind: Image\n  name: ga-m-two\n  reason: second\nresources: []\n")
+                "name: m\nheld:\n- kind: Image\n  name: ga-m-one\n  kind_of_hold: cost\n  reason: first\n"
+                "- kind: Image\n  name: ga-m-two\n  kind_of_hold: evidence\n  reason: second\nresources: []\n")
             mh = loader(td)
         check([h["name"] for h in mh] == ["ga-m-one", "ga-m-two"],
               f"multi-item held block did not yield both entries: {mh}")
-        check([h["line"] for h in mh] == [4, 7], f"multi-item held file:line wrong: {mh}")
+        check([h["line"] for h in mh] == [4, 8], f"multi-item held file:line wrong: {mh}")
         wi = {k: list(v) for k, v in empty.items()}
         wi[PRV + "Aruba.Storage/images"] = [_item("ga-m-one", "i1"), _item("ga-m-two", "i2")]
         res, _ = _run(billable, defs, wi)
@@ -756,6 +768,9 @@ def self_test(mutate=None):
     # the real chains hold both fixture Images, each with a cost-hold reason
     rn = {h["name"]: h for h in held if h["kind"] == "Image"}
     check(set(rn) == {"ga-chain-image", "ga-image"}, f"real chains' held Images: {sorted(rn)}")
+    check(all(h["kind_of_hold"] == "cost" for h in rn.values()),
+          "the real Image holds are not declared kind_of_hold: cost")
+    check(hv[0]["kind_of_hold"] == "evidence", "ga-bpa-vol is not declared kind_of_hold: evidence")
     check(all("COST HOLD" in h["reason"] and "billable" in h["reason"] for h in rn.values()),
           "an Image hold reason lost its cost-hold wording")
 
