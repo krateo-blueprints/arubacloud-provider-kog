@@ -33,6 +33,28 @@ vars:
 residue:
 - /projects/${PROJECT}/providers/Aruba.Storage/blockStorages
 - /projects/${PROJECT}/providers/Aruba.Storage/images
+# HELD: two Images that exist on the account ON PURPOSE (see the `held:` block in
+# backup-assignment.yaml for the mechanics: scripts/account_check.py lists them with this
+# reason and file:line instead of counting residue, and scripts/delete_one.py refuses to
+# delete them). This is a COST hold, not an evidence hold. Nothing depends on these two
+# Images: this chain would recreate them, so deleting them breaks nothing. The only
+# reason to keep them is that rebuilding an Image is a billable build, and that was
+# chosen over paying it again. `ga-image` is the 2026-10-27 probe's Image, not created
+# by any chain; `ga-chain-image` is this chain's own resource name, so a run of this
+# chain while it is held will collide with it.
+held:
+- kind: Image
+  name: ga-chain-image
+  reason: COST HOLD, not evidence and not a dependency (nothing needs it; this chain
+    would recreate it). Kept because deleting it means paying for another billable
+    Image build, and that was chosen over paying again. It is Active and billable, so
+    it keeps costing money for as long as it is held.
+- kind: Image
+  name: ga-image
+  reason: COST HOLD, not evidence and not a dependency (nothing needs it; the chain
+    would recreate it). Kept because deleting it means paying for another billable
+    Image build, and that was chosen over paying again. It is Active and billable, so
+    it keeps costing money for as long as it is held.
 resources:
 - kind: BlockStorage
   name: ga-chain-img-vol
