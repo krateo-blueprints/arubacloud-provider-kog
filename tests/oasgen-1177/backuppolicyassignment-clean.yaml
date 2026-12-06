@@ -1,0 +1,60 @@
+# Fixture for oasgen-provider#1177 -- NEGATIVE case: every additionalStatusFields key is
+# reachable from the get response schema, so the renderer MUST NOT warn. Without this half
+# the positive case passes against a renderer that warns about everything.
+# A copy of restdefinitions/schedule/backuppolicyassignment.yaml with only
+# additionalStatusFields (and metadata.name) changed.
+apiVersion: ogen.krateo.io/v1alpha1
+kind: RestDefinition
+metadata:
+  name: fixture-1177-clean
+spec:
+  oasPath: configmap://krateo-system/arubacloud-schedule-openapi/schedule.json
+  resourceGroup: arubacloud.ogen.krateo.io
+  resource:
+    kind: BackupPolicyAssignment
+    identifiers:
+    - metadata.name
+    additionalStatusFields:
+    - properties.backupPolicy
+    - metadata.id
+    - status.failureReason
+    - status.error
+    excludedSpecFields:
+    - filter
+    - id
+    - limit
+    - offset
+    - projection
+    - sort
+    verbsDescription:
+    - action: findby
+      method: GET
+      path: /projects/{projectId}/providers/Aruba.Schedule/backupPolicyAssignments
+    - action: get
+      method: GET
+      path: /projects/{projectId}/providers/Aruba.Schedule/backupPolicyAssignments/{id}
+      requestFieldMapping:
+      - inPath: id
+        inCustomResource: status.metadata.id
+    - action: create
+      method: POST
+      path: /projects/{projectId}/providers/Aruba.Schedule/backupPolicyAssignments
+    - action: update
+      method: PUT
+      path: /projects/{projectId}/providers/Aruba.Schedule/backupPolicyAssignments/{id}
+      requestFieldMapping:
+      - inPath: id
+        inCustomResource: status.metadata.id
+    - action: delete
+      method: DELETE
+      path: /projects/{projectId}/providers/Aruba.Schedule/backupPolicyAssignments/{id}
+      requestFieldMapping:
+      - inPath: id
+        inCustomResource: status.metadata.id
+    configurationFields:
+    - fromOpenAPI:
+        name: api-version
+        in: query
+      fromRestDefinition:
+        actions:
+        - '*'
