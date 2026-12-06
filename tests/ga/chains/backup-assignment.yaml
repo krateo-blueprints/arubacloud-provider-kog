@@ -90,6 +90,17 @@ residue:
   - /projects/${PROJECT}/providers/Aruba.Schedule/backupPolicies
   - /projects/${PROJECT}/providers/Aruba.Schedule/backupPolicyAssignments
   - /projects/${PROJECT}/providers/Aruba.Storage/blockStorages
+# HELD: resources that exist on the account ON PURPOSE and must not be swept or deleted.
+# scripts/account_check.py reads this block (it prints the held entry, its reason and this
+# file:line, and does not count it as residue) and scripts/delete_one.py refuses to delete
+# anything named here. See the header above ("do not delete `ga-bpa-vol`") and
+# docs/coverage.md / docs/live-cluster-test.md: this volume is live evidence under an open
+# Aruba support case, and it was force-deleted once before, which confounded `ga-bpa`.
+held:
+  - kind: BlockStorage
+    name: ga-bpa-vol
+    reason: live evidence under an open Aruba support case (wedged assignment ga-bpa-b);
+      an earlier force-delete of its volume already confounded ga-bpa
 resources:
   - kind: BlockStorage
     name: ga-bpa-vol-c

@@ -12,6 +12,10 @@ billable resources first. This one creates and updates nothing; its only mutatio
 single DELETE, and only when --delete is given.
 
 THE GUARDS, all checked before any DELETE is sent:
+  * A resource the chains declare `held:` (tests/ga/chains/*.yaml) is refused OUTRIGHT,
+    before any request, naming the file and line that holds it. The name guard below would
+    pass for it -- the name genuinely matches -- so this is a separate refusal. Today:
+    BlockStorage ga-bpa-vol (live evidence under an open Aruba support case).
   * --kind must be an exact kind name with a project-level collection and a declared
     delete verb. Child kinds (needing a parent id) are refused: no wildcard, no
     "every X", no prefix. Nothing here takes a pattern.
@@ -87,8 +91,18 @@ def _state(item):
     return (item.get("status") or {}).get("state") or (item.get("properties") or {}).get("state")
 
 
-def plan(kind, rid, name, defs, project, fetch, guard_name=True):
+def check_held(kind, name, held):
+    for h in held:
+        if h["kind"] == kind and h["name"] == name:
+            raise Refused(f"HELD: {kind} {name!r} is declared held at {h['file']}:{h['line']} "
+                          f"-- {h['reason']}. Not deletable with this tool; remove the "
+                          "declaration first, deliberately, if that is really intended.")
+
+
+def plan(kind, rid, name, defs, project, fetch, guard_name=True, held=(), guard_held=True):
     """Validate + re-fetch. Returns (item, url) or raises Refused. Sends GETs only."""
+    if guard_held:
+        check_held(kind, name, held)             # before any request
     if not isinstance(kind, str) or not kind or not re.fullmatch(r"[A-Za-z]+", kind):
         raise Refused(f"--kind {kind!r} is not a single exact kind name")
     if not isinstance(rid, str) or not ID_OK.fullmatch(rid):
@@ -107,6 +121,8 @@ def plan(kind, rid, name, defs, project, fetch, guard_name=True):
         raise Refused(f"re-fetch of {kind} {rid} answered HTTP {code}: nothing to delete, "
                       "or it cannot be proven to be the intended target")
     got_id, got_name = _ident(body)
+    if guard_held:
+        check_held(kind, got_name, held)         # the id may name a held resource
     if got_id != rid:
         raise Refused(f"re-fetched id {got_id!r} != requested {rid!r}")
     if guard_name and got_name != name:
@@ -126,10 +142,10 @@ def plan(kind, rid, name, defs, project, fetch, guard_name=True):
 
 
 def execute(kind, rid, name, defs, project, fetch, delete_fn, do_delete, out,
-            guard_name=True, sleep=time.sleep):
+            guard_name=True, sleep=time.sleep, held=(), guard_held=True):
     w = lambda s: print(s, file=out)
     try:
-        item, url, (got_id, got_name) = plan(kind, rid, name, defs, project, fetch, guard_name)
+        item, url, (got_id, got_name) = plan(kind, rid, name, defs, project, fetch, guard_name, held, guard_held)
     except Refused as e:
         w(f"REFUSED: {e}")
         return 1
@@ -164,6 +180,9 @@ def self_test(mutate=None):
     ck = ac.check
     defs = ac.load_defs()
     tg = targets(defs)
+    held = ac.load_held()
+    hv = [h for h in held if (h["kind"], h["name"]) == ("BlockStorage", "ga-bpa-vol")]
+    ck(len(hv) == 1, f"the real chains do not hold ga-bpa-vol: {held}")
     ck("BlockStorage" in tg and "Image" in tg, f"BlockStorage/Image are not targetable: {sorted(tg)}")
     ck(all(k not in tg for k in ("Key", "Kmip", "Grant", "VpcPeeringRoute")),
        "a child kind is targetable")
@@ -199,25 +218,45 @@ def self_test(mutate=None):
     def vol(name, id_=RID, state="NotUsed"):
         return {"metadata": {"name": name, "id": id_}, "status": {"state": state}}
 
-    def go(world, kind="BlockStorage", rid=RID, name="ga-bpa-vol", do_delete=False, **kw):
+    def go(world, kind="BlockStorage", rid=RID, name="ga-test-vol", do_delete=False, **kw):
         out = io.StringIO()
+        kw.setdefault("held", held)
         rc = execute(kind, rid, name, defs, P, world.fetch, world.delete, do_delete, out,
                      sleep=lambda s: None, **kw)
         return rc, out.getvalue()
 
     # dry-run: prints exactly the target, sends no DELETE
-    w = World([vol("ga-bpa-vol"), vol("ga-other", "aaaaaaaaaaaaaaaaaaaaaaaa")])
+    w = World([vol("ga-test-vol"), vol("ga-other", "aaaaaaaaaaaaaaaaaaaaaaaa")])
     rc, text = go(w)
     ck(rc == 0 and not w.deletes(), f"dry-run rc={rc} deletes={w.deletes()}")
-    ck(all(s in text for s in ("BlockStorage", "ga-bpa-vol", RID, "NotUsed", "DRY-RUN")), text)
+    ck(all(s in text for s in ("BlockStorage", "ga-test-vol", RID, "NotUsed", "DRY-RUN")), text)
     ck(len(w.items) == 2, "dry-run changed the world")
 
     # explicit delete: exactly one DELETE, to exactly the target URL, then verified gone
-    w = World([vol("ga-bpa-vol"), vol("ga-other", "aaaaaaaaaaaaaaaaaaaaaaaa")])
+    w = World([vol("ga-test-vol"), vol("ga-other", "aaaaaaaaaaaaaaaaaaaaaaaa")])
     rc, text = go(w, do_delete=True)
     ck(rc == 0 and w.deletes() == [("DELETE", f"{coll}/{RID}")] and "VERIFIED GONE" in text,
        f"delete rc={rc} {w.deletes()} {text}")
     ck(list(w.items) == ["aaaaaaaaaaaaaaaaaaaaaaaa"], "the wrong item was removed")
+
+    # HELD: ga-bpa-vol, exact name + exact id + --delete: refused BEFORE any request, naming
+    # the holding file:line. The name matches, so the name guard alone would have deleted it.
+    w = World([vol("ga-bpa-vol")])
+    rc, text = go(w, name="ga-bpa-vol", do_delete=True, guard_held=(mutate != "held-guard"))
+    ck(rc == 1 and not w.deletes() and not w.log and "HELD" in text
+       and f"{hv[0]['file']}:{hv[0]['line']}" in text,
+       f"PLANT NOT CAUGHT: held resource rc={rc} requests={w.log} {text}")
+    # held by id: the caller states some other name, the id is the held volume's
+    w = World([vol("ga-bpa-vol")])
+    rc, text = go(w, name="ga-test-vol", do_delete=True)
+    ck(rc == 1 and not w.deletes(), f"held id under another name was deleted: {text}")
+    rc, text = go(w, name="ga-test-vol", do_delete=True, guard_name=False)
+    ck(rc == 1 and not w.deletes() and "HELD" in text,
+       f"with the name guard off the held-by-id check did not hold: {text}")
+    # a held kind+name does not block a differently-named resource of the same kind
+    w = World([vol("ga-test-vol")])
+    rc, text = go(w, do_delete=True)
+    ck(rc == 0 and len(w.deletes()) == 1, f"held entry blocked an unrelated delete: {text}")
 
     # PLANT: re-fetched name differs from the caller's expected name -> hard error, no delete
     w = World([vol("ga-image-keepme")])
@@ -226,7 +265,7 @@ def self_test(mutate=None):
        f"PLANT NOT CAUGHT: wrong-name target rc={rc} deletes={w.deletes()} {text}")
 
     # id typo: the server has no such id (404) / returns a different id: refuse
-    w = World([vol("ga-bpa-vol")])
+    w = World([vol("ga-test-vol")])
     rc, text = go(w, rid="6adb13e47903bbbbbbbbbbbb", do_delete=True)
     ck(rc == 1 and not w.deletes(), f"unknown id: rc={rc} {w.deletes()}")
 
@@ -234,14 +273,14 @@ def self_test(mutate=None):
         def fetch(self, pathq):
             code, body = super().fetch(pathq)
             if code == 200 and "values" not in body:
-                body = vol("ga-bpa-vol", "cccccccccccccccccccccccc")
+                body = vol("ga-test-vol", "cccccccccccccccccccccccc")
             return code, body
-    w = LyingWorld([vol("ga-bpa-vol")])
+    w = LyingWorld([vol("ga-test-vol")])
     rc, text = go(w, do_delete=True)
     ck(rc == 1 and not w.deletes() and "re-fetched id" in text, f"id echo mismatch: {text}")
 
     # ambiguity: two resources share the name -> refuse even though the id is exact
-    w = World([vol("ga-bpa-vol"), vol("ga-bpa-vol", "dddddddddddddddddddddddd")])
+    w = World([vol("ga-test-vol"), vol("ga-test-vol", "dddddddddddddddddddddddd")])
     rc, text = go(w, do_delete=True)
     ck(rc == 1 and not w.deletes() and "refusing to pick" in text, f"dup name: {text}")
 
@@ -251,39 +290,39 @@ def self_test(mutate=None):
             if pathq.partition("?")[0] == coll:
                 return 500, None
             return super().fetch(pathq)
-    w = NoList([vol("ga-bpa-vol")])
+    w = NoList([vol("ga-test-vol")])
     rc, text = go(w, do_delete=True)
     ck(rc == 1 and not w.deletes(), f"unreadable listing: {text}")
 
     # nothing that could match more than one resource gets past argument validation,
     # and none of these reach the network at all
-    for kw in ({"name": "ga-*"}, {"name": ""}, {"name": "ga-bpa-vol "},
+    for kw in ({"name": "ga-*"}, {"name": ""}, {"name": "ga-test-vol "},
                {"name": "*"}, {"rid": "*"}, {"rid": ""},
                {"rid": RID[:-1] + "?"}, {"rid": "../" + RID}, {"rid": RID + "/x"},
                {"rid": "all"}, {"kind": "*"}, {"kind": ""}, {"kind": "Key"},
                {"kind": "Nope"}, {"kind": "Block*"}, {"kind": "BlockStorage/"}):
-        w = World([vol("ga-bpa-vol")])
+        w = World([vol("ga-test-vol")])
         rc, text = go(w, do_delete=True, **kw)
         ck(rc == 1 and not w.log, f"{kw}: rc={rc} requests={w.log} {text}")
 
     # a name PREFIX is syntactically a legal name; it dies on the exact-name comparison
-    w = World([vol("ga-bpa-vol")])
+    w = World([vol("ga-test-vol")])
     rc, text = go(w, name="ga-", do_delete=True)
     ck(rc == 1 and not w.deletes() and "NAME MISMATCH" in text, f"name prefix: {text}")
 
     # an id PREFIX (the likely real mistake: only 12 characters are known) passes the
     # character check but cannot survive the re-fetch: GETs only, no DELETE, exit 1
-    w = World([vol("ga-bpa-vol")])
+    w = World([vol("ga-test-vol")])
     rc, text = go(w, rid=RID[:12], do_delete=True)
     ck(rc == 1 and not w.deletes() and "answered HTTP 404" in text, f"id prefix: {text}")
 
     # vendor refuses the DELETE (400 transitional state): reported, exit 1
-    w = World([vol("ga-bpa-vol")], delete_code=400)
+    w = World([vol("ga-test-vol")], delete_code=400)
     rc, text = go(w, do_delete=True)
     ck(rc == 1 and "NOT DELETED" in text, text)
 
     # DELETE accepted but the resource stays: NOT CONFIRMED, exit 1 (never "done")
-    w = World([vol("ga-bpa-vol")], delete_code=202, gone_after_delete=False)
+    w = World([vol("ga-test-vol")], delete_code=202, gone_after_delete=False)
     rc, text = go(w, do_delete=True)
     ck(rc == 1 and "NOT CONFIRMED" in text and len(w.deletes()) == 1, text)
 
@@ -302,7 +341,7 @@ def self_test(mutate=None):
         ac._OPENER = real
     ck(code == 0 and err.getvalue() and SECRET not in err.getvalue(),
        f"transport failure: code={code} stderr={err.getvalue()!r}")
-    print("self-test OK: dry-run, single delete, wrong-name plant, id typo, duplicate name, "
+    print("self-test OK: dry-run, single delete, held refusal, wrong-name plant, id typo, duplicate name, "
           "unreadable listing, wildcard/prefix/child refusals, vendor refusal, unconfirmed")
     return 0
 
@@ -315,7 +354,7 @@ def main(argv=None):
     ap.add_argument("--name")
     ap.add_argument("--delete", action="store_true", help="actually delete (default: dry-run)")
     ap.add_argument("--self-test", action="store_true")
-    ap.add_argument("--self-test-mutate", choices=["name-guard"],
+    ap.add_argument("--self-test-mutate", choices=["name-guard", "held-guard"],
                     help="disable one control; the self-test must then FAIL")
     a = ap.parse_args(argv)
     try:
@@ -338,7 +377,7 @@ def main(argv=None):
         tok = ac.get_token()
         return execute(a.kind, a.id, a.name, defs, project,
                        lambda p: ac.http("GET", p, tok),
-                       lambda p: ac.http("DELETE", p, tok)[0], a.delete, sys.stdout)
+                       lambda p: ac.http("DELETE", p, tok)[0], a.delete, sys.stdout, held=ac.load_held())
     except ac.SweepVoid as e:
         print(f"VOID: {e}", file=sys.stderr)
         return 2

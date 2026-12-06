@@ -35,6 +35,14 @@ the run -- a stray whose name does not look like a fixture is exactly the case a
 filter hides. --allow-unattributed demotes it to a listing (exit 0 is then only possible
 when nothing fixture-named remains AND every kind was enumerated).
 
+HELD. A resource a chain declares in its top-level `held:` block (kind, exact name,
+reason) is present on purpose -- e.g. BlockStorage ga-bpa-vol, live evidence under an open
+Aruba support case. It is printed in its own HELD section with the reason and the file:line
+of the declaration (found by scanning the chain text, not typed), and does not fail the
+run. It exempts exactly one item: a second resource with the same name is residue. A held
+entry that is not found is reported, never silently dropped. scripts/delete_one.py refuses
+anything held.
+
 --include-nonbillable additionally sweeps every other kind the RestDefinitions declare
 (the previous behaviour of this script), through the same machinery.
 
@@ -190,6 +198,43 @@ def derive_billable(chains_dir=CHAINS_DIR, crosscheck=True):
     return kinds
 
 
+def load_held(chains_dir=CHAINS_DIR):
+    """Resources that exist on the account on purpose, declared by the chains' own top-level
+    `held:` block (kind, name, reason). Returns [{kind, name, reason, file, line}], where
+    file:line is where the entry is declared, found by scanning the text -- not typed in.
+    A held entry must be an exact literal name: a pattern here would exempt a whole class."""
+    held = []
+    for f in sorted(glob.glob(str(pathlib.Path(chains_dir) / "*.yaml"))):
+        text = pathlib.Path(f).read_text()
+        doc = yaml.safe_load(text)
+        entries = doc.get("held") if isinstance(doc, dict) else None
+        if entries is None:
+            continue
+        if not isinstance(entries, list):
+            raise SweepVoid(f"{f}: `held` must be a list")
+        lines = text.splitlines()
+        start = next((i for i, l in enumerate(lines) if re.match(r"^held:\s*$", l)), None)
+        for e in entries:
+            ok = isinstance(e, dict) and all(isinstance(e.get(k), str) and e.get(k)
+                                             for k in ("kind", "name", "reason"))
+            if not ok or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", e["name"]):
+                raise SweepVoid(f"{f}: malformed held entry {e!r} (needs literal kind, "
+                                "name and reason; no patterns)")
+            pat = re.compile(r"^\s*(?:-\s+)?name:\s*['\"]?" + re.escape(e["name"])
+                             + r"['\"]?\s*$")
+            at = next((i + 1 for i in range(start or 0, len(lines)) if pat.match(lines[i])),
+                      None)
+            if start is None or at is None:
+                raise SweepVoid(f"{f}: cannot locate held entry {e['name']!r} in the text")
+            try:
+                shown = str(pathlib.Path(f).resolve().relative_to(REPO_ROOT))
+            except ValueError:
+                shown = f
+            held.append({"kind": e["kind"], "name": e["name"],
+                         "reason": " ".join(e["reason"].split()), "file": shown, "line": at})
+    return held
+
+
 def load_defs(rd_dir=RD_DIR):
     """kind -> {findby, get, delete, rd}: verb paths from the RestDefinitions."""
     files = sorted(glob.glob(str(pathlib.Path(rd_dir) / "*" / "*.yaml")))
@@ -343,19 +388,29 @@ def reconcile_coverage(requested, results):
 
 # ----------------------------------------------------------------------------- report
 
-def classify(results):
-    """-> (residue, unattributed, covered, unchecked) from the results."""
-    residue, unattributed = [], []
+def classify(results, held=()):
+    """-> (residue, unattributed, covered, unchecked, held_found, held_absent).
+    A held entry exempts an item only when EXACTLY ONE item of that kind has that name:
+    a second same-named resource cannot be told apart, so none is exempted."""
+    residue, unattributed, held_found = [], [], []
     covered = {k: r for k, r in results.items() if r["status"] == "COVERED"}
     unchecked = {k: r for k, r in results.items() if r["status"] == "UNCHECKED"}
+    hmap = {(h["kind"], h["name"]): h for h in held}
+    seen = set()
     for kind, r in covered.items():
         for it in r["items"]:
-            (residue if FIXTURE.match(it["name"] or "") else unattributed).append((kind, it))
-    return residue, unattributed, covered, unchecked
+            h = hmap.get((kind, it["name"]))
+            if h and sum(1 for j in r["items"] if j["name"] == it["name"]) == 1:
+                held_found.append((kind, it, h))
+                seen.add((kind, it["name"]))
+            else:
+                (residue if FIXTURE.match(it["name"] or "") else unattributed).append((kind, it))
+    held_absent = [h for h in held if (h["kind"], h["name"]) not in seen]
+    return residue, unattributed, covered, unchecked, held_found, held_absent
 
 
-def report(requested, results, allow_unattributed, out):
-    residue, unattributed, covered, unchecked = classify(results)
+def report(requested, results, allow_unattributed, out, held=()):
+    residue, unattributed, covered, unchecked, held_found, held_absent = classify(results, held)
     w = lambda s="": print(s, file=out)
     n = len(requested)
     w(f"REQUESTED: {n} kind(s)")
@@ -376,8 +431,9 @@ def report(requested, results, allow_unattributed, out):
     if not unchecked:
         w("  (none)")
     if any(r["mode"] == "via parents" for r in covered.values()):
-        w("note: `via parents` kinds are enumerated through LISTED parents only; a child "
-          "whose parent is no longer listed is invisible to this method.")
+        w("BOUND: `via parents` kinds are enumerated through LISTED parents only. A child "
+          "whose parent is no longer listed is INVISIBLE to this method; a clean result for "
+          "those kinds means \"no children under the parents that still exist\".")
     if residue:
         w("\nRESIDUE (fixture-named, still on the account):")
         for kind, it in residue:
@@ -386,6 +442,16 @@ def report(requested, results, allow_unattributed, out):
         w("\nUNATTRIBUTED (not fixture-named; present in a billable collection):")
         for kind, it in unattributed:
             w(f"  {kind}/{it['name']}  id={it['id']}  state={it['state']}")
+    if held_found:
+        w("\nHELD (exempt, NOT counted as residue -- present on purpose):")
+        for kind, it, h in held_found:
+            w(f"  {kind}/{it['name']}  id={it['id']}  state={it['state']}")
+            w(f"    why: {h['reason']}")
+            w(f"    declared at {h['file']}:{h['line']}")
+    for h in held_absent:
+        w(f"\nheld entry NOT found on the account: {h['kind']}/{h['name']} "
+          f"({h['file']}:{h['line']}) -- if it should still exist, it is gone, its kind "
+          "was UNCHECKED, or its name is no longer unique")
     fail_unattr = bool(unattributed) and not allow_unattributed
     if residue or fail_unattr:
         v, rc = (f"RESIDUE FOUND: {len(residue)} fixture-named, {len(unattributed)} "
@@ -398,7 +464,9 @@ def report(requested, results, allow_unattributed, out):
     else:
         v, rc = (f"CLEAN: all {n} of {n} billable kinds enumerated, 0 fixture-named items"
                  + (f" ({len(unattributed)} unattributed listed, allowed)" if unattributed else
-                    ", 0 unattributed")), 0
+                    ", 0 unattributed")
+                 + (f"; {len(held_found)} HELD resource(s) listed above, exempt" if held_found
+                    else "")), 0
     w(f"\nVERDICT: {v}")
     return rc
 
@@ -488,7 +556,7 @@ def self_test(mutate=None):
 
     # 1a. a genuinely empty account: every kind COVERED, verdict CLEAN
     res, fa = _run(billable, defs, empty)
-    residue, unattr, covered, unchecked = classify(res)
+    residue, unattr, covered, unchecked, _hf, _ha = classify(res)
     check(set(covered) == billable and not unchecked and not residue and not unattr,
           f"empty fixture: covered={len(covered)} unchecked="
           f"{ {k: v['reason'] for k, v in unchecked.items()} } items={residue + unattr}")
@@ -503,7 +571,7 @@ def self_test(mutate=None):
 
     # 1b. with a parent at every level: the fan-out runs to the leaves, GET only
     res, fa = _run(billable, defs, world)
-    residue, unattr, covered, unchecked = classify(res)
+    residue, unattr, covered, unchecked, _hf, _ha = classify(res)
     check(set(covered) == billable and not unchecked,
           f"parents fixture: unchecked={ {k: v['reason'] for k, v in unchecked.items()} }")
     check(all(m == "GET" for m in fa.methods), "sweep sent a non-GET request")
@@ -520,7 +588,7 @@ def self_test(mutate=None):
     w2[bs] = [_item("ga-bpa-vol", "6adb13e47903aaaaaaaaaaaa", "NotUsed")]
     w2[deepest[0]] = [_item("ga-grant", "g1")]
     res, _ = _run(billable, defs, w2)
-    residue, unattr, covered, unchecked = classify(res)
+    residue, unattr, covered, unchecked, _hf, _ha = classify(res)
     names = sorted(i["name"] for _, i in residue)
     check(names == ["ga-bpa-vol", "ga-grant"], f"residue not found: {names}")
     buf = io.StringIO()
@@ -538,7 +606,7 @@ def self_test(mutate=None):
     # 4. an unenumerable kind is UNCHECKED, never clean: exit 1, named in the output
     w4 = {k: v for k, v in empty.items() if k != PRV + "Aruba.Storage/images"}  # 404 (from `empty`)
     res, _ = _run(billable, defs, w4)
-    residue, unattr, covered, unchecked = classify(res)
+    residue, unattr, covered, unchecked, _hf, _ha = classify(res)
     check(list(unchecked) == ["Image"] and "Image" not in covered, f"404 collection: {list(unchecked)}")
     buf = io.StringIO()
     check(report(billable, res, False, buf) == 1, "an UNCHECKED kind gave exit 0")
@@ -564,6 +632,50 @@ def self_test(mutate=None):
           "an item on page 3 was missed")
     res, _ = _run(billable, defs, w5, api={"cap": 100, "honour_offset": False})
     check(res["BlockStorage"]["status"] == "UNCHECKED", "ignored offset was read as complete")
+
+    # 5b. HELD: declared in the chain, exempt, shown with reason and file:line, never swept
+    held = load_held()
+    hv = [h for h in held if (h["kind"], h["name"]) == ("BlockStorage", "ga-bpa-vol")]
+    check(len(hv) == 1, f"the real chains do not declare ga-bpa-vol as held: {held}")
+    src = (REPO_ROOT / hv[0]["file"]).read_text().splitlines()
+    check("name: ga-bpa-vol" in src[hv[0]["line"] - 1] and hv[0]["reason"],
+          f"held file:line does not point at the declaration: {hv[0]}")
+    wh = {k: list(v) for k, v in empty.items()}
+    wh[bs] = [_item("ga-bpa-vol", "6adb13e47903aaaaaaaaaaaa", "NotUsed")]
+    res, _ = _run(billable, defs, wh)
+    buf = io.StringIO()
+    check(report(billable, res, False, buf) == 1, "without a held declaration the volume is residue")
+    buf = io.StringIO()
+    check(report(billable, res, False, buf, held) == 0, f"held volume failed the run:\n{buf.getvalue()}")
+    t = buf.getvalue()
+    check("HELD (exempt" in t and f"{hv[0]['file']}:{hv[0]['line']}" in t and "RESIDUE (" not in t
+          and "support case" in t, f"held output lacks reason/file:line:\n{t}")
+    # the exemption is exact: another fixture beside it is still residue
+    wh[PRV + "Aruba.Storage/images"] = [_item("ga-image", "img1")]
+    res, _ = _run(billable, defs, wh)
+    check(report(billable, res, False, io.StringIO(), held) == 1, "held swallowed a different resource")
+    # two same-named resources cannot be told apart: neither is exempt
+    wh[PRV + "Aruba.Storage/images"] = []
+    wh[bs].append(_item("ga-bpa-vol", "eeeeeeeeeeeeeeeeeeeeeeee"))
+    res, _ = _run(billable, defs, wh)
+    check(report(billable, res, False, io.StringIO(), held) == 1, "duplicate-named held was exempted")
+    # held but absent from the account: said so, not silently dropped
+    res, _ = _run(billable, defs, empty)
+    buf = io.StringIO()
+    report(billable, res, False, buf, held)
+    check("held entry NOT found on the account: BlockStorage/ga-bpa-vol" in buf.getvalue(),
+          "an absent held entry was not reported")
+    # a pattern or malformed held entry voids the run
+    import tempfile as _tf
+    with _tf.TemporaryDirectory() as td:
+        for bad in ("  - {kind: BlockStorage, name: 'ga-*', reason: x}",
+                    "  - {kind: BlockStorage, name: ga-a}"):
+            pathlib.Path(td, "h.yaml").write_text("held:\n" + bad + "\nresources: []\n")
+            try:
+                load_held(td)
+            except SweepVoid:
+                continue
+            check(False, f"held entry accepted: {bad}")
 
     # 6. PLANT: a kind silently dropped from enumeration must be caught
     def enumerate_dropping(kind, *a, **k):
@@ -628,18 +740,18 @@ def self_test(mutate=None):
     # 9. redirects are refused (the Authorization header must not follow one)
     check(_NoRedirect().redirect_request(None, None, 302, "", {}, "http://evil/") is None,
           "a redirect would be followed with the Authorization header")
-    print("self-test OK: split, residue at depth, UNCHECKED, paging, drop plant, parser plant, "
+    print("self-test OK: split, residue at depth, held exemption, UNCHECKED, paging, drop plant, parser plant, "
           "zero-subject voids")
     return 0
 
 
 # ------------------------------------------------------------------------------- main
 
-def run(requested, defs, project, fetch, allow_unattributed, out):
+def run(requested, defs, project, fetch, allow_unattributed, out, held=()):
     if not requested:
         raise SweepVoid("zero kinds requested -- an empty sweep is not a clean result")
     results = sweep(requested, defs, project, fetch)
-    return report(requested, results, allow_unattributed, out)
+    return report(requested, results, allow_unattributed, out, held)
 
 
 def _refuse_under_optimize(prog="account_check.py"):
@@ -680,7 +792,7 @@ def main(argv=None):
               f"{CHAINS_DIR.relative_to(REPO_ROOT)}/*.yaml\n")
         tok = get_token()
         return run(requested, defs, project, lambda p: http("GET", p, tok),
-                   a.allow_unattributed, sys.stdout)
+                   a.allow_unattributed, sys.stdout, load_held())
     except SweepVoid as e:
         print(f"VOID: {e}", file=sys.stderr)
         return 2
