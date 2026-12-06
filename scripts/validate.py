@@ -794,8 +794,46 @@ def verify_restaction_filter_envelope(errors):
         path                -> resolver dict (a copy of extras):  .spec.projectId
         filter              -> the envelope:                      .extras.* / .<stage>.*
         dependsOn.iterator  -> resolver dict:                     .server.self
+
+    WHAT IS DETECTED -- a root read, in any of these spellings, naming a key that is
+    not `extras`, `slice` or this stage's own name:
+        .spec   .["spec"]   ."spec"   getpath(["spec"])
+    and a whole-root ENUMERATION (`to_entries`, `keys`, `keys_unsorted`, `paths`,
+    `leaf_paths`, `..`) in a root position, which reads every key including ones the
+    envelope does not have.
+
+    WHAT IS NOT, and is REPORTED rather than faked (a NOTE, never a failure -- a gate
+    that is permanently red gets ignored):
+      * "reads the root as if it were the resolver dict" is a SEMANTIC property: it
+        needs to know what `.` is at each point, which only jq's own evaluator does.
+        This is a lexical screen. `map/select/any/all/with_entries/map_values` bodies
+        are skipped (there `.` is the item). A `.k` after a `|` is still treated as a
+        root read, so `.extras | .spec` is a known FALSE POSITIVE, in the safe
+        direction. getpath and the enumerators are only counted in a root position
+        (expression start, or after `(` `,` `:` `{` `[` `//` `as $v |`), so
+        `.server.values | keys` is NOT flagged -- a known FALSE NEGATIVE for an
+        enumerator after a rebinding pipe, and likewise any computed key
+        (`.[$k]`, `getpath($p)`), which no lexical rule can resolve.
+      * payload, headers, path and dependsOn.iterator are NOT checked for root-key
+        misuse at all. Their input is the resolver dict (or the iterated ELEMENT in an
+        iterated stage), whose key set is the CR's extras -- open-ended -- so there is
+        no allow-list to test against. The count of such expressions is printed.
     """
-    root = re.compile(r"(?<![\w.$])\.([A-Za-z_][A-Za-z0-9_]*)")
+    ident = r"[A-Za-z_][A-Za-z0-9_]*"
+    lead = r"(?<![\w.$\]\)\"])"                     # a `.` that starts a lookup, not `a.b` / `$s.b`
+    root = re.compile(
+        lead + r"\.(" + ident + r")"                       # .spec
+        + r"|" + lead + r'\.\s*\[\s*"(' + ident + r')"\s*\]'  # .["spec"]
+        + r"|" + lead + r'\."(' + ident + r')"')              # ."spec"
+    getpath = re.compile(r'\bgetpath\s*\(\s*\[\s*"(' + ident + r')"')
+    enum = re.compile(r"(?<![\w.$\"])(to_entries|keys_unsorted|keys|leaf_paths|paths)\b"
+                      r"|(?<![\w.$\]\)\"])(\.\.)(?![\w.])")
+    # What may precede a bare expression for it to be applied to the ROOT.
+    root_pos = re.compile(r"(^|[(,:{\[]|//|\bas\s+\$\w+\s*\|)\s*$")
+
+    def at_root(text, pos):
+        return bool(root_pos.search(text[:pos]))
+
     # A screen that cannot detect a known-bad case is a function that returns false.
     def roots(expr):
         """Root-level lookups only, with `.`-rebinding contexts removed first.
@@ -824,7 +862,17 @@ def verify_restaction_filter_envelope(errors):
                         break
                 j += 1
             i = j
-        return sorted(set(root.findall("".join(out))))
+        text = "".join(out)
+        found = set()
+        for m in root.finditer(text):
+            found.add(next(g for g in m.groups() if g))
+        for m in getpath.finditer(text):
+            if at_root(text, m.start()):
+                found.add(m.group(1))
+        for m in enum.finditer(text):
+            if at_root(text, m.start()):
+                found.add("<whole root via %s>" % (m.group(1) or m.group(2)))
+        return sorted(found)
 
     # A screen that cannot detect a known-bad case is a function that returns false.
     assert roots(".spec.metadata.name as $n | (.values // [])") == ["spec", "values"]
@@ -835,6 +883,18 @@ def verify_restaction_filter_envelope(errors):
                  '| map(select(.metadata.name == $n)) | .[0]) }') == ["extras", "server"]
     # ...and a genuine ROOT .metadata must still be caught.
     assert "metadata" in roots(".metadata.name as $n | (.server.values // [])")
+    # The other spellings of a root read, which the `.ident` regex alone never saw.
+    assert roots('.["spec"].x') == ["spec"]
+    assert roots('."spec".x') == ["spec"]
+    assert roots('getpath(["spec","x"])') == ["spec"]
+    assert roots('{ k: to_entries }') == ["<whole root via to_entries>"]
+    assert roots('{ k: keys, v: 1 }') == ["<whole root via keys>"]
+    # ...and none of them is flagged when it is applied to something else.
+    assert roots('.extras.spec.x.["a"] | .extras') == ["extras"]
+    assert roots('.server.values | keys') == ["server"]
+    assert roots('.extras.spec | getpath(["x"])') == ["extras"]
+    assert roots('.server.values | map(.["id"])') == ["server"]
+    examined = unchecked = 0
     for f in sorted(glob.glob("restactions/**/*.yaml", recursive=True)):
         try:
             doc = yaml.safe_load(open(f))
@@ -843,9 +903,12 @@ def verify_restaction_filter_envelope(errors):
         if not isinstance(doc, dict) or doc.get("kind") != "RESTAction":
             continue
         for st in (doc.get("spec") or {}).get("api") or []:
+            exprs, _ = _stage_jq_exprs(st)
+            unchecked += sum(1 for k, _e in exprs if k != "filter")
             filt, name = st.get("filter"), st.get("name")
             if not filt or not name:
                 continue
+            examined += 1
             allowed = {"extras", "slice", name}
             bad = sorted(set(roots(filt)) - allowed)
             if bad:
@@ -856,10 +919,120 @@ def verify_restaction_filter_envelope(errors):
                     f".{name}.* for the response body. jq resolves the absent keys to "
                     f"null silently, so the stage SUCCEEDS over an empty result and "
                     f"nothing is ever sent (snowplow#997).")
+    if not examined:
+        errors.append("verify_restaction_filter_envelope examined ZERO filters; the "
+                      "walk stopped finding them, which is not the same as all safe.")
+    else:
+        print(f"Checked {examined} RESTAction filter(s) for root reads outside the "
+              f"envelope.")
+        print(f"NOTE (reported, not failed): {unchecked} other RESTAction jq "
+              f"expression(s) (path, payload, headers, dependsOn.iterator) are NOT "
+              f"checked for root-key misuse: their input is the open-ended resolver "
+              f"dict or the iterated element, so there is no allow-list to test "
+              f"against. They ARE compile-checked.")
+
+
+def _jq_templates(text):
+    """Split a snowplow string into its `${ ... }` jq templates.
+
+    Returns (exprs, unterminated): the jq source of each template, and the 0-based
+    offsets of any `${` that never closes. snowplow treats the text outside the
+    templates as literal, so only the inside of a template is jq.
+
+    The closing brace is found by SCANNING jq, not by `str.find("}")` or a greedy
+    regex: `${ { a: "x}" } }` has a `}` inside a jq string and two real ones. The
+    scanner understands jq string literals (with backslash escapes and `\\( ... )`
+    interpolation), `#` comments, and nested ()/[]/{} -- which is everything that can
+    hide or fake a brace in an expression this repo writes. An unterminated template
+    is REPORTED to the caller, never skipped: the previous whole-string regex simply
+    failed to match it, so a half-written `${ ( ` produced zero errors.
+    """
+    def skip_string(i):                       # i is just past the opening quote
+        while i < len(text):
+            c = text[i]
+            if c == "\\":
+                if text[i + 1:i + 2] == "(":
+                    i = scan(i + 2, ")")
+                    if i < 0:
+                        return -1
+                    continue
+                i += 2
+                continue
+            if c == '"':
+                return i + 1
+            i += 1
+        return -1
+
+    def scan(i, closer):                      # index just past the matching closer, or -1
+        stack = [closer]
+        while i < len(text):
+            c = text[i]
+            if c == '"':
+                i = skip_string(i + 1)
+                if i < 0:
+                    return -1
+                continue
+            if c == "#":
+                nl = text.find("\n", i)
+                if nl < 0:
+                    return -1
+                i = nl
+                continue
+            if c in "({[":
+                stack.append({"(": ")", "{": "}", "[": "]"}[c])
+            elif c in ")}]":
+                if c == stack[-1]:
+                    stack.pop()
+                    if not stack:
+                        return i + 1
+                else:
+                    return -1                 # mismatched closer: not a template body
+            i += 1
+        return -1
+
+    exprs, bad, i = [], [], 0
+    while True:
+        k = text.find("${", i)
+        if k < 0:
+            return exprs, bad
+        j = scan(k + 2, "}")
+        if j < 0:
+            bad.append(k)
+            return exprs, bad                 # nothing after an unclosed `${` is reliable
+        exprs.append(text[k + 2:j - 1].strip())
+        i = j
+
+
+def _stage_jq_exprs(st):
+    """Every jq expression a RESTAction stage carries.
+
+    Returns (exprs, unclosed): (kind, source) pairs, and (kind, offset) for each
+    template that never closes.
+
+        path, payload, headers[]   -- strings with embedded `${ jq }` templates
+        filter, dependsOn.iterator -- a WHOLE jq expression
+    """
+    exprs, unclosed = [], []
+    templated = [("path", st.get("path")), ("payload", st.get("payload"))]
+    hdrs = st.get("headers")
+    for n, h in enumerate(hdrs if isinstance(hdrs, list) else [hdrs] if hdrs else []):
+        templated.append((f"headers[{n}]", h))
+    for kind, val in templated:
+        if not isinstance(val, str):
+            continue
+        found, bad = _jq_templates(val)
+        exprs += [(kind, e) for e in found]
+        unclosed += [(kind, b) for b in bad]
+    if st.get("filter"):
+        exprs.append(("filter", st["filter"]))
+    it = (st.get("dependsOn") or {}).get("iterator")
+    if it:
+        exprs.append(("dependsOn.iterator", it))
+    return exprs, unclosed
 
 
 def verify_restaction_jq_compiles(errors):
-    """Every jq expression in every RESTAction must COMPILE.
+    """Every jq expression in every RESTAction must COMPILE, and every `${` must close.
 
     Stronger than any pattern match, and it exists because a pattern match is what I
     reached for first. `$.spec.projectId` appeared in six path templates: `$` in jq
@@ -868,6 +1041,21 @@ def verify_restaction_jq_compiles(errors):
     DEBUG -- invisible at its default LOG_LEVEL=warn -- so every delegated write stage
     was silently disabled, delete and update alike. Nothing was ever sent.
 
+    COVERS: path, payload and each headers[] entry (every `${ ... }` template in them,
+    not only a whole-string one), filter, and dependsOn.iterator. An unterminated `${`
+    is a hard error. Before this, only path (whole-string), filter and iterator were
+    compiled; a syntax error in `payload` or `headers` produced zero errors, and an
+    unclosed `${ ( ` failed the path regex and was skipped.
+
+    METHOD: a REAL jq parse -- `jq -n <expr>` -- not a regex. jq is preinstalled on
+    GitHub's ubuntu-latest runners (this workflow runs there) and is on the dev hosts,
+    so there is no reason to approximate its grammar. The one non-jq step is finding
+    where a template ends (`_jq_templates`, a small brace scanner that understands jq
+    strings/comments), because jq cannot be asked where an embedded template stops.
+    If jq is missing the compile step cannot run: that is an ERROR under CI (a skipped
+    gate that prints a warning is how a blind spot survives) and a loud warning
+    elsewhere. The unterminated-`${` check is pure Python and runs either way.
+
     jq separates the two failures by exit code, which is what makes this usable:
         exit 3  syntax error  -- the expression can NEVER work, for any input
         otherwise             -- fine, or a runtime type error that depends on the
@@ -875,14 +1063,18 @@ def verify_restaction_jq_compiles(errors):
                                  against live API responses
     Only a syntax error is an error here. snowplow#1001 proposes rejecting
     uncompilable templates at load time for the same reason: no input can save them.
+
+    LIMIT: this proves the expression PARSES, not that it reads the right keys; see
+    verify_restaction_filter_envelope for that, and its stated limits.
     """
     jq = shutil.which("jq")
     if not jq:
-        # Loud, not silent. A skipped check that prints nothing is indistinguishable
-        # from one that passed -- the failure mode this whole file exists to prevent.
-        print("WARNING: jq not found - RESTAction jq expressions NOT compile-checked.")
-        print("         install jq to enable this gate (brew install jq / apt-get install jq)")
-        return
+        msg = ("jq not found - RESTAction jq expressions NOT compile-checked "
+               "(brew install jq / apt-get install jq)")
+        if os.environ.get("CI"):
+            errors.append("verify_restaction_jq_compiles: " + msg)
+        else:
+            print("WARNING: " + msg)
     checked = 0
     for f in sorted(glob.glob("restactions/**/*.yaml", recursive=True)):
         try:
@@ -893,16 +1085,14 @@ def verify_restaction_jq_compiles(errors):
             continue
         for st in (doc.get("spec") or {}).get("api") or []:
             name = st.get("name", "?")
-            exprs = []
-            m = re.match(r"^\s*\$\{(.*)\}\s*$", st.get("path") or "", flags=re.S)
-            if m:
-                exprs.append(("path", m.group(1).strip()))
-            if st.get("filter"):
-                exprs.append(("filter", st["filter"]))
-            it = (st.get("dependsOn") or {}).get("iterator")
-            if it:
-                exprs.append(("dependsOn.iterator", it))
+            exprs, unclosed = _stage_jq_exprs(st)
+            for kind, off in unclosed:
+                errors.append(
+                    f"{f}: stage '{name}' {kind} has a `${{` at offset {off} that is "
+                    f"never closed -- an unterminated jq template can never work.")
             for kind, expr in exprs:
+                if not jq:
+                    continue
                 checked += 1
                 r = subprocess.run([jq, "-n", expr], capture_output=True, text=True)
                 if r.returncode == 3 or "syntax error" in (r.stderr or ""):
