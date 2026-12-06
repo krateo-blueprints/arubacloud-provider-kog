@@ -402,7 +402,18 @@ def main(argv):
     return 0
 
 
+def _refuse_under_optimize():
+    """Bare asserts are the control layer here; `python -O` / PYTHONOPTIMIZE strips them
+    and the run would exit 0 having checked nothing. A control that cannot run must not
+    report success (#205). Exits 1 (never 2: 2 means VOID elsewhere in this repo)."""
+    import sys as _s
+    if _s.flags.optimize or not __debug__:
+        _s.exit("type_drift_sweep.py --self-test: refusing to run under python -O / PYTHONOPTIMIZE -- assert "
+                "statements are stripped, so its controls would be silently skipped")
+
+
 def self_test():
+    _refuse_under_optimize()
     doc = {"components": {"schemas": {
         "Base": {"type": "object", "properties": {"a": {"type": "string"}}},
         "W": {"type": "object", "allOf": [{"$ref": "#/components/schemas/Base"}],

@@ -83,6 +83,16 @@ def digest_for(paths, data):
     return h.hexdigest(), None
 
 
+def _refuse_under_optimize():
+    """Bare asserts are the control layer here; `python -O` / PYTHONOPTIMIZE strips them
+    and the run would exit 0 having checked nothing. A control that cannot run must not
+    report success (#205). Exits 1 (never 2: 2 means VOID elsewhere in this repo)."""
+    import sys as _s
+    if _s.flags.optimize or not __debug__:
+        _s.exit("latch_check.py --self-test: refusing to run under python -O / PYTHONOPTIMIZE -- assert "
+                "statements are stripped, so its controls would be silently skipped")
+
+
 def self_test():
     """Prove the comparison DISCRIMINATES, with no cluster and no writes.
 
@@ -90,6 +100,7 @@ def self_test():
     obvious move and the wrong one -- it writes to a shared resource to learn something
     about arithmetic. Synthetic inputs settle it and can be re-run by anyone.
     """
+    _refuse_under_optimize()
     P = "configmap://krateo-system/x-openapi/x.json"
     data = {("krateo-system", "x-openapi"): {"x.json": '{"a":1}'}}
     want, err = digest_for([P], data)
