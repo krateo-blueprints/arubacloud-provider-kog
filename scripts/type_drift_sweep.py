@@ -7,7 +7,8 @@
       exit 0  the sweep ran, every control held (findings, if any, are listed; they do NOT
               change the exit code -- a finding is a result, not a failure of the method)
       exit 2  THE RESULT MEANS NOTHING: a document/verb/schema would not resolve, no
-              definition was read, or the Kaas positive control did not fire (VOID)
+              definition was read, or a positive control (Kaas, or VpnRoute via allOf) did
+              not fire (VOID)
 
 THE DEFECT CLASS (docs/coverage.md, container/Kaas and schedule/ScheduledJob rows). RDC
 compares the CR's keys against the observe response. A key present on BOTH sides with a
@@ -339,6 +340,25 @@ def sweep(only=None):
             "stats": stats, "docs": docs_used}
 
 
+# Mandatory positive controls: (kind, path, write types, read types, why it is here).
+# Kaas lives in container.json, which has ZERO allOf, so it can never notice a broken allOf
+# resolver. VpnRoute lives in network.json (300 allOf) and its cloudSubnet read type is only
+# reachable through {"allOf": [{"$ref": ...VpnSubnetResponseDto}]}: with allOf dead the
+# finding silently vanishes. Both must hold.
+CONTROLS = (
+    ("Kaas", "properties.nodePools[].instance", ("string",), ("object",), "plain $ref path"),
+    ("Kaas", "properties.nodePools[].dataCenter", ("string",), ("object",), "plain $ref path"),
+    ("VpnRoute", "properties.cloudSubnet", ("string",), ("object",), "allOf resolver"),
+)
+
+
+def check_controls(findings, controls=CONTROLS):
+    """Return one failure line per control that is not among the findings."""
+    got = {(f["kind"], f["path"], tuple(f["write"]), tuple(f["read"])) for f in findings}
+    return ["%s control (%s): %s %s->%s NOT found" % (k, why, p, "/".join(w), "/".join(r))
+            for k, p, w, r, why in controls if (k, p, w, r) not in got]
+
+
 def main(argv):
     only = argv[argv.index("--kind") + 1] if "--kind" in argv else None
     quiet = "--quiet" in argv
@@ -349,12 +369,7 @@ def main(argv):
     if not only:
         if len(r["rows"]) != 36:
             fail.append("expected 36 kinds walked, got %d" % len(r["rows"]))
-        got = {(f["path"], tuple(f["write"]), tuple(f["read"])) for f in r["findings"]
-               if f["kind"] == "Kaas"}
-        for leaf in ("instance", "dataCenter"):
-            want = ("properties.nodePools[].%s" % leaf, ("string",), ("object",))
-            if want not in got:
-                fail.append("Kaas control: %s string->object NOT found" % want[0])
+        fail.extend(check_controls(r["findings"]))
         sj = {f["path"] for f in r["findings"] if f["kind"] == "ScheduledJob"}
         if any("actionUri" in p or "executeUntil" in p for p in sj):
             fail.append("ScheduledJob value-format keys reported by a type sweep: the "
@@ -381,8 +396,8 @@ def main(argv):
     unm = [f for f in r["findings"] if f["class"] == "NONE"]
     print("\n    findings %d, unmitigated %d" % (len(r["findings"]), len(unm)))
     if not only:
-        print("CONTROL HELD: Kaas nodePools[].instance/.dataCenter string->object "
-              "rediscovered; ScheduledJob value-format keys correctly out of reach")
+        print("CONTROL HELD: Kaas nodePools[].instance/.dataCenter and VpnRoute "
+              "cloudSubnet (allOf path) string->object rediscovered; ScheduledJob value-format keys correctly out of reach")
     print("VERDICT: sweep complete, every control held")
     return 0
 
@@ -404,17 +419,21 @@ def self_test():
     assert diff_types(w, w) == [], "a schema differs from itself"
     res = sweep("Kaas")
     assert res["read"] > 0 and not res["problems"], res["problems"]
-    got = {(f["path"], tuple(f["write"]), tuple(f["read"])) for f in res["findings"]}
-    for leaf in ("instance", "dataCenter"):
-        assert ("properties.nodePools[].%s" % leaf, ("string",), ("object",)) in got, \
-            "VOID: Kaas %s control not found; got %s" % (leaf, sorted(got))
     assert any(f["read_verb"] == "findby" for f in res["findings"]), \
         "findby list wrapper was not unwrapped: findby paths never intersect the write paths"
+    # the control check itself must be able to fail: empty findings miss every control
+    assert len(check_controls([])) == len(CONTROLS), "check_controls passes on no findings"
+    # full sweep against the expectation table: a dead allOf resolver (VpnRoute) or a
+    # corrupted CONTROLS entry both fail here
+    full = sweep(None)
+    assert not full["problems"] and len(full["rows"]) == 36, full["problems"]
+    miss = check_controls(full["findings"])
+    assert not miss, "VOID: %s" % miss
     sj = sweep("ScheduledJob")
     assert not sj["problems"] and sj["rows"], "ScheduledJob walk did not run"
     assert not any("actionUri" in f["path"] or "executeUntil" in f["path"]
                    for f in sj["findings"]), "type sweep reported a value-format key"
-    print("self-test OK: allOf flatten, Kaas string->object control, ScheduledJob out of reach")
+    print("self-test OK: allOf flatten, Kaas + VpnRoute(allOf) controls, ScheduledJob out of reach")
     return 0
 
 
