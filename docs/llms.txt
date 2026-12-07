@@ -13,6 +13,7 @@ docs/architecture.md: deep dive — RestDefinition to CRD + controller, the meta
 docs/authentication.md: the token Secret, <Kind>Configuration, per-verb query config, rotation
 docs/getting-started.md: install and manage your first resource end to end
 docs/coverage.md: the full resource/verb coverage matrix
+docs/status-field-reachability.md: which declared status fields are reachable, which are only unobserved, and why (#198)
 docs/terraform-parity.md: resource cross-map vs the official Aruba Terraform provider
 docs/adding-a-resource.md: how the generator maps an API shape to a RestDefinition
 docs/async-readiness.md: controller-native provisioning waits via the async block (Hpc)

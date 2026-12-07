@@ -80,6 +80,8 @@ REGISTRY = [
          claim=("vendored", "every vendored document still matches upstream byte-for-byte")),
     dict(script="type_drift_sweep.py", argv=[], exit={0},
          claim=("consumed", "across all 36 kinds")),
+    dict(script="status_field_reachability.py", argv=[], exit={0},
+         claim=("consumed", "the documents the runtime loads")),
     dict(script="unmodelled_keys_census.py", argv=[], exit={0},
          claim=("consumed", "all 36 kinds")),
     dict(script="assert_auth_crds.py", argv=[], exit={1},
