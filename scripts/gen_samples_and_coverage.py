@@ -827,7 +827,7 @@ TIERS = {
         "**open** as of 2026-11-28.\n\n"
         "Both are gated in CI now: `verify_restaction_filter_envelope` rejects a filter "
         "reading a root key outside `{extras, slice, <stage>}`, and "
-        "`verify_restaction_jq_compiles` compiles all 20 expressions with real jq. They "
+        "`verify_restaction_jq_compiles` compiles every jq expression in them with real jq. They "
         "catch different things \u2014 jq compiles a filter reading absent keys "
         "perfectly happily, which is exactly why the first bug outlived the second.\n\n"
         "**What reported success while nothing happened**, stated because the absence of "

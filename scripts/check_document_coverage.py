@@ -34,7 +34,7 @@ hook, and the parent requires that open in the log. A hook that silently failed 
 would otherwise record zero opens and read as "no gap".
 
 SAFETY. Scripts run against a COPY of the tree, so generators write nowhere that matters.
-`kubectl`, and anything else that is not git/helm, is replaced by a stub that exits 127; any
+`kubectl`, and anything else that is not git/helm/jq, is replaced by a stub that exits 127; any
 socket connect or DNS lookup raises. Nothing here reaches Aruba, a cluster or the network;
 check_oas_drift.py is pointed at a local file:// mirror of the documents instead of
 arubacloud.github.io (its own BASE override).
@@ -175,7 +175,7 @@ def child(argv):
                     if i < len(args):
                         put("X", "python %s (followed)" % args[i])
                         args = [sys.executable, "-I", SELF, "--child", log] + list(args[i:])
-            elif exe in ("git", "helm"):
+            elif exe in ("git", "helm", "jq"):   # jq: local compile-only, no network
                 put("X", "%s (passed through)" % exe)
             else:
                 put("X", "%s (REFUSED: stub exit 127)" % exe)

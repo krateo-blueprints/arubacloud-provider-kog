@@ -139,6 +139,7 @@ def main():
     verify_no_env_assignment_after_command(errors)
     verify_restaction_path_cannot_reach_root(errors)
     verify_restaction_jq_compiles(errors)
+    verify_restaction_jq_controls(errors)
     verify_ga_chain_shape(errors)
     verify_no_return_in_finally(errors)
     verify_create_pending_predicate(errors)
@@ -1067,6 +1068,101 @@ def _stage_jq_exprs(st):
     return exprs, unclosed
 
 
+def _stage_key_nodes(stage_node):
+    """kind -> [scalar YAML nodes] for the jq-bearing keys of one stage, so a finding
+    can be given the source line of the value it came from."""
+    out = {}
+    if not isinstance(stage_node, yaml.MappingNode):
+        return out
+    for k, v in stage_node.value:
+        key = getattr(k, "value", None)
+        if key in ("path", "payload", "filter") and isinstance(v, yaml.ScalarNode):
+            out[key] = [v]
+        elif key == "headers":
+            items = v.value if isinstance(v, yaml.SequenceNode) else [v]
+            out["headers"] = [i for i in items if isinstance(i, yaml.ScalarNode)]
+        elif key == "dependsOn" and isinstance(v, yaml.MappingNode):
+            for k2, v2 in v.value:
+                if getattr(k2, "value", None) == "iterator" and isinstance(v2, yaml.ScalarNode):
+                    out["dependsOn.iterator"] = [v2]
+    return out
+
+
+def _jq_line(node, pos):
+    """1-based source line of offset `pos` inside scalar `node` (`pos` < 0: unknown).
+    Exact for literal (`|`) and single-line scalars. For a folded (`>`) scalar the line
+    is where the content starts, because folding discards the original line breaks."""
+    base = node.start_mark.line + 1
+    if node.style == "|":
+        return base + 1 + (node.value.count("\n", 0, pos) if pos >= 0 else 0)
+    if node.style == ">":
+        return base + 1
+    return base
+
+
+def restaction_jq_scan(files, jq):
+    """Compile-check every jq expression in the given RESTAction files.
+
+    Returns (records, void_reason). A record is a dict: file, line, stage, kind, expr,
+    ok, detail. `void_reason` is a string when the instrument could not run -- jq
+    missing, or ZERO expressions found -- and the caller MUST treat that as an error:
+    a scan that found nothing or could not compile has not shown the files are clean.
+    """
+    if not jq:
+        return [], "jq not found (brew install jq / apt-get install jq): nothing was compiled"
+    records = []
+    for f in files:
+        try:
+            text = open(f).read()
+            nodes = list(yaml.compose_all(text))
+            docs = list(yaml.safe_load_all(text))
+        except Exception:
+            continue          # YAML errors are reported by the YAML-validity check
+        for node, doc in zip(nodes, docs):
+            if not isinstance(doc, dict) or doc.get("kind") != "RESTAction":
+                continue
+            spec_node = api_node = None
+            for k, v in node.value:
+                if k.value == "spec":
+                    spec_node = v
+            for k, v in (spec_node.value if spec_node is not None else []):
+                if k.value == "api":
+                    api_node = v
+            stage_nodes = api_node.value if api_node is not None else []
+            for st, sn in zip((doc.get("spec") or {}).get("api") or [], stage_nodes):
+                name = st.get("name", "?")
+                keyed = _stage_key_nodes(sn)
+                exprs, unclosed = _stage_jq_exprs(st)
+                for kind, off in unclosed:
+                    nd = (keyed.get(kind.split("[")[0]) or [sn])[0]
+                    records.append({"file": f, "line": _jq_line(nd, off) if nd is not sn
+                                    else sn.start_mark.line + 1, "stage": name,
+                                    "kind": kind, "expr": "", "ok": False,
+                                    "detail": f"a `${{` at offset {off} is never closed"})
+                cursor = {}
+                for kind, expr in exprs:
+                    base = kind.split("[")[0]
+                    cands = keyed.get(base) or [sn]
+                    idx = int(kind[8:-1]) if base == "headers" and kind != "headers" else 0
+                    nd = cands[idx] if idx < len(cands) else cands[0]
+                    r = subprocess.run([jq, "-n", expr], capture_output=True, text=True,
+                                       stdin=subprocess.DEVNULL)
+                    if r.returncode == 127:      # "command not found" / a refusing stub
+                        return records, f"jq could not be executed (exit 127) on {f}"
+                    bad = r.returncode == 3 or "syntax error" in (r.stderr or "")
+                    # templates inside one string come in order: search past the last
+                    src = nd.value if isinstance(nd.value, str) else ""
+                    pos = src.find(expr, cursor.get(id(nd), 0))
+                    if pos >= 0:
+                        cursor[id(nd)] = pos + len(expr)
+                    records.append({"file": f, "line": _jq_line(nd, pos), "stage": name,
+                                    "kind": kind, "expr": expr, "ok": not bad,
+                                    "detail": (r.stderr or "").strip() if bad else ""})
+    if not any(r["expr"] for r in records):
+        return records, "zero jq expressions were found in the scanned files"
+    return records, None
+
+
 def verify_restaction_jq_compiles(errors):
     """Every jq expression in every RESTAction must COMPILE, and every `${` must close.
 
@@ -1077,68 +1173,118 @@ def verify_restaction_jq_compiles(errors):
     DEBUG -- invisible at its default LOG_LEVEL=warn -- so every delegated write stage
     was silently disabled, delete and update alike. Nothing was ever sent.
 
-    COVERS: path, payload and each headers[] entry (every `${ ... }` template in them,
-    not only a whole-string one), filter, and dependsOn.iterator. An unterminated `${`
-    is a hard error. Before this, only path (whole-string), filter and iterator were
-    compiled; a syntax error in `payload` or `headers` produced zero errors, and an
-    unclosed `${ ( ` failed the path regex and was skipped.
+    WHERE jq lives (the key names, not the root-read spellings that
+    verify_restaction_filter_envelope handles): `path`, `payload`, each `headers[]`
+    entry (strings with embedded `${ jq }` templates, every template checked, not only
+    a whole-string one), plus `filter` and `dependsOn.iterator` (a WHOLE jq
+    expression). An unterminated `${` is a hard error.
 
-    METHOD: a REAL jq parse -- `jq -n <expr>` -- not a regex. jq is preinstalled on
-    GitHub's ubuntu-latest runners (this workflow runs there) and is on the dev hosts,
-    so there is no reason to approximate its grammar. The one non-jq step is finding
-    where a template ends (`_jq_templates`, a small brace scanner that understands jq
-    strings/comments), because jq cannot be asked where an embedded template stops.
-    If jq is missing the compile step cannot run: that is an ERROR under CI (a skipped
-    gate that prints a warning is how a blind spot survives) and a loud warning
-    elsewhere. The unterminated-`${` check is pure Python and runs either way.
+    METHOD: a REAL jq parse -- `jq -n <expr>` -- not a regex. The one non-jq step is
+    finding where a template ends (`_jq_templates`), because jq cannot be asked where
+    an embedded template stops.
 
-    jq separates the two failures by exit code, which is what makes this usable:
-        exit 3  syntax error  -- the expression can NEVER work, for any input
-        otherwise             -- fine, or a runtime type error that depends on the
-                                 input, which is NOT checked here since these run
-                                 against live API responses
-    Only a syntax error is an error here. snowplow#1001 proposes rejecting
-    uncompilable templates at load time for the same reason: no input can save them.
+    VOID, not pass: if jq is missing, or the scan finds ZERO expressions, that is an
+    ERROR everywhere (not only under CI). A gate that prints a warning and skips is how
+    a blind spot survives. Errors name file, line, stage, the expression and jq's own
+    message, verbatim. The line is exact for literal (`|`) and single-line scalars and
+    is the start of the scalar content for folded (`>`) ones.
+
+    jq separates the failures by exit code:
+        exit 3  syntax error / undefined function -- can NEVER work, for any input
+        otherwise  -- fine, or a runtime type error that depends on the input, which is
+                      NOT checked here since these run against live API responses
 
     LIMIT: this proves the expression PARSES, not that it reads the right keys; see
     verify_restaction_filter_envelope for that, and its stated limits.
     """
+    files = sorted(glob.glob("restactions/**/*.yaml", recursive=True))
+    records, void = restaction_jq_scan(files, shutil.which("jq"))
+    if void:
+        errors.append(f"verify_restaction_jq_compiles VOID (not clean): {void}")
+        return
+    failed = 0
+    for r in records:
+        if r["ok"]:
+            continue
+        failed += 1
+        if not r["expr"]:
+            errors.append(f"{r['file']}:{r['line']}: stage '{r['stage']}' {r['kind']}: "
+                          f"{r['detail']} -- an unterminated jq template can never work.")
+        else:
+            errors.append(f"{r['file']}:{r['line']}: stage '{r['stage']}' {r['kind']} is not "
+                          f"valid jq (can never work, for any input). expression: "
+                          f"{r['expr']!r}; jq said: {r['detail']}")
+    found = sum(1 for r in records if r["expr"])
+    print(f"RESTAction jq: {found} expression(s) found, {found - failed} compiled clean, "
+          f"{failed} failed.")
+
+
+def verify_restaction_jq_controls(errors):
+    """Positive, negative and VOID controls for restaction_jq_scan, on temp copies.
+
+    One plant per jq location (path, payload, headers[], filter, dependsOn.iterator, and
+    an unterminated template), each of which must fail naming the file, the exact line
+    and jq's verbatim message; a valid-but-unusual expression in every location that
+    must NOT be flagged; and the VOID paths (no jq, zero expressions). Runs on every
+    validate run, in a temp dir -- nothing under restactions/ or openapi/ is touched.
+    """
+    import tempfile
     jq = shutil.which("jq")
     if not jq:
-        msg = ("jq not found - RESTAction jq expressions NOT compile-checked "
-               "(brew install jq / apt-get install jq)")
-        if os.environ.get("CI"):
-            errors.append("verify_restaction_jq_compiles: " + msg)
-        else:
-            print("WARNING: " + msg)
-    checked = 0
-    for f in sorted(glob.glob("restactions/**/*.yaml", recursive=True)):
-        try:
-            doc = yaml.safe_load(open(f))
-        except Exception:
-            continue
-        if not isinstance(doc, dict) or doc.get("kind") != "RESTAction":
-            continue
-        for st in (doc.get("spec") or {}).get("api") or []:
-            name = st.get("name", "?")
-            exprs, unclosed = _stage_jq_exprs(st)
-            for kind, off in unclosed:
-                errors.append(
-                    f"{f}: stage '{name}' {kind} has a `${{` at offset {off} that is "
-                    f"never closed -- an unterminated jq template can never work.")
-            for kind, expr in exprs:
-                if not jq:
-                    continue
-                checked += 1
-                r = subprocess.run([jq, "-n", expr], capture_output=True, text=True)
-                if r.returncode == 3 or "syntax error" in (r.stderr or ""):
-                    detail = (r.stderr or "").strip().splitlines()
-                    errors.append(
-                        f"{f}: stage '{name}' {kind} is not valid jq -- it can never "
-                        f"work, for any input: "
-                        f"{detail[0][:170] if detail else '(no detail)'}")
-    if checked:
-        print(f"Compile-checked {checked} RESTAction jq expression(s).")
+        return                    # verify_restaction_jq_compiles already reports the VOID
+    unusual = {
+        "path": '${ "/p/" + (.a // "x" | ascii_downcase) + "/\\(.b // 1)" + ($__loc__ | .file) }',
+        "payload": '|\n        ${ { a: (.x // [] | map(. + 1) | length), s: "n=\\(.n // 0)" } }',
+        "header": '"Content-Type: ${ \\"application/json\\" }"',
+        "filter": ">-\n        .extras.spec.name as $n\n"
+                  "        | { self: ((.s.values // []) | map(select(.n == $n)) | .[0]) }",
+        "iterator": "'(.s.self // {}) as $s | if $s.id != null then [$s.id] else [] end'",
+    }
+
+    def doc(path, payload, header, flt, it):
+        return ("kind: RESTAction\nspec:\n  api:\n    - name: s\n"
+                f"      path: {path}\n      headers:\n        - {header}\n"
+                f"      dependsOn:\n        name: x\n        iterator: {it}\n"
+                f"      payload: {payload}\n      filter: {flt}\n")
+    ok_doc = doc(unusual["path"], unusual["payload"], unusual["header"],
+                 unusual["filter"], unusual["iterator"])
+    # location -> (broken document, text of the line the failure must be reported at)
+    bad = {
+        "path": (ok_doc.replace(unusual["path"], "${ $.spec.id }"), "${ $.spec.id }"),
+        "header": (ok_doc.replace(unusual["header"], '"X: ${ .a | }"'), "X: ${ .a | }"),
+        "iterator": (ok_doc.replace(unusual["iterator"], "'(.a'"), "'(.a'"),
+        "payload": (ok_doc.replace("${ { a:", "${ { a: ,"), "${ { a: ,"),
+        "filter": (ok_doc.replace(".extras.spec.name as $n", ".extras.spec.name as"),
+                   ".extras.spec.name as"),
+        "unterminated": (ok_doc.replace(unusual["path"], "${ ( "), "${ ( "),
+    }
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "ok.yaml")
+        open(p, "w").write(ok_doc)
+        recs, void = restaction_jq_scan([p], jq)
+        flagged = [r for r in recs if not r["ok"]]
+        if void or flagged or sum(1 for r in recs if r["expr"]) != 5:
+            errors.append(f"jq controls: the valid-but-unusual RESTAction was flagged or "
+                          f"miscounted (void={void}, flagged={flagged})")
+        for loc, (text, marker) in bad.items():
+            bp = os.path.join(d, f"plant-{loc}.yaml")
+            open(bp, "w").write(text)
+            want = next(i for i, ln in enumerate(text.splitlines(), 1) if marker in ln)
+            recs, void = restaction_jq_scan([bp], jq)
+            hits = [r for r in recs if not r["ok"]]
+            if void or len(hits) != 1:
+                errors.append(f"jq controls: plant '{loc}' produced {len(hits)} failure(s) "
+                              f"(void={void}); expected exactly 1")
+                continue
+            h = hits[0]
+            if not (h["file"] == bp and h["line"] == want
+                    and (loc == "unterminated" or "syntax error" in h["detail"])):
+                errors.append(f"jq controls: plant '{loc}' not reported with file/line "
+                              f"{want}/parse error: {h}")
+        for label, files, j in (("no jq", [p], ""), ("zero expressions", [], jq)):
+            _r, v = restaction_jq_scan(files, j)
+            if not v:
+                errors.append(f"jq controls: '{label}' did not VOID")
 
 
 def _returns_in_finally(src, filename):
