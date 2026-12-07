@@ -120,7 +120,7 @@ injection landed, polled once, saw `tags == []` and declared success.
 | network-security | `SecurityRule` (+ Vpc, Subnet, SecurityGroup again) | free |
 | peering-route | `VpcPeering`, `VpcPeeringRoute` | 1 billable |
 | network-extra | `ElasticIp` | 1 billable |
-| storage | `Snapshot`, `Backup` (+ BlockStorage again) | 3 billable |
+| storage | `Snapshot`, `Backup` (+ BlockStorage again) | 4 billable |
 | vpn | `VpnTunnel`, `VpnRoute` | 3 billable |
 
 `Restore`’s DELETE was re-verified in the storage chain as a by-product (404 with its parent backup still alive), which is the half of its evidence that is not drift-inapplicable.

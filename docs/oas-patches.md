@@ -19,7 +19,7 @@ https://arubacloud.github.io/api/openapi/<provider>.json
 > `https://api.arubacloud.com/openapi/<provider>.json`. That host **301-redirects
 > to the documentation homepage** and returns the same HTML for every filename, so
 > the URL never served a specification at all. Corrected after
-> `scripts/check_oas_drift.py` reported all twelve documents as drifted with an
+> `scripts/check_oas_drift.py` reported every vendored document as drifted with an
 > identical hash.
 
 KOG adapts to the published contract, not the other way round. A vendor's API
@@ -59,8 +59,7 @@ finds rather than something a user reports.
 Consuming the specs unmodified briefly surfaced one real gap: oasgen supported
 only `type: http` (`bearer`/`basic`) schemes and **silently skipped** anything
 else, so the 7 providers declaring `apiKey`-in-header generated a
-`<Kind>Configuration` with no `authentication` block — 24 of 34 resources could
-not authenticate.
+`<Kind>Configuration` with no `authentication` block — at the time, 24 of 34 resources could not authenticate.
 
 That is now **shipped** (oasgen 0.19.0 + RDC 0.19.0,
 [#49](https://github.com/krateo-platformops/oasgen-provider/issues/49)): both
@@ -88,7 +87,7 @@ specifically needs.
 |---|------:|---|
 | coerce `additionalProperties: {schema}` → `true` | 42 | oasgen 0.18.0 emits a **typed map** ([#45](https://github.com/krateo-platformops/oasgen-provider/issues/45)) |
 | rename baremetal monitor param `{id}` → `{operationId}` | 1 | `async.poll.handleParam: id` binds the handle to Aruba's own name ([#46](https://github.com/krateo-platformops/oasgen-provider/issues/46)) |
-| strip `nullable: true` | ~4119 | **No-op.** Zero references in oasgen's `oas2jsonschema` or anywhere in RDC; removing the strip left all 34 RestDefinitions byte-identical |
+| strip `nullable: true` | ~4119 | **No-op.** Zero references in oasgen's `oas2jsonschema` or anywhere in RDC; removing the strip left every RestDefinition byte-identical |
 | strip `readOnly` / `writeOnly` | 25 | **No-op**, same evidence |
 | merge compute `v1.1` create into the base document | 1 | Dead weight: CloudServer delegates create via `createApiRef`, so the v1.1 `POST` was never referenced by any verb |
 | security scheme `apiKey` → `http`/`bearer` | 8 | **The one that was real** — filed as [#49](https://github.com/krateo-platformops/oasgen-provider/issues/49) instead of patched, and **shipped** in oasgen/RDC 0.19.0 |

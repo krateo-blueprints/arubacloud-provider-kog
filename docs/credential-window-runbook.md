@@ -401,7 +401,7 @@ So the unfixed arm **does fail** on the shell this runbook assumes you may have 
 ## Part 1: Supply the vars from the environment — no file is edited
 
 **Nothing in this runbook modifies a tracked file.** An earlier draft of this document substituted
-the project id into the 18 chain files and then undid it. That was wrong, and it worked against the
+the project id into the chain files and then undid it. That was wrong, and it worked against the
 design: `ga_chain.py` resolves **any** chain var from the environment, and its own comment says why
 the fixtures ship empty.
 

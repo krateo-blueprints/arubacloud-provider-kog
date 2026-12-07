@@ -6,7 +6,7 @@ tags: [aruba, kog, ga, plan]
 timestamp: 2026-09-29T00:00:00Z
 ---
 
-# Completing GA across all 34 resources
+# Completing GA across every resource
 
 **Goal: every resource at GA.**
 

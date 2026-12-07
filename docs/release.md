@@ -470,5 +470,5 @@ redaction (#166).
 
 **A release must state the provider version it was validated against.** The CI gate
 pins it in one place (`OASGEN_VERSION` in `.github/workflows/validate.yaml`) and the
-smoke job re-proves all 35 RestDefinitions against it, so the claim is executed rather
+smoke job re-proves every RestDefinition against it, so the claim is executed rather
 than asserted.

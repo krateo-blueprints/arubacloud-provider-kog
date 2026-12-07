@@ -106,6 +106,7 @@ UNMEASURED = {
                       "vendored documents; --self-test is synthetic",
     "ga_cloudserver_observe.py": "live; mentions oasPath in prose only",
     "providers.py": "a data module; opens nothing",
+    "check_numeric_claims.py": 'counts openapi/*.json by glob at :121 to verify document counts written in prose; opens no document, so there is nothing to measure. It Voids on an empty glob, so the count it checks is never vacuous.',
 }
 
 _REF = re.compile(r"openapi|configmaps|oasPath|oas_dir|\bfrom providers\b")
