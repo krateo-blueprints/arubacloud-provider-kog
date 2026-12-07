@@ -1,0 +1,40 @@
+HTTP/1.1 201 Created
+Content-Length: 43
+Content-Type: application/json
+Date: Mon, 07 Dec 2026 15:39:54 GMT
+Server: BaseHTTP/0.6 Python/3.12.16
+
+{"id": "e912d00a646c", "name": "control-b"}
+{"timestamp":"2026-12-07T15:39:54.822355251Z","level":"INFO","msg":"Successfully requested creation of external resource","service.name":"rest-dynamic-controller","service":"rest-dynamic-controller","traceId":"78e_dKzdg","kind":"AlertRule","apiVersion":"arubacloud.ogen.krateo.io/v1-0","name":"control-b","namespace":"default","queuedAt":"2026-12-07T15:39:54.501844501Z","event":"create","traceId":"78e_dKzdg","SeverityNumber":9}
+GET /projects/stub-project/providers/Aruba.Insight/alertRules/e66fb31a0791?api-version=1.0 HTTP/1.1
+Host: aruba-stub.aruba-stub.svc.cluster.local:8080
+User-Agent: Go-http-client/1.1
+Accept: application/json
+Authorization: ***REDACTED***
+Accept-Encoding: gzip
+
+
+HTTP/1.1 200 OK
+Content-Length: 98
+Content-Type: application/json
+Date: Mon, 07 Dec 2026 15:39:57 GMT
+Server: BaseHTTP/0.6 Python/3.12.16
+
+{"id": "e66fb31a0791", "request": {"name": "control-a"}, "alertModel": {}, "resourceVersion": "1"}
+{"timestamp":"2026-12-07T15:39:57.109718418Z","level":"INFO","msg":"External resource is up to date","service.name":"rest-dynamic-controller","service":"rest-dynamic-controller","traceId":"BMiXOFkdR","kind":"AlertRule","apiVersion":"arubacloud.ogen.krateo.io/v1-0","name":"control-a","namespace":"default","queuedAt":"2026-12-07T15:39:41.947327717Z","event":"observe","traceId":"BMiXOFkdR","SeverityNumber":9}
+GET /projects/stub-project/providers/Aruba.Insight/alertRules/e912d00a646c?api-version=1.0 HTTP/1.1
+Host: aruba-stub.aruba-stub.svc.cluster.local:8080
+User-Agent: Go-http-client/1.1
+Accept: application/json
+Authorization: ***REDACTED***
+Accept-Encoding: gzip
+
+
+HTTP/1.1 200 OK
+Content-Length: 98
+Content-Type: application/json
+Date: Mon, 07 Dec 2026 15:40:09 GMT
+Server: BaseHTTP/0.6 Python/3.12.16
+
+{"id": "e912d00a646c", "request": {"name": "control-b"}, "alertModel": {}, "resourceVersion": "1"}
+{"timestamp":"2026-12-07T15:40:09.994405216Z","level":"INFO","msg":"External resource is up to date","service.name":"rest-dynamic-controller","service":"rest-dynamic-controller","traceId":"Ay2udFkOg","kind":"AlertRule","apiVersion":"arubacloud.ogen.krateo.io/v1-0","name":"control-b","namespace":"default","queuedAt":"2026-12-07T15:39:54.836802834Z","event":"observe","traceId":"Ay2udFkOg","SeverityNumber":9}

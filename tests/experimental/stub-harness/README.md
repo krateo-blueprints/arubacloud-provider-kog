@@ -1,0 +1,92 @@
+# Stub harness: what does the controller actually send?
+
+Answers "which request does the controller make for this spec?" with **zero euros and no
+credentials**: a real kind cluster, the real oasgen-provider at the CI pin, one real
+RestDefinition, and a stub HTTP server standing in for Aruba that logs every request.
+
+## The one idea: `spec.serverURL`
+
+The RestDefinition CRD has a **`spec.serverURL`** field (oasgen #374). It replaces the OAS
+`servers[0]` at runtime and is **mutable on the live object, with no restart**:
+
+```sh
+kubectl patch restdefinition <name> --type=merge \
+  -p '{"spec":{"serverURL":"http://aruba-stub.aruba-stub.svc.cluster.local:8080"}}'
+```
+
+That is the whole redirect. No CoreDNS rewrite, no TLS, no copy of the OAS, and nothing under
+`openapi/` or any committed RestDefinition is touched: the patch lives on the cluster object
+only. If you are about to reach for a DNS hack or an edited OAS, stop; this field is why none
+is needed.
+
+## Files (one concern each)
+
+| file | concern |
+|---|---|
+| `up.py` | stage 1, **heavy**: kind + oasgen-provider at `OASGEN_VERSION` / `KIND_NODE_IMAGE` read from `.github/workflows/validate.yaml`, then the metering ConfigMap and the `AlertRule` RestDefinition |
+| `stub.py` | the fake vendor: answers `alertRules` routes from memory, logs each request, redacts credentials |
+| `run.py` | stage 2, **heavy**: deploy the stub, patch `spec.serverURL`, apply a fake token and one CR carrying sentinels, dump the stub log and controller log |
+| `control.py` | positive controls on the live harness: change the Configuration's `findby`, apply a new CR, diff the findby query |
+| `capture.py` | offline: read a request log, `--find VALUE`, and `--self-test` |
+| `evidence/` | the run that settled the question (below) |
+
+## Running it
+
+```sh
+# stages 1 and 2 start kind and docker: take a slot, like every heavy job here
+~/krateo/heavy.sh python3 tests/experimental/stub-harness/up.py  "$PWD"
+~/krateo/heavy.sh python3 tests/experimental/stub-harness/run.py "$PWD" /path/to/outdir
+python3 tests/experimental/stub-harness/control.py /path/to/outdir      # needs outdir/cr.json from run.py
+python3 -I tests/experimental/stub-harness/capture.py /path/to/outdir/requests.jsonl --find SENTINEL-TYPOLOGY-7f3a
+kind delete cluster --name kog-stub-harness                             # nothing deletes it for you
+```
+
+Needs `kind`, `kubectl`, `helm`, `docker`, PyYAML, and network to pull the oasgen charts from
+`ghcr.io`. The cluster is `kog-stub-harness`, context `kind-kog-stub-harness`, fixed in the
+scripts. Only `capture.py` is cheap.
+
+Offline, any time, no cluster and no docker:
+
+```sh
+python3 -I tests/experimental/stub-harness/capture.py --self-test
+```
+
+It starts the real stub handler on loopback, so the redaction it tests is the one that runs
+in the cluster, and it re-reads the committed evidence.
+
+## Credential rule
+
+The stub never writes a credential. `Authorization` and every header, query parameter or JSON
+body key whose name matches `authorization|token|secret|password|api[-_]?key|cookie|credential`
+is logged as `<redacted:NB>`, a **byte length** (`raw_query` as `name=<redacted>`). The harness
+uses a fake token (`HARNESS-FAKE-TOKEN-not-a-credential`); no real credential belongs here and
+none should be pointed at it. `capture.py` re-checks every log it reads and returns VOID
+(exit 2) if a credential-named field is not in redacted form. Not covered: a secret that is in
+the URL **path**, or in a field whose name does not look like a credential.
+
+## What the committed evidence shows
+
+`evidence/requests-all.json` (and `requests.jsonl`, its first run) was captured 2026-12-07
+against the AlertRule kind. A sentinel `SENTINEL-TYPOLOGY-7f3a` was set on
+`spec.properties.alertInfo.serviceTypology`:
+
+- the sentinel is in the **POST body**, and **absent from the findby GET**, which sent
+  `serviceName=&serviceTypology=` empty. The spec value does not feed findby.
+- control: setting `findby.serviceTypology` on the **Configuration** to `CONFIG-TYPOLOGY-C1`
+  does reach the query (`serviceTypology=CONFIG-TYPOLOGY-C1`), as does `api-version=9.9`.
+
+`capture.py --self-test` asserts these facts against the file, so the evidence cannot drift
+unnoticed. `controller.log` is the controller's own view (its Authorization is
+`***REDACTED***`); `cr.json` is the applied CR.
+
+## What this cannot show
+
+- **How the real vendor interprets a parameter.** The stub answers from memory with shapes
+  taken from `openapi/metering.json`. It can prove what was *sent*, never what Aruba *does*
+  with it: an empty `serviceTypology=` may mean "all" or "none" or a 400 on the real API.
+- Anything that depends on real state, latency, paging limits, async readiness or error bodies.
+- Update or delete beyond what the stub's routes implement (PUT returns the stored item
+  unchanged; the stub does not model the vendor's immutability).
+- Kinds other than AlertRule without editing the route regexes in `stub.py` and the names in
+  `up.py` / `run.py`.
+- The GA bar. An API probe is not create/observe/drift/delete from a chain; this is neither.

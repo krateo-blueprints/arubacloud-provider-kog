@@ -1,0 +1,64 @@
+{
+ "apiVersion": "arubacloud.ogen.krateo.io/v1-0",
+ "kind": "AlertRule",
+ "metadata": {
+  "name": "example-alertrule",
+  "namespace": "default",
+  "annotations": {
+   "krateo.io/connector-verbose": "true"
+  }
+ },
+ "spec": {
+  "configurationRef": {
+   "name": "alertrule-config",
+   "namespace": "default"
+  },
+  "projectId": "stub-project",
+  "metadata": {
+   "name": "example-alertrule",
+   "location": {},
+   "tags": []
+  },
+  "properties": {
+   "linkedResources": [],
+   "alertInfo": {
+    "ruleInfo": {
+     "name": "REPLACE",
+     "tags": []
+    },
+    "note": "REPLACE",
+    "serviceCategory": "SENTINEL-CATEGORY-7f3a",
+    "serviceTypology": "SENTINEL-TYPOLOGY-7f3a",
+    "clusterDetail": {
+     "aggregation": "REPLACE",
+     "id": "REPLACE",
+     "name": "REPLACE",
+     "nodePool": "REPLACE"
+    },
+    "serviceNumber": 0,
+    "resource": {
+     "id": [],
+     "name": []
+    },
+    "vdc": "REPLACE",
+    "vm": [],
+    "metric": {
+     "name": "REPLACE",
+     "type": "REPLACE"
+    },
+    "rule": "REPLACE",
+    "theshold": {},
+    "um": "REPLACE",
+    "duration": "REPLACE",
+    "state": "REPLACE",
+    "notify": {
+     "email": false,
+     "sms": false,
+     "panel": false,
+     "autoscalingDbaas": false,
+     "autoscalingDbaasValue": 0
+    }
+   }
+  }
+ }
+}
