@@ -1,0 +1,100 @@
+{
+ "items": [
+  {
+   "reason": "UpdateBodyPruned",
+   "involvedObject": {
+    "kind": "Backup",
+    "name": "prune-backup"
+   },
+   "message": "The update request omits 3 field(s): properties.retentionDays, properties.sourceVolume, properties.type. Not sent because the update schema does not list them; add them to it if they must be sent."
+  },
+  {
+   "reason": "UpdateBodyPruned",
+   "involvedObject": {
+    "kind": "BlockStorage",
+    "name": "prune-blockstorage"
+   },
+   "message": "The update request omits 5 field(s): properties.backup, properties.bootable, properties.image, properties.snapshot, properties.type. Not sent because the update schema does not list them; add them to it if they must be sent."
+  },
+  {
+   "reason": "UpdateBodyPruned",
+   "involvedObject": {
+    "kind": "Kaas",
+    "name": "prune-kaas"
+   },
+   "message": "The update request omits 8 field(s): properties.autoscalerProfile, properties.identity, properties.nodeCidr, properties.podCidr, properties.preset, properties.securityGroup, properties.subnet, properties.vpc. Not sent because the update schema does not list them; add them to it if they must be sent."
+  },
+  {
+   "reason": "UpdateBodyPruned",
+   "involvedObject": {
+    "kind": "KaasBackup",
+    "name": "prune-kaasbackup"
+   },
+   "message": "The update request omits 2 field(s): properties.retentionDays, properties.type. Not sent because the update schema does not list them; add them to it if they must be sent."
+  },
+  {
+   "reason": "UpdateBodyPruned",
+   "involvedObject": {
+    "kind": "Image",
+    "name": "prune-probe"
+   },
+   "message": "The update request omits 8 field(s): properties.bootable, properties.cpu, properties.hd, properties.os, properties.ram, properties.sha, properties.source, properties.users. Not sent because the update schema does not list them; add them to it if they must be sent."
+  },
+  {
+   "reason": "UpdateBodyPruned",
+   "involvedObject": {
+    "kind": "Registry",
+    "name": "prune-registry"
+   },
+   "message": "The update request omits 5 field(s): properties.adminUser, properties.blockStorage, properties.preset, properties.securityGroup, properties.subnet. Not sent because the update schema does not list them; add them to it if they must be sent."
+  },
+  {
+   "reason": "UpdateBodyPruned",
+   "involvedObject": {
+    "kind": "SecurityGroup",
+    "name": "prune-securitygroup"
+   },
+   "message": "The update request omits 1 field(s): properties.preset. Not sent because the update schema does not list them; add them to it if they must be sent."
+  },
+  {
+   "reason": "UpdateBodyPruned",
+   "involvedObject": {
+    "kind": "Snapshot",
+    "name": "prune-snapshot"
+   },
+   "message": "The update request omits 1 field(s): properties.volume. Not sent because the update schema does not list them; add them to it if they must be sent."
+  },
+  {
+   "reason": "UpdateBodyPruned",
+   "involvedObject": {
+    "kind": "Subnet",
+    "name": "prune-subnet"
+   },
+   "message": "The update request omits 3 field(s): properties.dhcp, properties.network, properties.type. Not sent because the update schema does not list them; add them to it if they must be sent."
+  },
+  {
+   "reason": "UpdateBodyPruned",
+   "involvedObject": {
+    "kind": "VpcPeering",
+    "name": "prune-vpcpeering"
+   },
+   "message": "The update request omits 1 field(s): metadata.location. Not sent because the update schema does not list them; add them to it if they must be sent."
+  },
+  {
+   "reason": "UpdateBodyPruned",
+   "involvedObject": {
+    "kind": "VpcPeeringRoute",
+    "name": "prune-vpcpeeringroute"
+   },
+   "message": "The update request omits 1 field(s): metadata.location. Not sent because the update schema does not list them; add them to it if they must be sent."
+  },
+  {
+   "reason": "UpdateBodyPruned",
+   "involvedObject": {
+    "kind": "VpnTunnel",
+    "name": "prune-vpntunnel"
+   },
+   "message": "The update request omits 2 field(s): properties.billingPlan, properties.ipConfigurations. Not sent because the update schema does not list them; add them to it if they must be sent."
+  }
+ ]
+}

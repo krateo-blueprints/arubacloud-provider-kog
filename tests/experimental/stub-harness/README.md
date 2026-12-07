@@ -90,3 +90,21 @@ unnoticed. `controller.log` is the controller's own view (its Authorization is
 - Kinds other than AlertRule without editing the route regexes in `stub.py` and the names in
   `up.py` / `run.py`.
 - The GA bar. An API probe is not create/observe/drift/delete from a chain; this is neither.
+
+
+## Update-body pruning on every census kind (#201)
+
+`prune_kinds.py` + `prune_kinds_table.py` + `prune_kinds_compare.py` measure, on ONE kind cluster
+and ONE stub, what the controller at the pin (rest-dynamic-controller 1.8.3, digest verified by
+`scripts/prune_capture.py`'s guard) sends in the update body. A kind is a row in
+`prune_kinds_table.TABLE` (route, drifted field, sentinel spec), not new code. `up` builds the cluster,
+`run` drives it, `finish` redoes `run`'s kubectl-only second half, `down` tears it down and verifies.
+`Image` runs in the same cluster as the positive control. Evidence: `evidence-prune-kinds/`,
+re-read by `prune_kinds_compare.py --self-test`.
+
+Result (11 kinds, every update a NATIVE PUT): 9 kinds send exactly the census-absent paths and
+everything else, and each announces the same paths in the `UpdateBodyPruned` Event and the
+`krateo.io/prune-announced` annotation. **`VpcPeering` and `VpcPeeringRoute` disagree with the
+census**: their update schema declares no `properties` at all, so the WHOLE `properties` section is
+absent from the PUT (1 and 3 sentinel leaves, all present in the POST), while the Event announces
+only `metadata.location`. Not measured: what the real vendor does with the shorter body.

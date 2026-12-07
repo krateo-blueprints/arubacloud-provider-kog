@@ -1,0 +1,78 @@
+{
+ "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+ "kind": "KaasBackup",
+ "metadata": {
+  "annotations": {
+   "krateo.io/applied-spec-digest": "{\"configurationRef\":\"1540f32fdbcd\",\"kaasId\":\"5d2a29739891\",\"metadata\":\"6996e31eaaa1\",\"projectId\":\"69c23bc1845c\",\"properties\":\"571454e53ba2\"}",
+   "krateo.io/external-create-pending": "2026-12-07T20:26:44Z",
+   "krateo.io/external-create-succeeded": "2026-12-07T20:26:44Z",
+   "krateo.io/prune-announced": "c8a4f1b735e1e1e3",
+   "krateo.io/unmodelled-keys-reported": "gen=1;metadata=id,project,uri",
+   "kubectl.kubernetes.io/last-applied-configuration": "{\"apiVersion\":\"arubacloud.ogen.krateo.io/v1-0-0\",\"kind\":\"KaasBackup\",\"metadata\":{\"annotations\":{},\"name\":\"prune-kaasbackup\",\"namespace\":\"default\"},\"spec\":{\"configurationRef\":{\"name\":\"kaasbackup-config\",\"namespace\":\"default\"},\"kaasId\":\"stub-kaas\",\"metadata\":{\"location\":{\"value\":\"SENT-LOC-KEEP\"},\"name\":\"prune-kaasbackup\",\"tags\":[\"SENT-TAG-KEEP\"]},\"projectId\":\"stub-project\",\"properties\":{\"billingPeriod\":\"SENT-BP-KEEP\",\"retentionDays\":78,\"type\":\"SENT-TYPE-PRUNE\"}}}\n"
+  },
+  "creationTimestamp": "2026-12-07T20:25:58Z",
+  "finalizers": [
+   "composition.krateo.io/finalizer"
+  ],
+  "generation": 1,
+  "labels": {
+   "krateo.io/oas-version": "v1-0-0"
+  },
+  "name": "prune-kaasbackup",
+  "namespace": "default",
+  "resourceVersion": "22288",
+  "uid": "2b8c7cb8-810a-478e-ac3f-b3c2d39e5af5"
+ },
+ "spec": {
+  "configurationRef": {
+   "name": "kaasbackup-config",
+   "namespace": "default"
+  },
+  "kaasId": "stub-kaas",
+  "metadata": {
+   "location": {
+    "value": "SENT-LOC-KEEP"
+   },
+   "name": "prune-kaasbackup",
+   "tags": [
+    "SENT-TAG-KEEP"
+   ]
+  },
+  "projectId": "stub-project",
+  "properties": {
+   "billingPeriod": "SENT-BP-KEEP",
+   "retentionDays": 78,
+   "type": "SENT-TYPE-PRUNE"
+  }
+ },
+ "status": {
+  "conditions": [
+   {
+    "lastTransitionTime": "2026-12-07T20:27:05Z",
+    "message": "",
+    "reason": "Available",
+    "status": "True",
+    "type": "Ready"
+   },
+   {
+    "lastTransitionTime": "2026-12-07T20:26:44Z",
+    "message": "",
+    "reason": "ReconcileSuccess",
+    "status": "True",
+    "type": "Synced"
+   },
+   {
+    "lastTransitionTime": "2026-12-07T20:27:00Z",
+    "message": "",
+    "reason": "ResponseObtained",
+    "status": "True",
+    "type": "Observed"
+   }
+  ],
+  "metadata": {
+   "id": "g-0746275f56",
+   "name": "prune-kaasbackup"
+  },
+  "observedGeneration": 1
+ }
+}

@@ -1,0 +1,268 @@
+{
+ "rows": [
+  {
+   "kind": "Backup",
+   "expected": [
+    "properties.retentionDays",
+    "properties.sourceVolume",
+    "properties.type"
+   ],
+   "events": 1,
+   "announced": [
+    "properties.retentionDays",
+    "properties.sourceVolume",
+    "properties.type"
+   ],
+   "unexpected": [],
+   "missing": [],
+   "note": [],
+   "emptied": [],
+   "verdict": "MATCH"
+  },
+  {
+   "kind": "BlockStorage",
+   "expected": [
+    "properties.backup",
+    "properties.bootable",
+    "properties.image",
+    "properties.snapshot",
+    "properties.type"
+   ],
+   "events": 1,
+   "announced": [
+    "properties.backup",
+    "properties.bootable",
+    "properties.image",
+    "properties.snapshot",
+    "properties.type"
+   ],
+   "unexpected": [],
+   "missing": [],
+   "note": [],
+   "emptied": [],
+   "verdict": "MATCH"
+  },
+  {
+   "kind": "Image",
+   "expected": [
+    "properties.bootable",
+    "properties.cpu",
+    "properties.hd",
+    "properties.os",
+    "properties.ram",
+    "properties.sha",
+    "properties.source",
+    "properties.users"
+   ],
+   "events": 1,
+   "announced": [
+    "properties.bootable",
+    "properties.cpu",
+    "properties.hd",
+    "properties.os",
+    "properties.ram",
+    "properties.sha",
+    "properties.source",
+    "properties.users"
+   ],
+   "unexpected": [],
+   "missing": [],
+   "note": [],
+   "emptied": [],
+   "verdict": "MATCH"
+  },
+  {
+   "kind": "Kaas",
+   "expected": [
+    "properties.autoscalerProfile",
+    "properties.identity",
+    "properties.nodeCidr",
+    "properties.podCidr",
+    "properties.preset",
+    "properties.securityGroup",
+    "properties.subnet",
+    "properties.vpc"
+   ],
+   "events": 1,
+   "announced": [
+    "properties.autoscalerProfile",
+    "properties.identity",
+    "properties.nodeCidr",
+    "properties.podCidr",
+    "properties.preset",
+    "properties.securityGroup",
+    "properties.subnet",
+    "properties.vpc"
+   ],
+   "unexpected": [],
+   "missing": [],
+   "note": [],
+   "emptied": [],
+   "verdict": "MATCH"
+  },
+  {
+   "kind": "KaasBackup",
+   "expected": [
+    "properties.retentionDays",
+    "properties.type"
+   ],
+   "events": 1,
+   "announced": [
+    "properties.retentionDays",
+    "properties.type"
+   ],
+   "unexpected": [],
+   "missing": [],
+   "note": [],
+   "emptied": [],
+   "verdict": "MATCH"
+  },
+  {
+   "kind": "Registry",
+   "expected": [
+    "properties.adminUser",
+    "properties.blockStorage",
+    "properties.preset",
+    "properties.securityGroup",
+    "properties.subnet"
+   ],
+   "events": 1,
+   "announced": [
+    "properties.adminUser",
+    "properties.blockStorage",
+    "properties.preset",
+    "properties.securityGroup",
+    "properties.subnet"
+   ],
+   "unexpected": [],
+   "missing": [],
+   "note": [],
+   "emptied": [],
+   "verdict": "MATCH"
+  },
+  {
+   "kind": "SecurityGroup",
+   "expected": [
+    "properties.preset"
+   ],
+   "events": 1,
+   "announced": [
+    "properties.preset"
+   ],
+   "unexpected": [],
+   "missing": [],
+   "note": [],
+   "emptied": [],
+   "verdict": "MATCH"
+  },
+  {
+   "kind": "Snapshot",
+   "expected": [
+    "properties.volume"
+   ],
+   "events": 1,
+   "announced": [
+    "properties.volume"
+   ],
+   "unexpected": [],
+   "missing": [],
+   "note": [],
+   "emptied": [],
+   "verdict": "MATCH"
+  },
+  {
+   "kind": "Subnet",
+   "expected": [
+    "properties.dhcp",
+    "properties.network",
+    "properties.type"
+   ],
+   "events": 1,
+   "announced": [
+    "properties.dhcp",
+    "properties.network",
+    "properties.type"
+   ],
+   "unexpected": [],
+   "missing": [],
+   "note": [],
+   "emptied": [],
+   "verdict": "MATCH"
+  },
+  {
+   "kind": "VpcPeering",
+   "expected": [
+    "metadata.location"
+   ],
+   "events": 1,
+   "announced": [
+    "metadata.location"
+   ],
+   "unexpected": [],
+   "missing": [],
+   "note": [],
+   "emptied": [],
+   "verdict": "MATCH"
+  },
+  {
+   "kind": "VpcPeeringRoute",
+   "expected": [
+    "metadata.location"
+   ],
+   "events": 1,
+   "announced": [
+    "metadata.location"
+   ],
+   "unexpected": [],
+   "missing": [],
+   "note": [],
+   "emptied": [],
+   "verdict": "MATCH"
+  },
+  {
+   "kind": "VpnTunnel",
+   "expected": [
+    "properties.billingPlan",
+    "properties.ipConfigurations"
+   ],
+   "events": 1,
+   "announced": [
+    "properties.billingPlan",
+    "properties.ipConfigurations"
+   ],
+   "unexpected": [],
+   "missing": [],
+   "note": [],
+   "emptied": [],
+   "verdict": "MATCH"
+  }
+ ],
+ "controls": {
+  "events_listed": 437,
+  "events_ours": 12,
+  "events_in_window": 12,
+  "events_outside_window": 0,
+  "events_undated": 0,
+  "since_s": 3600,
+  "kinds_examined": 12,
+  "kinds_skipped": 24,
+  "rdc_measured": true,
+  "rdc_gaps": [
+   "krateo-system/arubacloud-container-kaas-controller-6d45557db9-fppzt/kaas-v1-0-0-controller: restartCount=2: --previous reaches only the most recent earlier instance, an older one overlaps the window and is unreadable",
+   "krateo-system/arubacloud-container-kaasbackup-controller-655456778d-tf6fr/kaasbackups-v1-0-0-controller: restartCount=2: --previous reaches only the most recent earlier instance, an older one overlaps the window and is unreadable",
+   "krateo-system/arubacloud-container-registry-controller-559dd5cdcc-cwxkk/registries-v1-0-0-controller: restartCount=2: --previous reaches only the most recent earlier instance, an older one overlaps the window and is unreadable",
+   "krateo-system/arubacloud-network-securitygroup-controller-7b664d6f57-mmwdx/securitygroups-v1-0-0-controller: restartCount=2: --previous reaches only the most recent earlier instance, an older one overlaps the window and is unreadable",
+   "krateo-system/arubacloud-network-subnet-controller-b57fcfd55-nmv2l/subnets-v1-0-0-controller: restartCount=2: --previous reaches only the most recent earlier instance, an older one overlaps the window and is unreadable",
+   "krateo-system/arubacloud-network-vpcpeering-controller-64c85578bc-498sl/vpcpeerings-v1-0-0-controller: restartCount=2: --previous reaches only the most recent earlier instance, an older one overlaps the window and is unreadable",
+   "krateo-system/arubacloud-network-vpcpeeringroute-controller-7f78746d9f-lxnfj/vpcpeeringroutes-v1-0-0-controller: restartCount=2: --previous reaches only the most recent earlier instance, an older one overlaps the window and is unreadable",
+   "krateo-system/arubacloud-network-vpntunnel-controller-697844b455-jl4pz/vpntunnels-v1-0-0-controller: restartCount=2: --previous reaches only the most recent earlier instance, an older one overlaps the window and is unreadable",
+   "krateo-system/arubacloud-storage-backup-controller-7cb69455f8-v2d8v/backups-v1-0-0-controller: restartCount=2: --previous reaches only the most recent earlier instance, an older one overlaps the window and is unreadable",
+   "krateo-system/arubacloud-storage-blockstorage-controller-f5d557898-qtqbq/blockstorages-v1-0-0-controller: restartCount=2: --previous reaches only the most recent earlier instance, an older one overlaps the window and is unreadable",
+   "krateo-system/arubacloud-storage-image-controller-7c796c76c4-tv567/images-v1-0-0-controller: restartCount=2: --previous reaches only the most recent earlier instance, an older one overlaps the window and is unreadable",
+   "krateo-system/arubacloud-storage-snapshot-controller-6d7f5d6854-647k8/snapshots-v1-0-0-controller: restartCount=2: --previous reaches only the most recent earlier instance, an older one overlaps the window and is unreadable"
+  ],
+  "rejections": 0,
+  "rejections_exact": 0,
+  "rejections_loose": 0
+ }
+}

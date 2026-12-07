@@ -1,0 +1,505 @@
+{
+ "apiVersion": "v1",
+ "kind": "List",
+ "items": [
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Backup",
+   "metadata": {
+    "name": "prune-backup",
+    "namespace": "default"
+   },
+   "spec": {
+    "projectId": "stub-project",
+    "configurationRef": {
+     "name": "backup-config",
+     "namespace": "default"
+    },
+    "metadata": {
+     "name": "prune-backup",
+     "tags": [
+      "SENT-TAG-KEEP"
+     ],
+     "location": {
+      "value": "SENT-LOC-KEEP"
+     }
+    },
+    "properties": {
+     "billingPeriod": "SENT-BP-KEEP",
+     "type": "SENT-TYPE-PRUNE",
+     "sourceVolume": {
+      "uri": "SENT-SRCVOL-PRUNE"
+     },
+     "retentionDays": 77
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "BlockStorage",
+   "metadata": {
+    "name": "prune-blockstorage",
+    "namespace": "default"
+   },
+   "spec": {
+    "projectId": "stub-project",
+    "configurationRef": {
+     "name": "blockstorage-config",
+     "namespace": "default"
+    },
+    "metadata": {
+     "name": "prune-blockstorage",
+     "tags": [
+      "SENT-TAG-KEEP"
+     ],
+     "location": {
+      "value": "SENT-LOC-KEEP"
+     }
+    },
+    "properties": {
+     "sizeGb": 4242,
+     "billingPeriod": "SENT-BP-KEEP",
+     "dataCenter": "SENT-DC-KEEP",
+     "type": "SENT-TYPE-PRUNE",
+     "snapshot": {
+      "uri": "SENT-SNAP-PRUNE"
+     },
+     "backup": {
+      "uri": "SENT-BKP-PRUNE"
+     },
+     "bootable": true,
+     "image": "SENT-IMAGE-PRUNE"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Snapshot",
+   "metadata": {
+    "name": "prune-snapshot",
+    "namespace": "default"
+   },
+   "spec": {
+    "projectId": "stub-project",
+    "configurationRef": {
+     "name": "snapshot-config",
+     "namespace": "default"
+    },
+    "metadata": {
+     "name": "prune-snapshot",
+     "tags": [
+      "SENT-TAG-KEEP"
+     ],
+     "location": {
+      "value": "SENT-LOC-KEEP"
+     }
+    },
+    "properties": {
+     "billingPeriod": "SENT-BP-KEEP",
+     "volume": {
+      "uri": "SENT-VOL-PRUNE"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "KaasBackup",
+   "metadata": {
+    "name": "prune-kaasbackup",
+    "namespace": "default"
+   },
+   "spec": {
+    "projectId": "stub-project",
+    "configurationRef": {
+     "name": "kaasbackup-config",
+     "namespace": "default"
+    },
+    "kaasId": "stub-kaas",
+    "metadata": {
+     "name": "prune-kaasbackup",
+     "tags": [
+      "SENT-TAG-KEEP"
+     ],
+     "location": {
+      "value": "SENT-LOC-KEEP"
+     }
+    },
+    "properties": {
+     "billingPeriod": "SENT-BP-KEEP",
+     "type": "SENT-TYPE-PRUNE",
+     "retentionDays": 78
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Registry",
+   "metadata": {
+    "name": "prune-registry",
+    "namespace": "default"
+   },
+   "spec": {
+    "projectId": "stub-project",
+    "configurationRef": {
+     "name": "registry-config",
+     "namespace": "default"
+    },
+    "metadata": {
+     "name": "prune-registry",
+     "tags": [
+      "SENT-TAG-KEEP"
+     ],
+     "location": {
+      "value": "SENT-LOC-KEEP"
+     }
+    },
+    "properties": {
+     "preset": true,
+     "publicIp": {
+      "uri": "SENT-PUBIP-KEEP"
+     },
+     "subnet": {
+      "uri": "SENT-SUBNET-PRUNE"
+     },
+     "securityGroup": {
+      "uri": "SENT-SG-PRUNE"
+     },
+     "blockStorage": {
+      "uri": "SENT-BS-PRUNE"
+     },
+     "billingPlan": {
+      "billingPeriod": "SENT-BPLAN-KEEP"
+     },
+     "adminUser": {
+      "username": "SENT-ADMIN-PRUNE"
+     },
+     "size": "SENT-SIZE-KEEP"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "SecurityGroup",
+   "metadata": {
+    "name": "prune-securitygroup",
+    "namespace": "default"
+   },
+   "spec": {
+    "projectId": "stub-project",
+    "configurationRef": {
+     "name": "securitygroup-config",
+     "namespace": "default"
+    },
+    "vpcId": "stub-vpc",
+    "metadata": {
+     "name": "prune-securitygroup",
+     "tags": [
+      "SENT-TAG-KEEP"
+     ],
+     "location": {
+      "value": "SENT-LOC-KEEP"
+     }
+    },
+    "properties": {
+     "default": true,
+     "preset": true
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Subnet",
+   "metadata": {
+    "name": "prune-subnet",
+    "namespace": "default"
+   },
+   "spec": {
+    "projectId": "stub-project",
+    "configurationRef": {
+     "name": "subnet-config",
+     "namespace": "default"
+    },
+    "vpcId": "stub-vpc",
+    "metadata": {
+     "name": "prune-subnet",
+     "tags": [
+      "SENT-TAG-KEEP"
+     ],
+     "location": {
+      "value": "SENT-LOC-KEEP"
+     }
+    },
+    "properties": {
+     "default": true,
+     "type": "Basic",
+     "network": {
+      "address": "SENT-NET-PRUNE"
+     },
+     "dhcp": {
+      "enabled": true,
+      "range": {
+       "start": "SENT-DHCP-START-PRUNE",
+       "count": 79
+      },
+      "routes": [
+       {
+        "address": "SENT-ROUTE-ADDR-PRUNE",
+        "gateway": "SENT-ROUTE-GW-PRUNE"
+       }
+      ],
+      "dns": [
+       "SENT-DNS-PRUNE"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "VpcPeering",
+   "metadata": {
+    "name": "prune-vpcpeering",
+    "namespace": "default"
+   },
+   "spec": {
+    "projectId": "stub-project",
+    "configurationRef": {
+     "name": "vpcpeering-config",
+     "namespace": "default"
+    },
+    "vpcId": "stub-vpc",
+    "metadata": {
+     "name": "prune-vpcpeering",
+     "tags": [
+      "SENT-TAG-KEEP"
+     ],
+     "location": {
+      "value": "SENT-LOC-KEEP"
+     }
+    },
+    "properties": {
+     "remoteVpc": {
+      "uri": "SENT-REMOTE-VPC-KEEP"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "VpcPeeringRoute",
+   "metadata": {
+    "name": "prune-vpcpeeringroute",
+    "namespace": "default"
+   },
+   "spec": {
+    "projectId": "stub-project",
+    "configurationRef": {
+     "name": "vpcpeeringroute-config",
+     "namespace": "default"
+    },
+    "vpcId": "stub-vpc",
+    "vpcPeeringId": "stub-peering",
+    "metadata": {
+     "name": "prune-vpcpeeringroute",
+     "tags": [
+      "SENT-TAG-KEEP"
+     ],
+     "location": {
+      "value": "SENT-LOC-KEEP"
+     }
+    },
+    "properties": {
+     "localNetworkAddress": "SENT-LOCAL-NET-KEEP",
+     "remoteNetworkAddress": "SENT-REMOTE-NET-KEEP",
+     "billingPlan": {
+      "billingPeriod": "SENT-BPLAN-KEEP"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "VpnTunnel",
+   "metadata": {
+    "name": "prune-vpntunnel",
+    "namespace": "default"
+   },
+   "spec": {
+    "projectId": "stub-project",
+    "configurationRef": {
+     "name": "vpntunnel-config",
+     "namespace": "default"
+    },
+    "metadata": {
+     "name": "prune-vpntunnel",
+     "tags": [
+      "SENT-TAG-KEEP"
+     ],
+     "location": {
+      "value": "SENT-LOC-KEEP"
+     }
+    },
+    "properties": {
+     "vpnType": "SENT-VPNTYPE-KEEP",
+     "vpnClientProtocol": "SENT-PROTO-KEEP",
+     "ipConfigurations": {
+      "vpc": {
+       "uri": "SENT-IPC-VPC-PRUNE"
+      },
+      "subnet": {
+       "cidr": "SENT-IPC-CIDR-PRUNE",
+       "name": "SENT-IPC-SNAME-PRUNE"
+      },
+      "publicIp": {
+       "uri": "SENT-IPC-PUBIP-PRUNE"
+      }
+     },
+     "vpnClientSettings": {
+      "ike": {
+       "lifetime": 111,
+       "encryption": "SENT-IKE-ENC-KEEP",
+       "hash": "SENT-IKE-HASH-KEEP",
+       "dhGroup": "SENT-IKE-DH-KEEP",
+       "dpdAction": "SENT-IKE-DPDA-KEEP",
+       "dpdInterval": 112,
+       "dpdTimeout": 113
+      },
+      "esp": {
+       "lifetime": 114,
+       "encryption": "SENT-ESP-ENC-KEEP",
+       "hash": "SENT-ESP-HASH-KEEP",
+       "pfs": "SENT-ESP-PFS-KEEP"
+      },
+      "psk": {
+       "cloudSite": "SENT-PSK-CLOUD-KEEP",
+       "onPremSite": "SENT-PSK-ONPREM-KEEP"
+      },
+      "peerClientPublicIp": "SENT-PEERIP-KEEP"
+     },
+     "billingPlan": {
+      "billingPeriod": "SENT-BPLAN-PRUNE"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Kaas",
+   "metadata": {
+    "name": "prune-kaas",
+    "namespace": "default"
+   },
+   "spec": {
+    "projectId": "stub-project",
+    "configurationRef": {
+     "name": "kaas-config",
+     "namespace": "default"
+    },
+    "metadata": {
+     "name": "prune-kaas",
+     "tags": [
+      "SENT-TAG-KEEP"
+     ],
+     "location": {
+      "value": "SENT-LOC-KEEP"
+     }
+    },
+    "properties": {
+     "preset": true,
+     "vpc": {
+      "uri": "SENT-VPC-PRUNE"
+     },
+     "subnet": {
+      "uri": "SENT-SUBNET-PRUNE"
+     },
+     "nodeCidr": {
+      "address": "SENT-NODECIDR-ADDR-PRUNE",
+      "name": "SENT-NODECIDR-NAME-PRUNE"
+     },
+     "podCidr": "SENT-PODCIDR-PRUNE",
+     "securityGroup": {
+      "name": "SENT-SGNAME-PRUNE"
+     },
+     "kubernetesVersion": {
+      "value": "SENT-K8S-KEEP"
+     },
+     "ha": true,
+     "storage": {
+      "maxCumulativeVolumeSize": 5151
+     },
+     "billingPlan": {
+      "billingPeriod": "SENT-BPLAN-KEEP"
+     },
+     "identity": {
+      "clientId": "SENT-CLIENTID-PRUNE"
+     },
+     "autoscalerProfile": {
+      "sentinelKey": "SENT-ASP-PRUNE"
+     },
+     "apiServerAccessProfile": {
+      "enablePrivateCluster": true
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Image",
+   "metadata": {
+    "name": "prune-probe",
+    "namespace": "default"
+   },
+   "spec": {
+    "projectId": "stub-project",
+    "configurationRef": {
+     "name": "image-config",
+     "namespace": "default"
+    },
+    "metadata": {
+     "name": "prune-probe",
+     "location": {
+      "value": "SENT-LOC-KEEP"
+     }
+    },
+    "properties": {
+     "description": "SENT-DESC-KEEP",
+     "isDefault": true,
+     "icon": "SENT-ICON-KEEP",
+     "iconType": "SENT-ICONTYPE-KEEP",
+     "iconName": "SENT-ICONNAME-KEEP",
+     "iconSize": 4242,
+     "allowsCustomScript": true,
+     "bootable": true,
+     "os": {
+      "type": "SENT-OS-TYPE-PRUNE",
+      "username": "SENT-OS-USER-PRUNE",
+      "version": "SENT-OS-VER-PRUNE"
+     },
+     "sha": "SENT-SHA-PRUNE",
+     "source": {
+      "type": "Volume",
+      "value": "SENT-SRC-PRUNE"
+     },
+     "cpu": {
+      "min": 11,
+      "max": 12
+     },
+     "ram": {
+      "min": 21,
+      "max": 22
+     },
+     "hd": {
+      "min": 31,
+      "max": 32
+     },
+     "users": [
+      {
+       "username": "SENT-USER-PRUNE"
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

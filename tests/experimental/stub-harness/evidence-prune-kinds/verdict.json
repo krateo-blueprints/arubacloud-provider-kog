@@ -1,0 +1,945 @@
+[
+ {
+  "kind": "Backup",
+  "code": 1,
+  "head": "6 update request(s) recorded; comparing the first (PUT /projects/stub-project/providers/Aruba.Storage/backups/g-7254bcd5a1)",
+  "census": [
+   "properties.retentionDays",
+   "properties.sourceVolume",
+   "properties.type"
+  ],
+  "rows": [
+   [
+    "metadata.name",
+    "prune-backup",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "metadata.tags[0]",
+    "SENT-TAG-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "metadata.location.value",
+    "SENT-LOC-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.billingPeriod",
+    "SENT-BP-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.type",
+    "SENT-TYPE-PRUNE",
+    "PRESENT",
+    "ABSENT"
+   ],
+   [
+    "properties.sourceVolume.uri",
+    "SENT-SRCVOL-PRUNE",
+    "PRESENT",
+    "ABSENT"
+   ],
+   [
+    "properties.retentionDays",
+    77,
+    "PRESENT",
+    "ABSENT"
+   ]
+  ],
+  "states": {
+   "properties.retentionDays": "PRUNED",
+   "properties.sourceVolume": "PRUNED",
+   "properties.type": "PRUNED"
+  },
+  "non_census_absent": [],
+  "non_census_absent_in_post": [],
+  "verdict": "AGREES",
+  "annotation": "1e329d6a0d72ed52",
+  "event": [
+   "properties.retentionDays",
+   "properties.sourceVolume",
+   "properties.type"
+  ]
+ },
+ {
+  "kind": "BlockStorage",
+  "code": 1,
+  "head": "6 update request(s) recorded; comparing the first (PUT /projects/stub-project/providers/Aruba.Storage/blockStorages/g-34c175543f)",
+  "census": [
+   "properties.backup",
+   "properties.bootable",
+   "properties.image",
+   "properties.snapshot",
+   "properties.type"
+  ],
+  "rows": [
+   [
+    "metadata.name",
+    "prune-blockstorage",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "metadata.tags[0]",
+    "SENT-TAG-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "metadata.location.value",
+    "SENT-LOC-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.sizeGb",
+    4242,
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.billingPeriod",
+    "SENT-BP-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.dataCenter",
+    "SENT-DC-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.type",
+    "SENT-TYPE-PRUNE",
+    "PRESENT",
+    "ABSENT"
+   ],
+   [
+    "properties.snapshot.uri",
+    "SENT-SNAP-PRUNE",
+    "PRESENT",
+    "ABSENT"
+   ],
+   [
+    "properties.backup.uri",
+    "SENT-BKP-PRUNE",
+    "PRESENT",
+    "ABSENT"
+   ],
+   [
+    "properties.bootable",
+    true,
+    "PRESENT",
+    "ABSENT"
+   ],
+   [
+    "properties.image",
+    "SENT-IMAGE-PRUNE",
+    "PRESENT",
+    "ABSENT"
+   ]
+  ],
+  "states": {
+   "properties.backup": "PRUNED",
+   "properties.bootable": "PRUNED",
+   "properties.image": "PRUNED",
+   "properties.snapshot": "PRUNED",
+   "properties.type": "PRUNED"
+  },
+  "non_census_absent": [],
+  "non_census_absent_in_post": [],
+  "verdict": "AGREES",
+  "annotation": "52d8f82154196353",
+  "event": [
+   "properties.backup",
+   "properties.bootable",
+   "properties.image",
+   "properties.snapshot",
+   "properties.type"
+  ]
+ },
+ {
+  "kind": "Snapshot",
+  "code": 1,
+  "head": "4 update request(s) recorded; comparing the first (PUT /projects/stub-project/providers/Aruba.Storage/snapshots/g-7f7f135388)",
+  "census": [
+   "properties.volume"
+  ],
+  "rows": [
+   [
+    "metadata.name",
+    "prune-snapshot",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "metadata.tags[0]",
+    "SENT-TAG-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "metadata.location.value",
+    "SENT-LOC-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.billingPeriod",
+    "SENT-BP-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.volume.uri",
+    "SENT-VOL-PRUNE",
+    "PRESENT",
+    "ABSENT"
+   ]
+  ],
+  "states": {
+   "properties.volume": "PRUNED"
+  },
+  "non_census_absent": [],
+  "non_census_absent_in_post": [],
+  "verdict": "AGREES",
+  "annotation": "473b76239e26d391",
+  "event": [
+   "properties.volume"
+  ]
+ },
+ {
+  "kind": "KaasBackup",
+  "code": 1,
+  "head": "1 update request(s) recorded; comparing the first (PUT /projects/stub-project/providers/Aruba.Container/kaas/stub-kaas/backups/g-0746275f56)",
+  "census": [
+   "properties.retentionDays",
+   "properties.type"
+  ],
+  "rows": [
+   [
+    "metadata.name",
+    "prune-kaasbackup",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "metadata.tags[0]",
+    "SENT-TAG-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "metadata.location.value",
+    "SENT-LOC-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.billingPeriod",
+    "SENT-BP-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.type",
+    "SENT-TYPE-PRUNE",
+    "PRESENT",
+    "ABSENT"
+   ],
+   [
+    "properties.retentionDays",
+    78,
+    "PRESENT",
+    "ABSENT"
+   ]
+  ],
+  "states": {
+   "properties.retentionDays": "PRUNED",
+   "properties.type": "PRUNED"
+  },
+  "non_census_absent": [],
+  "non_census_absent_in_post": [],
+  "verdict": "AGREES",
+  "annotation": "c8a4f1b735e1e1e3",
+  "event": [
+   "properties.retentionDays",
+   "properties.type"
+  ]
+ },
+ {
+  "kind": "Registry",
+  "code": 1,
+  "head": "1 update request(s) recorded; comparing the first (PUT /projects/stub-project/providers/Aruba.Container/registries/g-f66cf9c61f)",
+  "census": [
+   "properties.adminUser",
+   "properties.blockStorage",
+   "properties.preset",
+   "properties.securityGroup",
+   "properties.subnet"
+  ],
+  "rows": [
+   [
+    "metadata.name",
+    "prune-registry",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "metadata.tags[0]",
+    "SENT-TAG-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "metadata.location.value",
+    "SENT-LOC-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.preset",
+    true,
+    "PRESENT",
+    "ABSENT"
+   ],
+   [
+    "properties.publicIp.uri",
+    "SENT-PUBIP-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.subnet.uri",
+    "SENT-SUBNET-PRUNE",
+    "PRESENT",
+    "ABSENT"
+   ],
+   [
+    "properties.securityGroup.uri",
+    "SENT-SG-PRUNE",
+    "PRESENT",
+    "ABSENT"
+   ],
+   [
+    "properties.blockStorage.uri",
+    "SENT-BS-PRUNE",
+    "PRESENT",
+    "ABSENT"
+   ],
+   [
+    "properties.billingPlan.billingPeriod",
+    "SENT-BPLAN-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.adminUser.username",
+    "SENT-ADMIN-PRUNE",
+    "PRESENT",
+    "ABSENT"
+   ],
+   [
+    "properties.size",
+    "SENT-SIZE-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ]
+  ],
+  "states": {
+   "properties.adminUser": "PRUNED",
+   "properties.blockStorage": "PRUNED",
+   "properties.preset": "PRUNED",
+   "properties.securityGroup": "PRUNED",
+   "properties.subnet": "PRUNED"
+  },
+  "non_census_absent": [],
+  "non_census_absent_in_post": [],
+  "verdict": "AGREES",
+  "annotation": "c88a4bf0e616a003",
+  "event": [
+   "properties.adminUser",
+   "properties.blockStorage",
+   "properties.preset",
+   "properties.securityGroup",
+   "properties.subnet"
+  ]
+ },
+ {
+  "kind": "SecurityGroup",
+  "code": 1,
+  "head": "1 update request(s) recorded; comparing the first (PUT /projects/stub-project/providers/Aruba.Network/vpcs/stub-vpc/securityGroups/g-c6189cd798)",
+  "census": [
+   "properties.preset"
+  ],
+  "rows": [
+   [
+    "metadata.name",
+    "prune-securitygroup",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "metadata.tags[0]",
+    "SENT-TAG-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "metadata.location.value",
+    "SENT-LOC-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.default",
+    true,
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.preset",
+    true,
+    "PRESENT",
+    "ABSENT"
+   ]
+  ],
+  "states": {
+   "properties.preset": "PRUNED"
+  },
+  "non_census_absent": [],
+  "non_census_absent_in_post": [],
+  "verdict": "AGREES",
+  "annotation": "f8d7c24c486e03ef",
+  "event": [
+   "properties.preset"
+  ]
+ },
+ {
+  "kind": "Subnet",
+  "code": 1,
+  "head": "1 update request(s) recorded; comparing the first (PUT /projects/stub-project/providers/Aruba.Network/vpcs/stub-vpc/subnets/g-4aaa235b90)",
+  "census": [
+   "properties.dhcp",
+   "properties.network",
+   "properties.type"
+  ],
+  "rows": [
+   [
+    "metadata.name",
+    "prune-subnet",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "metadata.tags[0]",
+    "SENT-TAG-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "metadata.location.value",
+    "SENT-LOC-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.default",
+    true,
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.type",
+    "Basic",
+    "PRESENT",
+    "ABSENT"
+   ],
+   [
+    "properties.network.address",
+    "SENT-NET-PRUNE",
+    "PRESENT",
+    "ABSENT"
+   ],
+   [
+    "properties.dhcp.enabled",
+    true,
+    "PRESENT",
+    "ABSENT"
+   ],
+   [
+    "properties.dhcp.range.start",
+    "SENT-DHCP-START-PRUNE",
+    "PRESENT",
+    "ABSENT"
+   ],
+   [
+    "properties.dhcp.range.count",
+    79,
+    "PRESENT",
+    "ABSENT"
+   ],
+   [
+    "properties.dhcp.routes[0].address",
+    "SENT-ROUTE-ADDR-PRUNE",
+    "PRESENT",
+    "ABSENT"
+   ],
+   [
+    "properties.dhcp.routes[0].gateway",
+    "SENT-ROUTE-GW-PRUNE",
+    "PRESENT",
+    "ABSENT"
+   ],
+   [
+    "properties.dhcp.dns[0]",
+    "SENT-DNS-PRUNE",
+    "PRESENT",
+    "ABSENT"
+   ]
+  ],
+  "states": {
+   "properties.dhcp": "PRUNED",
+   "properties.network": "PRUNED",
+   "properties.type": "PRUNED"
+  },
+  "non_census_absent": [],
+  "non_census_absent_in_post": [],
+  "verdict": "AGREES",
+  "annotation": "4bfe34d8d0e06963",
+  "event": [
+   "properties.dhcp",
+   "properties.network",
+   "properties.type"
+  ]
+ },
+ {
+  "kind": "VpcPeering",
+  "code": 1,
+  "head": "1 update request(s) recorded; comparing the first (PUT /projects/stub-project/providers/Aruba.Network/vpcs/stub-vpc/vpcPeerings/g-0485b75118)",
+  "census": [
+   "metadata.location"
+  ],
+  "rows": [
+   [
+    "metadata.name",
+    "prune-vpcpeering",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "metadata.tags[0]",
+    "SENT-TAG-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "metadata.location.value",
+    "SENT-LOC-KEEP",
+    "PRESENT",
+    "ABSENT"
+   ],
+   [
+    "properties.remoteVpc.uri",
+    "SENT-REMOTE-VPC-KEEP",
+    "PRESENT",
+    "ABSENT"
+   ]
+  ],
+  "states": {
+   "metadata.location": "PRUNED"
+  },
+  "non_census_absent": [
+   "properties.remoteVpc.uri"
+  ],
+  "non_census_absent_in_post": [
+   "properties.remoteVpc.uri"
+  ],
+  "verdict": "DISAGREES",
+  "annotation": "5d0cf0e211282298",
+  "event": [
+   "metadata.location"
+  ]
+ },
+ {
+  "kind": "VpcPeeringRoute",
+  "code": 1,
+  "head": "1 update request(s) recorded; comparing the first (PUT /projects/stub-project/providers/Aruba.Network/vpcs/stub-vpc/vpcPeerings/stub-peering/vpcPeeringRoutes/g-15ddec0c62)",
+  "census": [
+   "metadata.location"
+  ],
+  "rows": [
+   [
+    "metadata.name",
+    "prune-vpcpeeringroute",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "metadata.tags[0]",
+    "SENT-TAG-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "metadata.location.value",
+    "SENT-LOC-KEEP",
+    "PRESENT",
+    "ABSENT"
+   ],
+   [
+    "properties.localNetworkAddress",
+    "SENT-LOCAL-NET-KEEP",
+    "PRESENT",
+    "ABSENT"
+   ],
+   [
+    "properties.remoteNetworkAddress",
+    "SENT-REMOTE-NET-KEEP",
+    "PRESENT",
+    "ABSENT"
+   ],
+   [
+    "properties.billingPlan.billingPeriod",
+    "SENT-BPLAN-KEEP",
+    "PRESENT",
+    "ABSENT"
+   ]
+  ],
+  "states": {
+   "metadata.location": "PRUNED"
+  },
+  "non_census_absent": [
+   "properties.localNetworkAddress",
+   "properties.remoteNetworkAddress",
+   "properties.billingPlan.billingPeriod"
+  ],
+  "non_census_absent_in_post": [
+   "properties.localNetworkAddress",
+   "properties.remoteNetworkAddress",
+   "properties.billingPlan.billingPeriod"
+  ],
+  "verdict": "DISAGREES",
+  "annotation": "5d0cf0e211282298",
+  "event": [
+   "metadata.location"
+  ]
+ },
+ {
+  "kind": "VpnTunnel",
+  "code": 1,
+  "head": "3 update request(s) recorded; comparing the first (PUT /projects/stub-project/providers/Aruba.Network/vpnTunnels/g-c1bb835a1b)",
+  "census": [
+   "properties.billingPlan",
+   "properties.ipConfigurations"
+  ],
+  "rows": [
+   [
+    "metadata.name",
+    "prune-vpntunnel",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "metadata.tags[0]",
+    "SENT-TAG-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "metadata.location.value",
+    "SENT-LOC-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.vpnType",
+    "SENT-VPNTYPE-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.vpnClientProtocol",
+    "SENT-PROTO-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.ipConfigurations.vpc.uri",
+    "SENT-IPC-VPC-PRUNE",
+    "PRESENT",
+    "ABSENT"
+   ],
+   [
+    "properties.ipConfigurations.subnet.cidr",
+    "SENT-IPC-CIDR-PRUNE",
+    "PRESENT",
+    "ABSENT"
+   ],
+   [
+    "properties.ipConfigurations.subnet.name",
+    "SENT-IPC-SNAME-PRUNE",
+    "PRESENT",
+    "ABSENT"
+   ],
+   [
+    "properties.ipConfigurations.publicIp.uri",
+    "SENT-IPC-PUBIP-PRUNE",
+    "PRESENT",
+    "ABSENT"
+   ],
+   [
+    "properties.vpnClientSettings.ike.lifetime",
+    111,
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.vpnClientSettings.ike.encryption",
+    "SENT-IKE-ENC-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.vpnClientSettings.ike.hash",
+    "SENT-IKE-HASH-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.vpnClientSettings.ike.dhGroup",
+    "SENT-IKE-DH-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.vpnClientSettings.ike.dpdAction",
+    "SENT-IKE-DPDA-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.vpnClientSettings.ike.dpdInterval",
+    112,
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.vpnClientSettings.ike.dpdTimeout",
+    113,
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.vpnClientSettings.esp.lifetime",
+    114,
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.vpnClientSettings.esp.encryption",
+    "SENT-ESP-ENC-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.vpnClientSettings.esp.hash",
+    "SENT-ESP-HASH-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.vpnClientSettings.esp.pfs",
+    "SENT-ESP-PFS-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.vpnClientSettings.psk.cloudSite",
+    "SENT-PSK-CLOUD-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.vpnClientSettings.psk.onPremSite",
+    "SENT-PSK-ONPREM-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.vpnClientSettings.peerClientPublicIp",
+    "SENT-PEERIP-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.billingPlan.billingPeriod",
+    "SENT-BPLAN-PRUNE",
+    "PRESENT",
+    "ABSENT"
+   ]
+  ],
+  "states": {
+   "properties.billingPlan": "PRUNED",
+   "properties.ipConfigurations": "PRUNED"
+  },
+  "non_census_absent": [],
+  "non_census_absent_in_post": [],
+  "verdict": "AGREES",
+  "annotation": "6ee9cf0985c0cd43",
+  "event": [
+   "properties.billingPlan",
+   "properties.ipConfigurations"
+  ]
+ },
+ {
+  "kind": "Kaas",
+  "code": 1,
+  "head": "1 update request(s) recorded; comparing the first (PUT /projects/stub-project/providers/Aruba.Container/kaas/g-25584b8779)",
+  "census": [
+   "properties.autoscalerProfile",
+   "properties.identity",
+   "properties.nodeCidr",
+   "properties.podCidr",
+   "properties.preset",
+   "properties.securityGroup",
+   "properties.subnet",
+   "properties.vpc"
+  ],
+  "rows": [
+   [
+    "metadata.name",
+    "prune-kaas",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "metadata.tags[0]",
+    "SENT-TAG-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "metadata.location.value",
+    "SENT-LOC-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.preset",
+    true,
+    "PRESENT",
+    "ABSENT"
+   ],
+   [
+    "properties.vpc.uri",
+    "SENT-VPC-PRUNE",
+    "PRESENT",
+    "ABSENT"
+   ],
+   [
+    "properties.subnet.uri",
+    "SENT-SUBNET-PRUNE",
+    "PRESENT",
+    "ABSENT"
+   ],
+   [
+    "properties.nodeCidr.address",
+    "SENT-NODECIDR-ADDR-PRUNE",
+    "PRESENT",
+    "ABSENT"
+   ],
+   [
+    "properties.nodeCidr.name",
+    "SENT-NODECIDR-NAME-PRUNE",
+    "PRESENT",
+    "ABSENT"
+   ],
+   [
+    "properties.podCidr",
+    "SENT-PODCIDR-PRUNE",
+    "PRESENT",
+    "ABSENT"
+   ],
+   [
+    "properties.securityGroup.name",
+    "SENT-SGNAME-PRUNE",
+    "PRESENT",
+    "ABSENT"
+   ],
+   [
+    "properties.kubernetesVersion.value",
+    "SENT-K8S-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.ha",
+    true,
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.storage.maxCumulativeVolumeSize",
+    5151,
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.billingPlan.billingPeriod",
+    "SENT-BPLAN-KEEP",
+    "PRESENT",
+    "PRESENT"
+   ],
+   [
+    "properties.identity.clientId",
+    "SENT-CLIENTID-PRUNE",
+    "PRESENT",
+    "ABSENT"
+   ],
+   [
+    "properties.autoscalerProfile.sentinelKey",
+    "SENT-ASP-PRUNE",
+    "PRESENT",
+    "ABSENT"
+   ],
+   [
+    "properties.apiServerAccessProfile.enablePrivateCluster",
+    true,
+    "PRESENT",
+    "PRESENT"
+   ]
+  ],
+  "states": {
+   "properties.autoscalerProfile": "PRUNED",
+   "properties.identity": "PRUNED",
+   "properties.nodeCidr": "PRUNED",
+   "properties.podCidr": "PRUNED",
+   "properties.preset": "PRUNED",
+   "properties.securityGroup": "PRUNED",
+   "properties.subnet": "PRUNED",
+   "properties.vpc": "PRUNED"
+  },
+  "non_census_absent": [],
+  "non_census_absent_in_post": [],
+  "verdict": "AGREES",
+  "annotation": "48328db8cfbdb312",
+  "event": [
+   "properties.autoscalerProfile",
+   "properties.identity",
+   "properties.nodeCidr",
+   "properties.podCidr",
+   "properties.preset",
+   "properties.securityGroup",
+   "properties.subnet",
+   "properties.vpc"
+  ]
+ }
+]
