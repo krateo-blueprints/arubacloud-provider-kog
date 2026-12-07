@@ -1,0 +1,108 @@
+{
+ "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+ "kind": "Kaas",
+ "metadata": {
+  "annotations": {
+   "krateo.io/applied-spec-digest": "{\"configurationRef\":\"1010f0137eeb\",\"metadata\":\"8b0729195a12\",\"projectId\":\"69c23bc1845c\",\"properties\":\"24e04d7e6ea6\"}",
+   "krateo.io/external-create-pending": "2026-12-07T20:26:47Z",
+   "krateo.io/external-create-succeeded": "2026-12-07T20:26:48Z",
+   "krateo.io/prune-announced": "48328db8cfbdb312",
+   "krateo.io/unmodelled-keys-reported": "gen=1;metadata=id,project,uri",
+   "kubectl.kubernetes.io/last-applied-configuration": "{\"apiVersion\":\"arubacloud.ogen.krateo.io/v1-0-0\",\"kind\":\"Kaas\",\"metadata\":{\"annotations\":{},\"name\":\"prune-kaas\",\"namespace\":\"default\"},\"spec\":{\"configurationRef\":{\"name\":\"kaas-config\",\"namespace\":\"default\"},\"metadata\":{\"location\":{\"value\":\"SENT-LOC-KEEP\"},\"name\":\"prune-kaas\",\"tags\":[\"SENT-TAG-KEEP\"]},\"projectId\":\"stub-project\",\"properties\":{\"apiServerAccessProfile\":{\"enablePrivateCluster\":true},\"autoscalerProfile\":{\"sentinelKey\":\"SENT-ASP-PRUNE\"},\"billingPlan\":{\"billingPeriod\":\"SENT-BPLAN-KEEP\"},\"ha\":true,\"identity\":{\"clientId\":\"SENT-CLIENTID-PRUNE\"},\"kubernetesVersion\":{\"value\":\"SENT-K8S-KEEP\"},\"nodeCidr\":{\"address\":\"SENT-NODECIDR-ADDR-PRUNE\",\"name\":\"SENT-NODECIDR-NAME-PRUNE\"},\"podCidr\":\"SENT-PODCIDR-PRUNE\",\"preset\":true,\"securityGroup\":{\"name\":\"SENT-SGNAME-PRUNE\"},\"storage\":{\"maxCumulativeVolumeSize\":5151},\"subnet\":{\"uri\":\"SENT-SUBNET-PRUNE\"},\"vpc\":{\"uri\":\"SENT-VPC-PRUNE\"}}}}\n"
+  },
+  "creationTimestamp": "2026-12-07T20:25:58Z",
+  "finalizers": [
+   "composition.krateo.io/finalizer"
+  ],
+  "generation": 1,
+  "labels": {
+   "krateo.io/oas-version": "v1-0-0"
+  },
+  "name": "prune-kaas",
+  "namespace": "default",
+  "resourceVersion": "22323",
+  "uid": "3a5c7d55-3871-43dc-be08-4bc4d298c039"
+ },
+ "spec": {
+  "configurationRef": {
+   "name": "kaas-config",
+   "namespace": "default"
+  },
+  "metadata": {
+   "location": {
+    "value": "SENT-LOC-KEEP"
+   },
+   "name": "prune-kaas",
+   "tags": [
+    "SENT-TAG-KEEP"
+   ]
+  },
+  "projectId": "stub-project",
+  "properties": {
+   "apiServerAccessProfile": {
+    "enablePrivateCluster": true
+   },
+   "autoscalerProfile": {
+    "sentinelKey": "SENT-ASP-PRUNE"
+   },
+   "billingPlan": {
+    "billingPeriod": "SENT-BPLAN-KEEP"
+   },
+   "ha": true,
+   "identity": {
+    "clientId": "SENT-CLIENTID-PRUNE"
+   },
+   "kubernetesVersion": {
+    "value": "SENT-K8S-KEEP"
+   },
+   "nodeCidr": {
+    "address": "SENT-NODECIDR-ADDR-PRUNE",
+    "name": "SENT-NODECIDR-NAME-PRUNE"
+   },
+   "podCidr": "SENT-PODCIDR-PRUNE",
+   "preset": true,
+   "securityGroup": {
+    "name": "SENT-SGNAME-PRUNE"
+   },
+   "storage": {
+    "maxCumulativeVolumeSize": 5151
+   },
+   "subnet": {
+    "uri": "SENT-SUBNET-PRUNE"
+   },
+   "vpc": {
+    "uri": "SENT-VPC-PRUNE"
+   }
+  }
+ },
+ "status": {
+  "conditions": [
+   {
+    "lastTransitionTime": "2026-12-07T20:27:10Z",
+    "message": "",
+    "reason": "Available",
+    "status": "True",
+    "type": "Ready"
+   },
+   {
+    "lastTransitionTime": "2026-12-07T20:26:48Z",
+    "message": "",
+    "reason": "ReconcileSuccess",
+    "status": "True",
+    "type": "Synced"
+   },
+   {
+    "lastTransitionTime": "2026-12-07T20:27:04Z",
+    "message": "",
+    "reason": "ResponseObtained",
+    "status": "True",
+    "type": "Observed"
+   }
+  ],
+  "metadata": {
+   "id": "g-25584b8779",
+   "name": "prune-kaas"
+  },
+  "observedGeneration": 1
+ }
+}

@@ -19,6 +19,14 @@ IMGS = {}   # id -> stored Image (Aruba.Storage, used by the #201 update-body me
 DRIFT_DESC = os.environ.get("DRIFT_DESC", "STUB-DRIFTED-DESCRIPTION")  # what GET-by-id reports for properties.description
 IMG_LIST_RE = re.compile(r"^/projects/([^/]+)/providers/Aruba\.Storage/images$")
 IMG_ONE_RE = re.compile(r"^/projects/([^/]+)/providers/Aruba\.Storage/images/([^/]+)$")
+# Table-driven kinds (#201, prune_kinds.py): [{"coll": path template, "drift": {dotted: value}}],
+# loaded from $KINDS_FILE if present. {x} segments are wildcards. Absent file: no generic routes.
+GENERIC = []
+if os.path.exists(os.environ.get("KINDS_FILE", "/src/kinds.json")):
+    for _k in json.load(open(os.environ.get("KINDS_FILE", "/src/kinds.json"))):
+        _c = re.sub(r"\\\{[^/]*?\\\}", "[^/]+", re.escape(_k["coll"]))
+        GENERIC.append({"list": re.compile("^" + _c + "$"), "one": re.compile("^" + _c + "/([^/]+)$"),
+                        "drift": _k.get("drift") or {}, "items": {}})
 ITEMS = {}  # id -> stored item (the POSTed body, reshaped like AlertRulesDto)
 LIST_RE = re.compile(r"^/projects/([^/]+)/providers/Aruba\.Insight/alertRules$")
 ONE_RE = re.compile(r"^/projects/([^/]+)/providers/Aruba\.Insight/alertRules/([^/]+)$")
@@ -140,8 +148,53 @@ class H(BaseHTTPRequestHandler):
                 return 200, None
         return None
 
+    def route_generic(self, path, raw):
+        """Any kind in the KINDS table. Create stores the POSTed body shaped like the vendor's
+        *ResponseDto (metadata + status.state Active + properties) with the table's DRIFT applied,
+        so GET-by-id differs from the spec and the controller issues an update. A PUT merges the
+        body it received (shallow, per section) so the item then converges."""
+        for g in GENERIC:
+            m = g["list"].match(path)
+            if m and self.command == "GET":
+                vals = list(g["items"].values())
+                return 200, {"total": len(vals), "self": path, "values": vals}
+            if m and self.command == "POST":
+                b = json.loads(raw or b"{}")
+                i = "g-" + uuid.uuid4().hex[:10]
+                md = json.loads(json.dumps(b.get("metadata") or {}))
+                md.update({"id": i, "uri": f"{path}/{i}", "project": {"id": "stub-project"}})
+                item = {"metadata": md, "status": {"state": "Active"},
+                        "properties": json.loads(json.dumps(b.get("properties") or {}))}
+                for dotted, val in g["drift"].items():
+                    cur = item
+                    parts = dotted.split(".")
+                    for p in parts[:-1]:
+                        cur = cur.setdefault(p, {})
+                    cur[parts[-1]] = val
+                g["items"][i] = item
+                return 201, item
+            m = g["one"].match(path)
+            if m:
+                i = m.group(1)
+                if i not in g["items"]:
+                    return 404, {"title": "Not Found", "status": 404}
+                if self.command == "GET":
+                    return 200, g["items"][i]
+                if self.command in ("PUT", "PATCH"):
+                    b = json.loads(raw or b"{}")
+                    for sec in ("metadata", "properties"):
+                        g["items"][i].setdefault(sec, {}).update(b.get(sec) or {})
+                    return 200, g["items"][i]
+                if self.command == "DELETE":
+                    g["items"].pop(i, None)
+                    return 200, None
+        return None
+
     def route(self, path, q, raw):
         r = self.route_image(path, raw)
+        if r is not None:
+            return r
+        r = self.route_generic(path, raw)
         if r is not None:
             return r
         m = LIST_RE.match(path)
