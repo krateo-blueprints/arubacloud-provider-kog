@@ -32,7 +32,17 @@ found and the pin expected, when: no such pod exists, a container has no readabl
 no tag, the tag is not a version (`110-test`, `108-live`), the tag is another version, or the
 repository is not the pinned one (a `local/...:1.8.3` retag). A NO_EVENT from a hand-built
 image says nothing about pruning at the pin. There is deliberately NO flag to measure an
-unpinned image. What it does NOT establish: the tag names the image, not its bytes.
+unpinned image.
+
+DIGEST (issue #238). Every container's `status.containerStatuses[].imageID` digest must be
+readable (an unreadable one is VOID: the binary is unidentified), all pods must run ONE digest,
+and a digest written in the pod's own image field must equal the running one. The running
+digest is printed in the success line and in every VOID message, so a result is attributable
+to bytes. What it does NOT establish: that those bytes are the published pin. No expected
+rest-dynamic-controller digest is recorded offline (the digest in docs/oasgen-pin-plan.md is
+the oasgen-provider image, a different artifact, and is deliberately not reused), and the
+tool makes no network call, so a foreign build pushed under the pinned name, repository and
+tag still passes and is REPORTED (with its digest), not caught. The success line says so.
 
 THE THREE OUTCOMES, never conflated
   (a) MATCH      announced paths == the expected paths for the kind
@@ -433,19 +443,19 @@ def collect_events(kube, namespace):
     return out, len(d["items"])
 
 
-def _tag_and_repo(img):
-    """(tag or None, repository) of an image reference. cc.tag_of mis-reads `repo@sha256:x`
-    as tag `x`, so the digest is cut off first here."""
-    head = img.split("@")[0]
-    last = head.rsplit("/", 1)[-1]
-    tag = last.split(":", 1)[1] if ":" in last else None
-    return tag, (head[:-(len(tag) + 1)] if tag else head)
-
-
 def check_image_pin(kube, pin=None):
     """Establish WHICH binary is being measured. Returns the one-line description of what was
-    found when every rest-dynamic-controller container runs exactly the pinned image; raises
-    Void(VOID_IMAGE_PIN ...) otherwise, always naming the tag found and the pin expected."""
+    found when every rest-dynamic-controller container runs exactly the pinned image AND the
+    kubelet reports the digest of the bytes it ran; raises Void(VOID_IMAGE_PIN ...) otherwise,
+    always naming the tag found, the pin expected and the running digest(s).
+
+    WHAT IS AND IS NOT VERIFIED. The tag and repository are checked against the pin. The
+    running imageID digest is REPORTED, and compared only to a digest written in the pod's
+    own image field (`repo:tag@sha256:..`). No expected digest for rest-dynamic-controller
+    is recorded anywhere offline (docs/oasgen-pin-plan.md's digest is the oasgen-provider
+    image, a different artifact), so a retag of foreign bytes under the pinned name and
+    repository is NOT caught here: it is made attributable (the digest is printed) and not
+    prevented. A container whose digest cannot be read is VOID: the binary is unidentified."""
     if pin is None:
         try:
             pin = cc.pinned_oasgen_version()
@@ -456,9 +466,9 @@ def check_image_pin(kube, pin=None):
     pods = cc.pods_by_image(kube, RDC_NEEDLE)
     expect = f"pin expected: {pin} ({want_repo}:{pin})"
     if not pods:
-        raise Void(f"{V_VOID_IMAGE_PIN}: tag found: none -- no pod with a `{RDC_NEEDLE}` "
-                   f"container image was found; {expect}")
-    found, problems = {}, []
+        raise Void(f"{V_VOID_IMAGE_PIN}: tag found: none; running digest: none -- no pod with a "
+                   f"`{RDC_NEEDLE}` container image was found; {expect}")
+    found, problems, digests = {}, [], set()
     for p in pods:
         pod = f"{p['metadata'].get('namespace')}/{p['metadata'].get('name')}"
         for c in p["spec"].get("containers", []):
@@ -466,7 +476,7 @@ def check_image_pin(kube, pin=None):
             if RDC_NEEDLE not in img:
                 continue
             found.setdefault(img, []).append(pod)
-            tag, repo = _tag_and_repo(img)
+            repo, tag, spec_digest = cc.parse_image_ref(img)
             if not img:
                 problems.append("image unreadable (empty)")
             elif tag is None:
@@ -477,13 +487,28 @@ def check_image_pin(kube, pin=None):
                 problems.append(f"{img}: tag `{tag}` is version {tag}, not the pin {pin}")
             elif repo != want_repo:
                 problems.append(f"{img}: tag matches the pin but the repository is not {want_repo}")
+            running = cc.running_digest(p, c.get("name"))
+            if running is None:
+                problems.append(f"{pod}: no readable imageID digest in containerStatuses, so the "
+                                f"binary is unidentified")
+            else:
+                digests.add(running)
+                if spec_digest and spec_digest != running:
+                    problems.append(f"{pod}: image field names {spec_digest} but the kubelet "
+                                    f"reports {running} running")
+    if len(digests) > 1:
+        problems.append(f"{len(digests)} different digests are running under the pin")
     summary = "; ".join(f"{i} x{len(v)}" for i, v in sorted(found.items())) or "none"
-    tags = ", ".join(sorted({_tag_and_repo(i)[0] or "<none>" for i in found})) or "<none>"
+    tags = ", ".join(sorted({cc.parse_image_ref(i)[1] or "<none>" for i in found})) or "<none>"
+    dig = ", ".join(sorted(digests)) or "none"
     if problems or not found:
-        raise Void(f"{V_VOID_IMAGE_PIN}: tag(s) found: {tags} [{summary}]; {expect}; "
-                   f"{'; '.join(problems) or 'no container image matched'}. Per-kind outcomes "
-                   f"for this binary say nothing about the pin and are not produced")
-    return f"image pin OK: {summary} == pin {pin}"
+        raise Void(f"{V_VOID_IMAGE_PIN}: tag(s) found: {tags} [{summary}]; running digest(s): "
+                   f"{dig}; {expect}; {'; '.join(problems) or 'no container image matched'}. "
+                   f"Per-kind outcomes for this binary say nothing about the pin and are not "
+                   f"produced")
+    return (f"image pin OK: {summary} == pin {pin}; running digest {dig} (REPORTED, not verified: "
+            f"no expected rest-dynamic-controller digest is recorded offline; the tag and "
+            f"repository are what was checked)")
 
 
 def live(kube, namespace, since, requested, expected, n_kinds_total, pin=None):
@@ -709,10 +734,14 @@ def self_test():
     pin = cc.pinned_oasgen_version()
     pinned_img = f"{cc.RDC_IMAGE_REPO}:{pin}"
 
-    def mkpod(img, name="rdc-1"):
+    DIG_A, DIG_B = "sha256:" + "a" * 64, "sha256:" + "b" * 64
+
+    def mkpod(img, name="rdc-1", image_id=DIG_A):
         return {"metadata": {"namespace": "krateo-system", "name": name},
                 "spec": {"containers": [{"name": "c", "image": img}]},
-                "status": {"containerStatuses": [{"name": "c", "restartCount": 0}]}}
+                "status": {"containerStatuses": [dict(
+                    {"name": "c", "restartCount": 0},
+                    **({"imageID": image_id} if image_id else {}))]}}
 
     print(f"self-test: image-pin guard (the pin is derived: {pin}); each VOID message verbatim")
 
@@ -723,6 +752,8 @@ def self_test():
         except Void as e:
             msg, void = str(e), True
         ok = (void == want_void) and all(m in msg for m in must)
+        if not void:    # a pass must name the binary it measured
+            ok = ok and "running digest sha256:" in msg and "REPORTED, not verified" in msg
         if void:        # the guard sits in front of Event collection: no Event call may precede it
             try:
                 live(fk, None, 3600, ["Backup"], expected, n_total)
@@ -750,6 +781,43 @@ def self_test():
     pin_arm("(g) digest-only image, no tag -> VOID", [mkpod(f"{cc.RDC_IMAGE_REPO}@sha256:ab")],
             True, must=("no tag", pin))
     pin_arm("(h) empty image field is not read as a controller -> VOID", [mkpod("")], True, must=())
+    pin_arm("(j) pinned tag, imageID digest unreadable (empty) -> VOID, binary unidentified",
+            [mkpod(pinned_img, image_id="")], True, must=("no readable imageID", pin))
+    pin_arm("(k) pinned tag, imageID not a sha256 digest -> VOID",
+            [mkpod(pinned_img, image_id="local/rest-dynamic-controller:110-test")], True,
+            must=("no readable imageID",))
+    pin_arm("(l) pinned tag but two pods run different digests -> VOID naming both",
+            [mkpod(pinned_img, "rdc-1", DIG_A), mkpod(pinned_img, "rdc-2", DIG_B)], True,
+            must=(DIG_A, DIG_B, "different digests"))
+    pin_arm("(m) image field pins a digest the kubelet did not run -> VOID naming both",
+            [mkpod(f"{pinned_img}@{DIG_B}", image_id=DIG_A)], True, must=(DIG_A, DIG_B))
+    pin_arm("(n) image field digest equals the running digest -> proceeds",
+            [mkpod(f"{pinned_img}@{DIG_A}", image_id=DIG_A)], False)
+    pin_arm("(o) bare `sha256:` imageID (the runtime names no repository) is read as a digest",
+            [mkpod(pinned_img, image_id=DIG_A)], False)
+    pin_arm("(p) pinned name, repository and tag, DIFFERENT bytes: the guard cannot tell -> "
+            "proceeds and names the digest (the stated limitation, not a verification)",
+            [mkpod(pinned_img, image_id=f"{cc.RDC_IMAGE_REPO}@{DIG_B}")], False)
+    tag_forms = [
+        ("repo:tag", "repo:1.8.3", ("repo", "1.8.3", None)),
+        ("repo@sha256", f"repo@{DIG_A}", ("repo", None, DIG_A)),
+        ("repo:tag@sha256", f"repo:1.8.3@{DIG_A}", ("repo", "1.8.3", DIG_A)),
+        ("bare repo", "repo", ("repo", None, None)),
+        ("registry with port", "host:5000/repo:1.8.3", ("host:5000/repo", "1.8.3", None)),
+        ("registry with port, no tag", "host:5000/repo", ("host:5000/repo", None, None)),
+        ("registry with port, digest only", f"host:5000/repo@{DIG_A}",
+         ("host:5000/repo", None, DIG_A)),
+        ("empty", "", (None, None, None)),
+        ("None", None, (None, None, None)),
+    ]
+    for label, ref, want in tag_forms:
+        got = cc.parse_image_ref(ref)
+        ok = got == want and cc.tag_of(ref) == want[1]
+        print(f"  [{'ok' if ok else 'FAIL'}] tag_of/parse_image_ref: {label}: {ref!r} -> "
+              f"{got} (tag_of {cc.tag_of(ref)!r})")
+        if not ok:
+            fails.append(f"tag_of {label}")
+
     try:
         cc.pinned_oasgen_version(root=os.path.join(ROOT, "scripts"))
         ok = False
