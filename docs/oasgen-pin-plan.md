@@ -192,6 +192,60 @@ install reconciling on a real cluster, and the digest check above. **Path B's be
 a nil response body ever actually occurs against Aruba — is the only remaining measurement that
 would change the decision, and only a raw GET body per resource answers it.**
 
+## Path B is ANSWERED, 2026-12-07: no nil body occurs, on 21 of 36 kinds
+
+`scripts/path_b_probe.py` was run read-only against the live account (23 collection GETs, nothing created
+or modified, zero euros). It records bytes and headers and classifies afterwards, because **six distinct
+outcomes share the informal description "an empty response"** and a boolean "was it empty" cannot tell the
+quietest from the loudest.
+
+```
+NORMAL__body_present_and_parses            21
+UNREAD_404__no_answer_about_success_body    2
+rows in any nil/empty/whitespace/array class: 0
+smallest body seen: 23 bytes      no body of 0 bytes
+23 probed + 13 skipped = 36 of 36 definitions
+```
+
+**No nil, zero-byte, whitespace-only, `{}` or `[]` body was returned by any readable kind.** So #1080's
+nil-body comparison path is not exercised against Aruba on the kinds we can read, and the question the
+earlier revision of this document called "the only remaining measurement that would change the decision"
+is settled in the direction that supports the 1.8.3 pin.
+
+**The scope is 21, not 36, and the probe refuses to round that up.** Two kinds answered 404 — `Hpc` and
+`AlertRule` — and are held out of the body-shape tally entirely, because *a findby that cannot be read
+tells you nothing about what a readable one would return*. Thirteen more are SKIPPED, each printing the
+parent parameter that blocks it (`{vpcId}`, `{dbaasId}`, `{backupId}` and so on) rather than being
+silently dropped; the 23 + 13 = 36 reconciliation is asserted by the probe's own self-test.
+
+### The same requests answer the key-casing question, and it is NOT clean
+
+A collection GET returns the items, so their keys show whether the vendor SENDS what the document
+DECLARES. **Seven kinds had a live resource to compare; the rest report `KEYS_UNANSWERED` because zero
+items is not evidence of agreement.** Of those seven:
+
+| kind | case | sent, not declared | declared, not sent |
+|---|---|---|---|
+| `Vpc`, `Folder`, `Project`, `BlockStorage` | 0 | none | 12, 0, 0, 12 |
+| `BackupPolicy` | 0 | **4** incl. `metadata.linkedResources`, `status.disableStatusInfo` | 12 |
+| `BackupPolicyAssignment` | 0 | **7** incl. `metadata.location` and its `city`/`code`/`country` | 8 |
+| `Image` | 0 | **1** — `properties.linkedResources` | 12 |
+
+**`case=0` is a real zero, not a blind instrument.** The probe's self-test plants the exact #1064 shape —
+`('nodeCidr', 'nodecidr')` — and a nested `('properties.nodeCidr', 'properties.nodecidr')`, and shows the
+detector reporting both. A clean reading from a detector proven to fire is evidence; the same reading from
+an unproven one is not. **So the `nodecidr` casing mismatch did not reproduce on any of these seven kinds**
+— which does NOT retract the mismatch itself, only bounds where it has been looked for.
+
+The undeclared keys are a coherent pattern rather than noise: the vendor adds `linkedResources` in
+whichever container the kind uses, `metadata` for two kinds and `properties` for the third. Extra keys are
+ignored on the observe path, so this is recorded as a measured fact about the vendor and not as an
+objection to the pin.
+
+**What is still not measured:** the 13 parent-blocked kinds and the 2 that 404'd, for both questions; and
+the key comparison for the 16 of the 23 probed kinds that had no live resource to compare. Creating a parent to reach them costs money
+for most, which is why the probe reports them as unanswered instead of guessing.
+
 ## The four declarations that change how a response is read
 
 Four per-verb declarations can turn a response into something other than what its status code says.
