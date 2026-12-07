@@ -50,6 +50,30 @@
 # `if ! helm template` failure branch, so on a chart that renders its silence is control
 # flow, not evidence.
 #
+# PIN MOVED 3.8.1 -> 3.10.2 (b963a32a -> 2be040f3), 2026-12-07; the entries below are kept
+# as written. THIS PIN AS BASE, the standing gate:
+#   compare/b963a32a...2be040f3  status=ahead   ahead_by=28  behind_by=0   -> strict descendant
+#   compare/2be040f3...b963a32a  status=behind  ahead_by=0   behind_by=28  -> reads as REFUSE
+# Same trap as the move below: the natural argument order is the wrong one.
+#
+# WHY THIS MOVE: 3.10.2 pins krateo-blueprints/charts publish-chart at 0b56eaea (charts #97) at
+# all SIX of its chart pin sites. That commit fixes publish-chart's Ownership guard, whose canon()
+# did not reduce a URL-valued `krateo.io/source-repo` annotation to owner/repo -- so our own next
+# publish of `aruba-network-environment` would have been REFUSED with "owned by
+# .../arubacloud-provider-kog; refusing krateo-blueprints/arubacloud-provider-kog", two strings
+# differing only in form. Our annotation is a valid value and was NOT edited to suit the guard.
+#
+# WHAT MADE THIS SAFE TO MOVE, measured rather than taken from the owner's word:
+#   - the workflow_call INTERFACE IS UNCHANGED between 3.8.1 and 3.10.2 -- 11 inputs with only
+#     `index_channel` required, 1 secret with none required, at both refs. A release-oci caller's
+#     omissions fail invisibly, so this was checked before the move, not after.
+#   - the fix is PROVEN LIVE, not merely merged. openstack-nova-provider-kog run 47823121021
+#     (workflow_dispatch from main) uses release-oci.yaml@2be040f3 at its release.yaml:126 and its
+#     `release / publish-index / publish` job SUCCEEDED -- that is the job carrying the guard.
+#     That repo was itself renamed (its chart still reads `openstack-nova-operator-kog`), so the
+#     proof exercises the renamed-owner path too, which is the case the fix's tests now cover.
+#   - "merged" and "works" are different claims. We held this pin until the live run was green.
+#
 # PIN MOVED 2.3.2 -> 3.8.1 (ce078932 -> b963a32a), 2026-12-05; the 2.3.2 entry below is kept
 # as written. The standing instruction's gate, THIS PIN AS BASE:
 #   compare/ce078932...3.8.1  status=ahead  ahead_by=67  behind_by=0   -> strict descendant
@@ -216,7 +240,7 @@ on:
 
 jobs:
   release:
-    uses: krateo-platformops/.github/.github/workflows/release-oci.yaml@b963a32a7dc993fb2b342f4b5caed765e6ec2fea # 3.8.1
+    uses: krateo-platformops/.github/.github/workflows/release-oci.yaml@2be040f314ed41a61699a6af4b7cc3d401d8845a # 3.10.2
     # REQUIRED, AND ITS ABSENCE IS A STARTUP FAILURE, NOT A PUSH FAILURE.
     #
     # A called workflow's permissions are CAPPED AT ITS CALLER'S -- which the header of
