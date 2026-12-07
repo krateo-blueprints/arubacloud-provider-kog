@@ -418,6 +418,23 @@ def build_provenance(kube, comp_summary_first):
 COMPONENTS = (("cdc", "composition-dynamic-controller"),
               ("rdc", "rest-dynamic-controller"))
 
+# The ONE derivation of the oasgen pin and of the image it names. tests/condition-capture and
+# scripts/prune_capture.py both read it from here; a second reader is a second source of truth.
+RDC_IMAGE_REPO = "ghcr.io/krateo-platformops/rest-dynamic-controller"
+
+
+def pinned_oasgen_version(root=None):
+    """The pin, read from the one place validate.py's pin check reads it:
+    OASGEN_VERSION in .github/workflows/validate.yaml. Raises ValueError if absent, so a
+    caller can never compare against an empty or invented pin."""
+    root = root or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    wf = os.path.join(root, ".github", "workflows", "validate.yaml")
+    with open(wf) as f:
+        m = re.search(r'^\s*OASGEN_VERSION:\s*"([0-9]+\.[0-9]+\.[0-9]+)"', f.read(), re.M)
+    if not m:
+        raise ValueError(f"no OASGEN_VERSION in {wf}")
+    return m.group(1)
+
 
 def _parse_ts(v):
     """RFC3339 -> epoch seconds, or None when absent/unparseable."""
