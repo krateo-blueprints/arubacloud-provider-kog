@@ -254,9 +254,39 @@ def sample_once(kube, comps):
     return {"t": now, "compositions": out}
 
 
+DIGEST_RE = re.compile(r"sha256:[0-9a-f]{64}")
+
+
+def parse_image_ref(ref):
+    """(repository, tag, digest) of an image reference; any part is None when absent.
+    The ONE image-reference parser (prune_capture.py uses it too). Forms: `repo:tag`,
+    `repo@sha256:..`, `repo:tag@sha256:..`, bare `repo`, `host:5000/repo:tag` (a colon in
+    the HOST is not a tag: only a colon after the last `/` is), empty/None. A runtime
+    prefix such as `docker-pullable://` is dropped. The digest is returned as written
+    after `@`, validated or not; use DIGEST_RE to judge it."""
+    if not ref or not isinstance(ref, str):
+        return None, None, None
+    ref = ref.split("://", 1)[-1]
+    head, _, digest = ref.partition("@")
+    last = head.rsplit("/", 1)[-1]
+    tag = last.split(":", 1)[1] if ":" in last else None
+    repo = head[:-(len(tag) + 1)] if tag else head
+    return (repo or None), (tag or None), (digest or None)
+
+
 def tag_of(image):
-    base = image.rsplit("/", 1)[-1]
-    return base.split(":", 1)[1].split("@")[0] if ":" in base else None
+    return parse_image_ref(image)[1]
+
+
+def running_digest(pod, container_name):
+    """The sha256 digest the kubelet resolved for one container, from
+    status.containerStatuses[].imageID, or None if absent/unreadable. imageID may be
+    `repo@sha256:..` or a bare `sha256:..`."""
+    for st in (pod.get("status") or {}).get("containerStatuses") or []:
+        if st.get("name") == container_name:
+            m = DIGEST_RE.search(st.get("imageID") or "")
+            return m.group(0) if m else None
+    return None
 
 
 def go_mod_runtime_version(repo, tag):
