@@ -1,0 +1,30 @@
+[
+ {
+  "reason": "CannotObserveExternalResource",
+  "message": "secrets \"arubacloud-token\" is forbidden: User \"system:serviceaccount:krateo-system:images-arubacloud.ogen.krateo.io-v1alpha1\" cannot get resource \"secrets\" in API group \"\" in the namespace \"default\""
+ },
+ {
+  "reason": "AbsenceInferredFromUnmatchedListing",
+  "message": "prune-probe is being treated as absent because its findby listed successfully and no item matched -- not because the API reported it missing. For a first create that is the only possible answer. A create will be attempted on this basis"
+ },
+ {
+  "reason": "ResourceCreated",
+  "message": "Created external resource: prune-probe"
+ },
+ {
+  "reason": "CreatedExternalResource",
+  "message": "Successfully requested creation of external resource"
+ },
+ {
+  "reason": "UnmodelledKeysPresent",
+  "message": "the vendor holds keys this CR does not express. An update sends each of these fields WHOLE -- spec.metadata: id, project, uri. Whether the vendor then drops the keys it was not sent is that endpoint's behaviour and is not observable from here: measured on one vendor, every server-filled value was preserved and most author-set settings were reset. Nothing is failing; the resource reconciles correctly and the declaration is incomplete. Check the endpoint's own semantics, then either model the missing keys in the CR or confirm the CR is meant to own the whole field"
+ },
+ {
+  "reason": "UpdateBodyPruned",
+  "message": "The update request omits 8 field(s): properties.bootable, properties.cpu, properties.hd, properties.os, properties.ram, properties.sha, properties.source, properties.users. Not sent because the update schema does not list them; add them to it if they must be sent."
+ },
+ {
+  "reason": "UpdatedExternalResource",
+  "message": "Successfully requested update of external resource"
+ }
+]

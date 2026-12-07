@@ -15,6 +15,10 @@ from urllib.parse import urlsplit, parse_qsl
 
 LOG = os.environ.get("LOG", "/tmp/requests.jsonl")
 SENSITIVE = re.compile(r"authorization|token|secret|password|api[-_]?key|cookie|credential", re.I)
+IMGS = {}   # id -> stored Image (Aruba.Storage, used by the #201 update-body measurement)
+DRIFT_DESC = os.environ.get("DRIFT_DESC", "STUB-DRIFTED-DESCRIPTION")  # what GET-by-id reports for properties.description
+IMG_LIST_RE = re.compile(r"^/projects/([^/]+)/providers/Aruba\.Storage/images$")
+IMG_ONE_RE = re.compile(r"^/projects/([^/]+)/providers/Aruba\.Storage/images/([^/]+)$")
 ITEMS = {}  # id -> stored item (the POSTed body, reshaped like AlertRulesDto)
 LIST_RE = re.compile(r"^/projects/([^/]+)/providers/Aruba\.Insight/alertRules$")
 ONE_RE = re.compile(r"^/projects/([^/]+)/providers/Aruba\.Insight/alertRules/([^/]+)$")
@@ -42,6 +46,17 @@ def scrub_raw_query(qs):
     return "&".join(out)
 
 
+RAW_SECRET = re.compile(r"""(["']?[\w.-]*(?:authorization|token|secret|password|api[-_]?key|cookie|credential)[\w.-]*["']?\s*[:=]\s*)("[^"]*"?|'[^']*'?|[^&,;\s}\]]*)""", re.I)
+
+
+def scrub_raw_body(raw):
+    """Text of a body that is not valid JSON, with the value after any credential-looking name
+    replaced. Best effort (a secret not preceded by such a name survives, like one in a URL path);
+    capture.leaks() re-checks it with the same pattern."""
+    text = raw.decode("utf-8", "replace")
+    return RAW_SECRET.sub(lambda m: m.group(1) + red(m.group(2)), text)
+
+
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -53,10 +68,15 @@ class H(BaseHTTPRequestHandler):
         raw = self.rfile.read(n) if n else b""
         sp = urlsplit(self.path)
         q = [(k, red(v) if SENSITIVE.search(k) else v) for k, v in parse_qsl(sp.query, keep_blank_values=True)]
-        try:
-            body = scrub(json.loads(raw)) if raw else None
-        except Exception:
-            body = f"<non-json {len(raw)}B>"
+        # The raw bytes are already in hand. Parse AFTER, and never let a parse failure stop the
+        # record: a request that is not valid JSON is logged, marked unparseable, with its (scrubbed)
+        # text kept, so "it sent garbage" can never read as "it sent nothing" (#241).
+        body, unparseable = None, False
+        if raw:
+            try:
+                body = scrub(json.loads(raw))
+            except Exception:
+                unparseable = True
         rec = {
             "t": time.strftime("%H:%M:%S"),
             "method": self.command,
@@ -66,7 +86,14 @@ class H(BaseHTTPRequestHandler):
             "headers": {k: (red(v) if SENSITIVE.search(k) else v) for k, v in self.headers.items()},
             "body": body,
         }
-        status, out = self.route(sp.path, dict(parse_qsl(sp.query)), raw)
+        if unparseable:
+            rec["body_unparseable"] = True
+            rec["body_bytes"] = len(raw)
+            rec["body_raw"] = scrub_raw_body(raw)
+        try:
+            status, out = self.route(sp.path, dict(parse_qsl(sp.query)), raw)
+        except Exception as e:                      # a route that cannot cope is still a record
+            status, out = 400, {"title": f"stub: route failed: {type(e).__name__}", "status": 400}
         rec["status"] = status
         line = json.dumps(rec, sort_keys=True)
         print(line, flush=True)
@@ -79,7 +106,44 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def route_image(self, path, raw):
+        """Aruba.Storage images, shaped like ImageResponseDto/ImageListResponseDto. The drift is
+        PLANTED at create time: GET-by-id reports DRIFT_DESC for properties.description, so the
+        controller sees a difference and issues an update. A PUT stores the body it received
+        (so the item then converges and the update is not re-sent forever)."""
+        m = IMG_LIST_RE.match(path)
+        if m and self.command == "GET":
+            vals = list(IMGS.values())
+            return 200, {"total": len(vals), "self": path, "values": vals}
+        if m and self.command == "POST":
+            b = json.loads(raw or b"{}")
+            i = "img-" + uuid.uuid4().hex[:10]
+            md = dict(b.get("metadata") or {})
+            md.update({"id": i, "uri": f"{path}/{i}", "project": {"id": m.group(1)}})
+            props = json.loads(json.dumps(b.get("properties") or {}))
+            props["description"] = DRIFT_DESC
+            IMGS[i] = {"metadata": md, "status": {"state": "Active"}, "properties": props}
+            return 201, IMGS[i]
+        m = IMG_ONE_RE.match(path)
+        if m:
+            i = m.group(2)
+            if i not in IMGS:
+                return 404, {"title": "Not Found", "status": 404}
+            if self.command == "GET":
+                return 200, IMGS[i]
+            if self.command in ("PUT", "PATCH"):
+                b = json.loads(raw or b"{}")
+                IMGS[i]["properties"].update(b.get("properties") or {})
+                return 200, IMGS[i]
+            if self.command == "DELETE":
+                IMGS.pop(i, None)
+                return 200, None
+        return None
+
     def route(self, path, q, raw):
+        r = self.route_image(path, raw)
+        if r is not None:
+            return r
         m = LIST_RE.match(path)
         if m and self.command == "GET":
             vals = list(ITEMS.values())

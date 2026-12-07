@@ -1,0 +1,32 @@
+{
+ "conditions": [
+  {
+   "lastTransitionTime": "2026-12-07T17:29:33Z",
+   "message": "",
+   "reason": "Available",
+   "status": "True",
+   "type": "Ready"
+  },
+  {
+   "lastTransitionTime": "2026-12-07T17:29:10Z",
+   "message": "",
+   "reason": "ReconcileSuccess",
+   "status": "True",
+   "type": "Synced"
+  },
+  {
+   "lastTransitionTime": "2026-12-07T17:29:26Z",
+   "message": "",
+   "reason": "ResponseObtained",
+   "status": "True",
+   "type": "Observed"
+  }
+ ],
+ "annotations": {
+  "krateo.io/applied-spec-digest": "{\"configurationRef\":\"07b2c19eb245\",\"metadata\":\"f6e8a5b1fa73\",\"projectId\":\"69c23bc1845c\",\"properties\":\"fc7f06313207\",\"skipEcommerce\":\"fcbcf165908d\"}",
+  "krateo.io/external-create-pending": "2026-12-07T17:29:10Z",
+  "krateo.io/external-create-succeeded": "2026-12-07T17:29:10Z",
+  "krateo.io/prune-announced": "08a22ce686f10602",
+  "krateo.io/unmodelled-keys-reported": "gen=1;metadata=id,project,uri"
+ }
+}

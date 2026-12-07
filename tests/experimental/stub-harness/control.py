@@ -7,7 +7,9 @@ Step A: Configuration findby api-version '1.0' -> '9.9' and findby.serviceTypolo
 Step B: a CR whose spec serviceTypology differs again (SPEC-TYPOLOGY-B2), to show the spec value is not
         what moves the query.
 """
-import json, subprocess, sys, time
+import json, os, subprocess, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from waits import is_request, wait_until
 OUT = sys.argv[1]
 K = ["kubectl", "--context", "kind-kog-stub-harness"]
 
@@ -30,15 +32,19 @@ def new_cr(name, typ):
     return json.dumps(cr)
 
 
-def wait_for(name, before):
-    end = time.time() + 120
-    while time.time() < end:
-        new = stub_lines()[before:]
-        if any(r["method"] == "GET" and r["raw_query"] and "/alertRules?" in r["path"] + "?" for r in new) and len(new) >= 1:
-            time.sleep(8)
-            return stub_lines()[before:]
-        time.sleep(4)
-    return stub_lines()[before:]
+def wait_for(name, before, query_has):
+    """Return when the controller's findby GET (exact list path, carrying `query_has`) has been
+    followed by its create POST, or when the timeout fires. Both are real conditions; the old
+    version returned after the first GET plus a fixed sleep (#241)."""
+    def pred(recs):
+        new = recs[before:]
+        g = [i for i, r in enumerate(new) if is_request(r, "GET", "/alertRules", query_has)]
+        return bool(g) and any(is_request(r, "POST", "/alertRules") for r in new[g[0]:])
+    recs, met = wait_until(stub_lines, pred, timeout=120, step=4)
+    if not met:
+        print(f"WARNING {name}: condition not met in 120s (findby GET with {query_has!r} then POST); "
+              f"what follows is INCOMPLETE, not 'not sent'")
+    return recs[before:]
 
 
 def show(tag, recs):
@@ -57,7 +63,7 @@ back = json.loads(run("get", "alertruleconfiguration", "alertrule-config", "-o",
 print("Configuration stored findby =", json.dumps(back["spec"]["configuration"]["query"].get("findby")))
 n0 = len(stub_lines())
 print(run("apply", "-f", "-", inp=new_cr("control-a", "SPEC-TYPOLOGY-A1")))
-ra = wait_for("control-a", n0)
+ra = wait_for("control-a", n0, "api-version=9.9")
 show("A: Configuration findby={api-version:9.9, serviceTypology:CONFIG-TYPOLOGY-C1}, spec typology SPEC-TYPOLOGY-A1", ra)
 
 # Step B: restore config findby to the sample's, new CR with different spec value
@@ -65,6 +71,6 @@ cfg["spec"]["configuration"]["query"]["findby"] = {"api-version": "1.0"}
 print(run("apply", "-f", "-", inp=json.dumps(cfg)))
 n1 = len(stub_lines())
 print(run("apply", "-f", "-", inp=new_cr("control-b", "SPEC-TYPOLOGY-B2")))
-rb = wait_for("control-b", n1)
+rb = wait_for("control-b", n1, "api-version=1.0")
 show("B: Configuration as sample, spec typology SPEC-TYPOLOGY-B2", rb)
 json.dump(stub_lines(), open(f"{OUT}/requests-all.json", "w"), indent=1)

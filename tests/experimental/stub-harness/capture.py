@@ -28,11 +28,13 @@ import re
 import sys
 import tempfile
 import threading
+import urllib.error
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)            # -I drops the script dir from sys.path
 import stub  # noqa: E402
+import waits  # noqa: E402
 
 REDACTED = re.compile(r"^<redacted:\d+B>$")
 EVIDENCE = os.path.join(HERE, "evidence", "requests-all.json")
@@ -91,6 +93,11 @@ def leaks(recs):
     for n, r in enumerate(recs, 1):
         walk(r.get("headers") or {}, f"#{n}.headers")
         walk(r.get("body"), f"#{n}.body")
+        raw = r.get("body_raw")
+        if isinstance(raw, str):
+            for m in stub.RAW_SECRET.finditer(raw):
+                if not REDACTED.match(m.group(2).strip("\"'")):
+                    bad.append(f"#{n}.body_raw.{m.group(1).strip(chr(34) + chr(39) + ' :=')}")
         for k, v in r.get("query") or []:
             if stub.SENSITIVE.search(k) and not REDACTED.match(str(v)):
                 bad.append(f"#{n}.query.{k}")
@@ -103,7 +110,8 @@ def locate(recs, value):
     for n, r in enumerate(recs, 1):
         tag = f"{r['method']} {r['path']}"
         spots = [("path", r["path"]), ("raw_query", r.get("raw_query") or ""),
-                 ("body", json.dumps(r.get("body"), sort_keys=True))]
+                 ("body", json.dumps(r.get("body"), sort_keys=True)),
+                 ("body_raw", r.get("body_raw") or "")]
         spots += [(f"query:{k}", str(v)) for k, v in r.get("query") or []]
         spots += [(f"header:{k}", str(v)) for k, v in (r.get("headers") or {}).items()]
         hits += [(n, tag, where) for where, text in spots if value in text]
@@ -139,12 +147,15 @@ def _serve(logfile):
     return srv
 
 
-def _call(port, method, path, headers=None, body=None):
-    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", method=method,
-                                 data=json.dumps(body).encode() if body is not None else None,
+def _call(port, method, path, headers=None, body=None, raw=None):
+    data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", method=method, data=data,
                                  headers=headers or {})
-    with urllib.request.urlopen(req, timeout=10) as r:
-        return r.status
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status
+    except urllib.error.HTTPError as e:      # a refusal is an answer, not a harness failure
+        return e.code
 
 
 def self_test():
@@ -233,6 +244,81 @@ def self_test():
     with contextlib.redirect_stdout(io.StringIO()):
         rc = main_find(empty, "x")
     arm("--find on the empty log exits 2", rc == 2)
+
+    print("self-test: log before parse (#241 a): a body that is not JSON must still be a record")
+    log2 = os.path.join(tmp, "malformed.jsonl")
+    garbage = b'{"metadata": {"name": "a"}, "properties": {"description": "SENT-MALFORMED-9d1", "password": "RAWPW9d2'
+    with contextlib.redirect_stdout(io.StringIO()):
+        stub.LOG = log2
+        srv2 = stub.ThreadingHTTPServer(("127.0.0.1", 0), stub.H)
+        threading.Thread(target=srv2.serve_forever, daemon=True).start()
+        p2 = srv2.server_address[1]
+        st_bad = _call(p2, "PUT", "/projects/p1/providers/Aruba.Storage/images/x",
+                       {"Content-Type": "application/json"}, raw=garbage)
+        st_bad2 = _call(p2, "POST", f"{base}?api-version=1.0", {"Content-Type": "application/json"},
+                        raw=b"not json at all")
+        _call(p2, "GET", f"{base}")
+        srv2.shutdown()
+    raw2 = open(log2, encoding="utf-8").read()
+    r2 = load(log2)
+    arm("malformed PUT body: a record exists (the old code raised before writing it)",
+        len(r2) == 3 and r2[0]["method"] == "PUT", f"records={len(r2)}")
+    arm("malformed body is marked unparseable, with its byte count",
+        r2[0].get("body_unparseable") is True and r2[0].get("body_bytes") == len(garbage)
+        and r2[0]["body"] is None)
+    arm("malformed body's text is kept, so a sentinel in it is FOUND (in body_raw)",
+        verdict(r2, "SENT-MALFORMED-9d1")[0] == 0 and "in body_raw" in verdict(r2, "SENT-MALFORMED-9d1")[1])
+    arm("malformed body: a credential-named value in the raw text is redacted, not logged",
+        "RAWPW9d2" not in raw2 and leaks(r2) == [])
+    arm("a POST the route cannot parse is a record too, answered 400 (not a dropped connection)",
+        r2[1]["method"] == "POST" and r2[1]["status"] == 400 and st_bad2 == 400, f"status={st_bad2}")
+    arm("a well-formed body is NOT marked unparseable", "body_unparseable" not in r2[2]
+        and all("body_unparseable" not in r for r in recs))
+    arm("planted unredacted credential in body_raw -> VOID (leak check covers the new field)",
+        verdict([{"method": "PUT", "path": "/x", "headers": {}, "query": [], "raw_query": "",
+                  "body": None, "body_unparseable": True, "body_raw": 'oops "password": "RAW'}], "x")[0] == 2)
+
+    print("self-test: waits (#241 b): a condition, not a clock")
+    rec_list = {"method": "GET", "path": base, "raw_query": "api-version=1.0"}
+    arm("is_request: the exact list path matches",
+        waits.is_request(rec_list, "GET", "/alertRules"))
+    arm("is_request: a sub-path /alertRules/abc does NOT match (the old test's over-match)",
+        not waits.is_request({**rec_list, "path": base + "/abc"}, "GET", "/alertRules"))
+    arm("is_request: /alertRulesX does not match, nor does a different method",
+        not waits.is_request({**rec_list, "path": base + "X"}, "GET", "/alertRules")
+        and not waits.is_request({**rec_list, "method": "POST"}, "GET", "/alertRules"))
+    arm("is_request: query_has is honoured",
+        waits.is_request(rec_list, "GET", "/alertRules", "api-version=1.0")
+        and not waits.is_request(rec_list, "GET", "/alertRules", "api-version=9.9"))
+
+    class FakeClock:
+        def __init__(self):
+            self.t, self.sleeps = 0.0, 0
+
+        def now(self):
+            return self.t
+
+        def sleep(self, s):
+            self.t += s
+            self.sleeps += 1
+
+    fc = FakeClock()
+    arrive_at = 37.0                    # the awaited request lands LATE, long after any fixed 8s
+    fetch = lambda: ([{"method": "PUT", "path": "/x", "raw_query": ""}] if fc.t >= arrive_at else [])
+    got, met = waits.wait_until(fetch, lambda rs: any(r["method"] == "PUT" for r in rs),
+                                timeout=120, step=4, clock=fc.now, sleep=fc.sleep)
+    arm("wait_until: a request that arrives at t=37s is waited for (a fixed 8s sleep would miss it)",
+        met and len(got) == 1 and fc.t >= arrive_at, f"returned at t={fc.t}")
+    fc2 = FakeClock()
+    got, met = waits.wait_until(lambda: [], lambda rs: bool(rs), timeout=20, step=4,
+                                clock=fc2.now, sleep=fc2.sleep)
+    arm("wait_until: a condition that never holds returns met=False (timeout is not 'not sent')",
+        met is False and got == [] and fc2.t >= 20)
+    fc3 = FakeClock()
+    got, met = waits.wait_until(lambda: [1], lambda rs: bool(rs), timeout=20, step=4,
+                                clock=fc3.now, sleep=fc3.sleep)
+    arm("wait_until: an already-true condition returns at once without sleeping",
+        met and fc3.sleeps == 0)
 
     print("self-test: the committed evidence (evidence/requests-all.json)")
     ev = load(EVIDENCE)

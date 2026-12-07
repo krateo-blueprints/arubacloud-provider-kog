@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""#201 offline: does the PINNED controller prune fields from the Image update body?
+
+    heavy.sh python3 prune_image.py up   REPO
+    heavy.sh python3 prune_image.py run  REPO OUTDIR
+    python3 prune_image.py down              # delete the cluster and verify it is gone
+
+`up`  : kind (KIND_NODE_IMAGE) + oasgen-provider(+crds) at OASGEN_VERSION, both read from
+        .github/workflows/validate.yaml (a missing pin raises, it does not default), then the
+        storage ConfigMap and the Image RestDefinition.
+`run` : deploy the stub, patch spec.serverURL on the live RestDefinition, apply a fake token, the
+        ImageConfiguration and ONE Image CR carrying sentinels. The stub plants a drifted
+        description on create, so the controller observes a difference and issues an update. We wait
+        for the CONDITION "a PUT/PATCH reached the stub", then for the CR's own status conditions,
+        and save: the stub log, the CR, its Events, the controller log.
+Nothing under openapi/ or restdefinitions/ is touched: serverURL is patched on the live object.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from waits import is_request, wait_until  # noqa: E402
+
+CL = "kog-prune-offline"
+CTX = f"kind-{CL}"
+K = ["kubectl", "--context", CTX]
+RD = "arubacloud-storage-image"
+STUB_HOST = "aruba-stub.aruba-stub.svc.cluster.local:8080"
+DRIFT = "STUB-DRIFTED-DESCRIPTION"
+
+# Distinct sentinel per leaf. KEEP-* are fields ImageUpdateDto lists; PRUNE-* are the eight the
+# census says the update schema omits (properties.bootable cpu hd os ram sha source users).
+SPEC = {
+    "projectId": "stub-project",
+    "configurationRef": {"name": "image-config", "namespace": "default"},
+    "metadata": {"name": "prune-probe", "location": {"value": "SENT-LOC-KEEP"}},
+    "properties": {
+        "description": "SENT-DESC-KEEP", "isDefault": True, "icon": "SENT-ICON-KEEP",
+        "iconType": "SENT-ICONTYPE-KEEP", "iconName": "SENT-ICONNAME-KEEP", "iconSize": 4242,
+        "allowsCustomScript": True,
+        "bootable": True,
+        "os": {"type": "SENT-OS-TYPE-PRUNE", "username": "SENT-OS-USER-PRUNE", "version": "SENT-OS-VER-PRUNE"},
+        "sha": "SENT-SHA-PRUNE",
+        "source": {"type": "Volume", "value": "SENT-SRC-PRUNE"},
+        "cpu": {"min": 11, "max": 12}, "ram": {"min": 21, "max": 22}, "hd": {"min": 31, "max": 32},
+        "users": [{"username": "SENT-USER-PRUNE"}],
+    },
+}
+
+
+def pin(wf, key):
+    m = re.search(rf'^\s*{key}:\s*"?([^"\n#]+?)"?\s*(?:#.*)?$', wf, re.M)
+    if not m:
+        raise SystemExit(f"no {key} in validate.yaml: refusing to guess a pin")
+    return m.group(1).strip()
+
+
+def sh(*a, inp=None, check=True, quiet=False):
+    if not quiet:
+        print("+", " ".join(a)[:200], flush=True)
+    r = subprocess.run(a, input=inp, text=True, capture_output=True)
+    if r.stdout.strip() and not quiet:
+        print(r.stdout.strip()[-1200:])
+    if r.returncode and check:
+        print(r.stderr[-1500:])
+        raise SystemExit(f"failed: {a[:4]}")
+    return r
+
+
+def up(repo):
+    wf = open(f"{repo}/.github/workflows/validate.yaml").read()
+    oasgen, node = pin(wf, "OASGEN_VERSION"), pin(wf, "KIND_NODE_IMAGE")
+    print(f"pins: OASGEN_VERSION={oasgen} KIND_NODE_IMAGE={node}")
+    sh("kind", "create", "cluster", "--name", CL, "--image", node, "--wait", "120s")
+    for name, chart in (("oasgen-provider-crds", "oasgen-provider-crds"), ("oasgen-provider", "oasgen-provider")):
+        sh("helm", "--kube-context", CTX, "install", name, f"oci://ghcr.io/krateo-platformops/charts/{chart}",
+           "--version", oasgen, "--namespace", "krateo-system", "--create-namespace", "--wait", "--timeout", "5m")
+    # 133 KB: over the client-side-apply annotation comfort zone, so server-side
+    sh(*K, "apply", "--server-side", "-n", "krateo-system", "-f", f"{repo}/configmaps/storage-openapi.yaml")
+    sh(*K, "apply", "-n", "krateo-system", "-f", f"{repo}/restdefinitions/storage/image.yaml")
+
+
+def stub_lines():
+    out = sh(*K, "-n", "aruba-stub", "logs", "deploy/aruba-stub", check=False, quiet=True).stdout
+    return [json.loads(x) for x in out.splitlines() if x.startswith("{")]
+
+
+def conditions():
+    r = sh(*K, "get", "images.arubacloud.ogen.krateo.io", "prune-probe", "-o", "json", check=False, quiet=True)
+    try:
+        return json.loads(r.stdout).get("status", {}).get("conditions", []) or []
+    except ValueError:
+        return []
+
+
+def run(repo, out):
+    os.makedirs(out, exist_ok=True)
+    sh("docker", "pull", "-q", "python:3.12-alpine", check=False)
+    sh("kind", "load", "docker-image", "python:3.12-alpine", "--name", CL)
+    sh(*K, "create", "ns", "aruba-stub", check=False)
+    sh(*K, "-n", "aruba-stub", "delete", "configmap", "stub-src", check=False)
+    sh(*K, "-n", "aruba-stub", "create", "configmap", "stub-src", f"--from-file=stub.py={HERE}/stub.py")
+    sh(*K, "apply", "-f", "-", inp=f"""
+apiVersion: apps/v1
+kind: Deployment
+metadata: {{name: aruba-stub, namespace: aruba-stub}}
+spec:
+  replicas: 1
+  selector: {{matchLabels: {{app: aruba-stub}}}}
+  template:
+    metadata: {{labels: {{app: aruba-stub}}}}
+    spec:
+      containers:
+      - name: stub
+        image: python:3.12-alpine
+        imagePullPolicy: IfNotPresent
+        env: [{{name: DRIFT_DESC, value: {DRIFT}}}]
+        command: [python3, -u, /src/stub.py, "8080"]
+        volumeMounts: [{{name: src, mountPath: /src}}]
+      volumes: [{{name: src, configMap: {{name: stub-src}}}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {{name: aruba-stub, namespace: aruba-stub}}
+spec:
+  selector: {{app: aruba-stub}}
+  ports: [{{port: 8080, targetPort: 8080}}]
+""")
+    sh(*K, "-n", "aruba-stub", "rollout", "status", "deploy/aruba-stub", "--timeout=120s")
+
+    def rd_ready():
+        return sh(*K, "-n", "krateo-system", "get", "restdefinition", RD, "-o",
+                  "jsonpath={.status.conditions[?(@.type=='Ready')].status}", check=False, quiet=True).stdout.strip() == "True"
+    _, ok = wait_until(lambda: [1] if rd_ready() else [], bool, timeout=600, step=10, )
+    if not ok:
+        raise SystemExit("RestDefinition never Ready")
+    ctl = None
+
+    def find_ctl():
+        nonlocal ctl
+        names = sh(*K, "-n", "krateo-system", "get", "deploy", "-o", "name", check=False, quiet=True).stdout.split()
+        c = [n for n in names if RD in n]
+        ctl = c[0] if c else None
+        return [1] if ctl else []
+    _, ok = wait_until(find_ctl, bool, timeout=300, step=5)
+    if not ok:
+        raise SystemExit(f"no controller deployment containing {RD!r}")
+    sh(*K, "-n", "krateo-system", "rollout", "status", ctl, "--timeout=300s")
+    sh(*K, "-n", "krateo-system", "patch", "restdefinition", RD, "--type=merge", "-p",
+       json.dumps({"spec": {"serverURL": f"http://{STUB_HOST}"}}))
+    print("serverURL now:", sh(*K, "-n", "krateo-system", "get", "restdefinition", RD, "-o", "jsonpath={.spec.serverURL}", quiet=True).stdout)
+    # the patch re-renders the controller: wait for it again before the CR goes in
+    time.sleep(5)
+    sh(*K, "-n", "krateo-system", "rollout", "status", ctl, "--timeout=300s")
+
+    sh(*K, "create", "secret", "generic", "arubacloud-token", "--from-literal=token=HARNESS-FAKE-TOKEN-not-a-credential", check=False)
+    sh(*K, "apply", "-f", f"{repo}/samples/storage/image-configuration.yaml")
+    cr = {"apiVersion": "arubacloud.ogen.krateo.io/v1-0-0", "kind": "Image",
+          "metadata": {"name": "prune-probe", "namespace": "default"}, "spec": SPEC}
+    json.dump(cr, open(f"{out}/cr.json", "w"), indent=1)
+    sh(*K, "apply", "-f", f"{out}/cr.json")
+
+    # the condition we need: an UPDATE arrived (strictly later than the first read)
+    upd = lambda recs: any(r["method"] in ("PUT", "PATCH") and "/images/" in r["path"] for r in recs)
+    recs, got_put = wait_until(stub_lines, upd, timeout=900, step=10)
+    print("update reached the stub:", got_put)
+    # then the durable status: wait until the CR carries an UpdateBody* condition (or a deadline)
+    has_cond = lambda cs: any(str(c.get("type", "")).startswith("UpdateBody") or
+                              str(c.get("reason", "")).startswith("UpdateBody") for c in cs)
+    cs, got_cond = wait_until(conditions, has_cond, timeout=300 if got_put else 30, step=10)
+    print("UpdateBody* condition present:", got_cond)
+    recs = stub_lines()
+    open(f"{out}/requests.jsonl", "w").write("\n".join(json.dumps(r, sort_keys=True) for r in recs) + "\n")
+    open(f"{out}/cr-live.json", "w").write(sh(*K, "get", "images.arubacloud.ogen.krateo.io", "prune-probe", "-o", "json", check=False, quiet=True).stdout)
+    open(f"{out}/events.json", "w").write(sh(*K, "get", "events", "-A", "-o", "json", check=False, quiet=True).stdout)
+    open(f"{out}/pods.json", "w").write(sh(*K, "-n", "krateo-system", "get", "pods", "-o", "json", check=False, quiet=True).stdout)
+    r = sh(*K, "-n", "krateo-system", "logs", ctl, "--tail=-1", check=False, quiet=True)
+    open(f"{out}/controller.log", "w").write(r.stdout + r.stderr)
+    print(f"saved {len(recs)} stub records; put={got_put} condition={got_cond}")
+
+
+def down():
+    sh("kind", "delete", "cluster", "--name", CL, check=False)
+    left = sh("kind", "get", "clusters", quiet=True).stdout.split()
+    ctxs = sh("kubectl", "config", "get-contexts", "-o", "name", quiet=True).stdout.split()
+    print("clusters now:", left, "| context present:", CTX in ctxs)
+    if CL in left or CTX in ctxs:
+        raise SystemExit("TEARDOWN INCOMPLETE")
+    print("teardown verified: cluster and context are gone")
+
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if a[:1] == ["up"] and len(a) == 2:
+        up(a[1])
+    elif a[:1] == ["run"] and len(a) == 3:
+        run(a[1], a[2])
+    elif a == ["down"]:
+        down()
+    else:
+        sys.exit(__doc__)
