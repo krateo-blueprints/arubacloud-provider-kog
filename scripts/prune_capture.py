@@ -1,0 +1,710 @@
+#!/usr/bin/env python3
+"""Capture the controller's own announcement of an update-body prune (#201), per kind.
+
+    KUBE_CONTEXT=<ctx> python3 -I scripts/prune_capture.py [-n NS] [--since 3600] [--kinds A,B]
+    python3 -I scripts/prune_capture.py --derive        # offline: print the expected paths
+    python3 -I scripts/prune_capture.py --self-test     # offline: plant every outcome
+
+      exit 0  every examined kind is MATCH
+      exit 1  FINDING -- some kind DIFFERS or announced NOTHING (and nothing says why)
+      exit 2  VOID -- the instrument could not see what it measures (zero Events listed,
+              the refusal channel unmeasured, an Event REFUSED by the apiserver, an Event whose
+              list is capped and cannot be completed, an unparseable message, or expected-path
+              data that no longer reproduces the census). NOT a pass, and wins over exit 1.
+
+WHAT IS CAPTURED. rest-dynamic-controller (oasgen-provider, go/rest-dynamic-controller/
+internal/controllers/prune_announce.go, read at TAG 1.8.3, our pin) emits, when an update
+body had nested fields removed, a Kubernetes Warning Event with reason `UpdateBodyPruned`
+(or `UpdateBodyObjectEmptied` when the prune left an object as `{}`), once per CHANGE of the
+removed set (annotation krateo.io/prune-announced), and a log line carrying the FULL list.
+It is an Event, NOT a status condition from this script's point of view (an
+UpdateBodyComplete-style condition also exists; it is not read here).
+
+THE THREE OUTCOMES, never conflated
+  (a) MATCH      announced paths == the expected paths for the kind
+  (b) DIFFERS    announced paths differ; BOTH directions are printed:
+                   announced-not-expected  (a prune the census did not predict)
+                   expected-not-announced  (see "what this does not establish": a CR that
+                                            did not set a field cannot have it pruned)
+                 an `UpdateBodyObjectEmptied` Event also lands here, named
+  (c) NO PRUNE ANNOUNCED, split into two that must never share a label:
+      (c1) NO_EVENT          no Event AND the rdc log was read AND it holds no Event refusal
+      (c2) VOID_REFUSED      no Event AND the rdc log holds `Server rejected event` that is
+                             this kind's (or that cannot be attributed to another kind).
+                             The Event may have existed and been REFUSED by the apiserver
+                             (1024-byte note limit): `kubectl get events` cannot show it.
+                             A VOID, not a pass, not "pruning is not happening".
+      VOID_UNMEASURED        no rdc pod found, so a refusal cannot be excluded: also VOID.
+
+HOW A REFUSAL IS TOLD FROM AN ABSENCE. Reused, not reimplemented, from condition_capture.py:
+Kube, read_component_logs (every rest-dynamic-controller pod, current + --previous, with its
+coverage gaps), rejection_lines / event_rejections (client-go's `Server rejected event
+(will not retry!)`). A refusal line is attributed to a kind by the `Kind:"X"` in client-go's
+dump of the Event; a line that names another kind or a non-UpdateBody reason is NOT this
+kind's; a line that names neither is conservatively EVERY silent kind's.
+
+CLAMPED IS NOT REFUSED. event_clamp.go (present from 1.4.0, so at 1.8.3) cuts a note over
+1024 bytes with ` ... [truncated N bytes]`, and the prune message budgets itself to 1000
+bytes with ` (+N more, see the controller log)`. Both leave a PRESENT but INCOMPLETE Event.
+That list is completed from the controller log line's full `removed` list when one is
+found; otherwise the kind is VOID (incomplete), never "missing paths".
+
+EXPECTED PATHS ARE DERIVED, not typed in: derive_expected() walks, for each RestDefinition
+that has both a create and an update verb, the vendored OAS create-body schema against the
+update-body schema and lists nested properties the create declares and the update omits
+(arrays normalised to `[]`; an update object that declares NO properties is not pruned,
+which is what excludes Storage Restore). It is checked on EVERY run against CENSUS below.
+
+CENSUS: per-kind counts measured 2026-12-05 (12 of 36 kinds, 40 field paths). If the
+derivation stops reproducing it -- an OAS document moved, a RestDefinition changed verbs,
+or the rule above is wrong -- the run is VOID: the expectations are no longer evidence.
+
+READS ONLY: kubectl get events / pods / logs. Every kubectl carries --context; there is no
+default context.
+"""
+import argparse
+import glob
+import json
+import os
+import re
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "scripts"))     # -I drops the script dir from sys.path
+
+import yaml  # noqa: E402
+import condition_capture as cc  # noqa: E402  (Kube, read_component_logs, rejection_lines)
+from providers import PROVIDERS  # noqa: E402
+
+REASONS = ("UpdateBodyPruned", "UpdateBodyObjectEmptied")
+RDC_NEEDLE = dict(cc.COMPONENTS)["rdc"]
+
+# 2026-12-05 measurement (the census issue #201 cites): kind -> number of pruned field paths.
+# What would invalidate it: a vendored OAS document change, a RestDefinition verb change, or a
+# change in the prune rule. derive_expected() must reproduce it exactly or the run is VOID.
+CENSUS = {"Backup": 3, "BlockStorage": 5, "Image": 8, "Kaas": 8, "KaasBackup": 2, "Registry": 5,
+          "SecurityGroup": 1, "Snapshot": 1, "Subnet": 3, "VpcPeering": 1,
+          "VpcPeeringRoute": 1, "VpnTunnel": 2}
+
+V_MATCH, V_DIFFERS, V_NO_EVENT = "MATCH", "DIFFERS", "NO_EVENT"
+V_VOID_REFUSED, V_VOID_UNMEASURED = "VOID_REFUSED", "VOID_UNMEASURED"
+V_VOID_INCOMPLETE, V_VOID_UNPARSEABLE = "VOID_INCOMPLETE", "VOID_UNPARSEABLE"
+
+
+class Void(Exception):
+    """The instrument could not see what it measures."""
+
+
+# ------------------------------------------------------------------ expected paths
+def _deref(doc, node, depth=0):
+    if not isinstance(node, dict) or depth > 12:
+        return node if isinstance(node, dict) else {}
+    if "$ref" in node:
+        return _deref(doc, doc["components"]["schemas"][node["$ref"].split("/")[-1]], depth + 1)
+    if "allOf" in node:
+        merged = {"properties": {}}
+        for sub in node["allOf"]:
+            sub = _deref(doc, sub, depth + 1)
+            merged["properties"].update(sub.get("properties") or {})
+            for k in ("type", "items"):
+                if k in sub:
+                    merged[k] = sub[k]
+        for k in ("type", "items"):
+            if k in node:
+                merged[k] = node[k]
+        merged["properties"].update(node.get("properties") or {})
+        return merged
+    return node
+
+
+def _body(doc, path, method):
+    op = (doc["paths"].get(path) or {}).get(method.lower())
+    schema = (((op or {}).get("requestBody") or {}).get("content") or {}) \
+        .get("application/json", {}).get("schema")
+    return _deref(doc, schema) if schema else None
+
+
+def _walk(doc, create, update, prefix, out, depth):
+    create, update = _deref(doc, create), _deref(doc, update)
+    if "items" in create:
+        if "items" in update:
+            _walk(doc, create["items"], update["items"], prefix + "[]", out, depth)
+        return
+    uprops = update.get("properties")
+    if not uprops:              # an update object declaring nothing is not pruned (Restore)
+        return
+    for key, sub in (create.get("properties") or {}).items():
+        path = f"{prefix}.{key}" if prefix else key
+        if key not in uprops:
+            if depth > 0:       # nested only: a top-level key is not part of the census
+                out.append(path)
+            continue
+        _walk(doc, sub, uprops[key], path, out, depth + 1)
+
+
+def derive_expected(root=ROOT):
+    """{kind: sorted pruned paths} for every kind that has a create and an update body."""
+    docs = {}
+    out = {}
+    for f in sorted(glob.glob(os.path.join(root, "restdefinitions", "*", "*.yaml"))):
+        prov = os.path.basename(os.path.dirname(f))
+        with open(f) as fh:
+            res = yaml.safe_load(fh)["spec"]["resource"]
+        verbs = {v["action"]: v for v in res["verbsDescription"]}
+        if "create" not in verbs or "update" not in verbs:
+            continue
+        if prov not in docs:
+            with open(os.path.join(root, "openapi", PROVIDERS[prov])) as fh:
+                docs[prov] = json.load(fh)
+        doc = docs[prov]
+        cb = _body(doc, verbs["create"]["path"], verbs["create"]["method"])
+        ub = _body(doc, verbs["update"]["path"], verbs["update"]["method"])
+        if not cb or not ub:
+            continue
+        found = []
+        _walk(doc, cb, ub, "", found, 0)
+        out[res["kind"]] = sorted(set(found))
+    if not out:
+        raise Void("derive_expected found no RestDefinition with both a create and an update "
+                   "body: zero kinds derived is not 'zero prune expected'")
+    return out
+
+
+def census_diff(derived, census=CENSUS):
+    """Disagreements between the derivation and the recorded census; [] means it reproduces."""
+    pruned = {k: len(v) for k, v in derived.items() if v}
+    return [f"{k}: census {census.get(k, 0)}, derived {pruned.get(k, 0)}"
+            for k in sorted(set(census) | set(pruned)) if census.get(k, 0) != pruned.get(k, 0)]
+
+
+def expected_checked(root=ROOT):
+    derived = derive_expected(root)
+    bad = census_diff(derived)
+    if bad:
+        raise Void("expected-path derivation no longer reproduces the 2026-12-05 census ("
+                   + "; ".join(bad) + "): the expectations are not evidence until reconciled")
+    return {k: v for k, v in derived.items() if v}, len(derived)
+
+
+# ------------------------------------------------------------------ message parsing
+_MORE = re.compile(r"\s*\(\+(\d+) more, see the controller log\)\s*$")
+_CLAMP = re.compile(r"\s*… \[truncated \d+ bytes\]\s*$")
+_OMITS = re.compile(r"The update request omits (\d+) field\(s\): (.*?)(?:\. Not sent because|$)",
+                    re.S)
+_EMPTIED = re.compile(r"OBJECT SENT EMPTY: (.*?) sent as \{\}", re.S)
+
+
+def _split_list(text):
+    """-> (items, n_more). Items are separated by ', ' exactly as the controller joins them."""
+    more = 0
+    m = _MORE.search(text)
+    if m:
+        more, text = int(m.group(1)), text[:m.start()]
+    text = text.strip()
+    return ([p for p in text.split(", ") if p] if text else []), more
+
+
+def parse_message(msg):
+    """Parse an UpdateBody* Event note. Never guesses: parsed=False when the shape is absent."""
+    clamped = bool(_CLAMP.search(msg or ""))
+    m = _OMITS.search(_CLAMP.sub("", msg or ""))
+    if not m:
+        return {"parsed": False, "clamped": clamped}
+    removed, more = _split_list(m.group(2))
+    emptied, emore = ([], 0)
+    e = _EMPTIED.search(msg)
+    if e:
+        emptied, emore = _split_list(e.group(1))
+    declared = int(m.group(1))
+    return {"parsed": True, "removed": removed, "declared": declared, "more": more,
+            "emptied": emptied, "emptied_more": emore, "clamped": clamped,
+            "incomplete": bool(more or emore or clamped or len(removed) + more != declared)}
+
+
+def norm_path(p):
+    return p[len("spec."):] if p.startswith("spec.") else p
+
+
+# ------------------------------------------------------------------ controller log
+_LOG_REMOVED = re.compile(r'''"?removed"?\s*[=:]\s*"?([^"\s}]*)''')
+_LOG_KIND = re.compile(r'''"?kind"?\s*[=:]\s*"?([A-Za-z0-9]+)''')
+_LOG_MARK = "omits fields the update schema does not list"
+
+
+def log_removed_lists(lines):
+    """{kind: set(paths)} from the controller's own Info line (the FULL list, uncapped).
+    The logger's text format is not verified offline, so this is a tolerant reader and is only
+    used to COMPLETE a capped Event or to inform a refusal; it never overrides an Event."""
+    out = {}
+    for ln in lines:
+        if _LOG_MARK not in ln:
+            continue
+        r, k = _LOG_REMOVED.search(ln), _LOG_KIND.search(ln.split(_LOG_MARK, 1)[1])
+        if r and k and r.group(1):
+            out.setdefault(k.group(1), set()).update(p for p in r.group(1).split(",") if p)
+    return out
+
+
+_RJ_REASON = re.compile(r'Reason:"([^"]*)"')
+_RJ_KIND = re.compile(r'Kind:"([^"]*)"')
+
+
+def refusal_for(kind, rejections):
+    """Rejection lines that may be this kind's. A line naming another kind, or a reason that
+    is not ours, is excluded; a line naming neither is conservatively everyone's."""
+    mine = []
+    for ln in rejections:
+        reason, k = _RJ_REASON.search(ln), _RJ_KIND.search(ln)
+        if reason and reason.group(1) not in REASONS:
+            continue
+        if k and k.group(1) != kind:
+            continue
+        mine.append(ln)
+    return mine
+
+
+# ------------------------------------------------------------------ analysis
+def analyse(events, total_events, rdc_lines, rdc_measured, expected, requested, n_kinds_total,
+            now=None, since=3600, rdc_gaps=()):
+    """events: normalised dicts {kind, ns, name, reason, message, ts}. Pure function."""
+    now = time.time() if now is None else now
+    rej = cc.rejection_lines(rdc_lines)
+    rej_summary = cc.event_rejections(rdc_lines, cc.SRC_UNFILTERED)
+    logged = log_removed_lists(rdc_lines)
+    ours = [e for e in events if e["reason"] in REASONS]
+    inwin, outwin, undated = [], 0, 0
+    for e in ours:
+        ts = cc._parse_ts(e.get("ts"))
+        if ts is None:
+            undated += 1
+            inwin.append(e)
+        elif ts >= now - since:
+            inwin.append(e)
+        else:
+            outwin += 1
+    by_kind = {}
+    for e in inwin:
+        by_kind.setdefault(e["kind"], []).append(e)
+    rows = []
+    for kind in sorted(set(requested) | {k for k in by_kind if k not in requested}):
+        exp = set(expected.get(kind, []))
+        evs = by_kind.get(kind, [])
+        row = {"kind": kind, "expected": sorted(exp), "events": len(evs), "announced": [],
+               "unexpected": [], "missing": [], "note": [], "emptied": []}
+        if kind not in requested:
+            row["note"].append("kind is outside the requested set; the census predicts no prune for it")
+        if not evs:
+            refused = refusal_for(kind, rej)
+            if not rdc_measured:
+                row["verdict"] = V_VOID_UNMEASURED
+                row["note"].append("no rest-dynamic-controller pod was read, so an Event REFUSED "
+                                   "by the apiserver cannot be excluded")
+            elif refused:
+                row["verdict"] = V_VOID_REFUSED
+                row["note"].append(f"{len(refused)} 'Server rejected event' line(s) attributable "
+                                   "to this kind: the announcement may have existed and been "
+                                   "refused")
+                if kind in logged:
+                    row["note"].append("the controller log's own list (informational only): "
+                                       + ", ".join(sorted(logged[kind])))
+            else:
+                row["verdict"] = V_NO_EVENT
+                row["note"].append("no Event in the window and no refusal in the rdc log; an "
+                                   "Event is spoken once per CHANGE of the removed set, so this "
+                                   "is not proof that no update ran")
+            rows.append(row)
+            continue
+        parsed = [parse_message(e["message"]) for e in evs]
+        if not all(p["parsed"] for p in parsed):
+            row["verdict"] = V_VOID_UNPARSEABLE
+            row["note"].append("an UpdateBody* Event did not match the message shape this "
+                               "script reads; first: " + repr(evs[0]["message"][:160]))
+            rows.append(row)
+            continue
+        ann, incomplete = set(), False
+        for p in parsed:
+            ann.update(norm_path(x) for x in p["removed"])
+            row["emptied"] += [norm_path(x) for x in p["emptied"]]
+            incomplete = incomplete or p["incomplete"]
+        if incomplete:
+            full = {norm_path(x) for x in logged.get(kind, ())}
+            if full and ann <= full:
+                row["note"].append("Event list was capped or clamped; completed from the "
+                                   "controller log's full list")
+                ann, incomplete = full, False
+            else:
+                row["note"].append("Event list is capped or clamped and the controller log "
+                                   "holds no full list to complete it")
+        row["announced"] = sorted(ann)
+        row["unexpected"] = sorted(ann - exp)
+        row["missing"] = sorted(exp - ann)
+        if row["unexpected"]:
+            row["verdict"] = V_DIFFERS
+        elif incomplete:
+            row["verdict"] = V_VOID_INCOMPLETE
+        elif row["emptied"] or row["missing"]:
+            row["verdict"] = V_DIFFERS
+        else:
+            row["verdict"] = V_MATCH
+        if row["emptied"]:
+            row["note"].append("UpdateBodyObjectEmptied: an object was sent as {} (a vendor that "
+                               "replaces wholesale reads that as 'clear it'): "
+                               + ", ".join(sorted(set(row["emptied"]))))
+        if row["missing"] and row["verdict"] == V_DIFFERS:
+            row["note"].append("expected-not-announced is also what a driven CR that never set "
+                               "the field looks like")
+        rows.append(row)
+    n_req = len(requested)
+    return {"rows": rows,
+            "controls": {"events_listed": total_events, "events_ours": len(ours),
+                         "events_in_window": len(inwin), "events_outside_window": outwin,
+                         "events_undated": undated, "since_s": since,
+                         "kinds_examined": n_req,
+                         "kinds_skipped": n_kinds_total - n_req,
+                         "rdc_measured": rdc_measured, "rdc_gaps": list(rdc_gaps),
+                         "rejections": rej_summary["total"], "rejections_exact": rej_summary["exact"],
+                         "rejections_loose": rej_summary["loose_only"]}}
+
+
+def exit_code(report):
+    c, verdicts = report["controls"], {r["verdict"] for r in report["rows"]}
+    if c["events_listed"] == 0 or c["kinds_examined"] == 0:
+        return 2
+    if any(v.startswith("VOID") for v in verdicts):
+        return 2
+    return 0 if verdicts == {V_MATCH} else 1
+
+
+def render(report, skipped_reason=""):
+    c, out = report["controls"], []
+    for r in report["rows"]:
+        out.append(f"{r['kind']:<16} {r['verdict']}   events={r['events']}")
+        out.append(f"    announced:  {', '.join(r['announced']) or '-'}")
+        out.append(f"    expected:   {', '.join(r['expected']) or '-'}")
+        if r["unexpected"]:
+            out.append(f"    ANNOUNCED-NOT-EXPECTED: {', '.join(r['unexpected'])}")
+        if r["missing"] and r["events"]:
+            out.append(f"    EXPECTED-NOT-ANNOUNCED: {', '.join(r['missing'])}")
+        out += [f"    note: {n}" for n in r["note"]]
+    out.append(
+        f"controls: events examined={c['events_listed']} (UpdateBody*={c['events_ours']}, in "
+        f"{c['since_s']}s window={c['events_in_window']}, outside={c['events_outside_window']}, "
+        f"undated={c['events_undated']}) · kinds examined={c['kinds_examined']} · kinds skipped="
+        f"{c['kinds_skipped']}{skipped_reason} · rdc log measured={c['rdc_measured']} · events "
+        f"REJECTED BY THE APISERVER: {c['rejections']} ({c['rejections_exact']} exact, "
+        f"{c['rejections_loose']} loose)")
+    for g in c["rdc_gaps"]:
+        out.append(f"  rdc log gap: {g}")
+    if c["events_listed"] == 0:
+        out.append("VOID: zero Events listed -- the instrument read nothing, which is not 'no prune'")
+    out.append({0: "RESULT: all examined kinds MATCH", 1: "RESULT: FINDING",
+                2: "RESULT: VOID -- not a pass"}[exit_code(report)])
+    return "\n".join(out)
+
+
+# ------------------------------------------------------------------ live collection
+def collect_events(kube, namespace):
+    nsarg = ["-n", namespace] if namespace else ["-A"]
+    d = kube.json("get", "events", *nsarg)
+    out = []
+    for e in d["items"]:
+        inv = e.get("involvedObject") or e.get("regarding") or {}
+        out.append({"kind": inv.get("kind"), "ns": inv.get("namespace"), "name": inv.get("name"),
+                    "reason": e.get("reason"), "message": e.get("message") or e.get("note") or "",
+                    "ts": e.get("lastTimestamp") or e.get("eventTime")
+                    or (e.get("series") or {}).get("lastObservedTime")})
+    return out, len(d["items"])
+
+
+def live(kube, namespace, since, requested, expected, n_kinds_total):
+    events, total = collect_events(kube, namespace)
+    logs = cc.read_component_logs(kube, since, RDC_NEEDLE)
+    cov = logs["coverage"]
+    return analyse(events, total, logs["lines"], bool(cov["pods"]), expected, requested,
+                   n_kinds_total, since=since, rdc_gaps=cov["gaps"])
+
+
+# ------------------------------------------------------------------ Go port (test fixture only)
+# Transcribed from oasgen-provider TAG 1.8.3 (event_clamp.go: capList, splitRoom; prune_announce.go:
+# pruneEventMessage, renderPruneMessage). NOT executed against Go; it exists to PRODUCE the exact
+# message shapes the parser must read, including the capped and emptied ones.
+def go_cap_list(items, room):
+    full = ", ".join(items)
+    if len(full) <= room:
+        return full
+    room -= len(" (+%d more, see the controller log)" % 99999)
+    b, shown = "", 0
+    for it in items:
+        add = len(it) + (2 if shown else 0)
+        if len(b) + add > room:
+            break
+        b += (", " if shown else "") + it
+        shown += 1
+    return b + " (+%d more, see the controller log)" % (len(items) - shown)
+
+
+def go_render(has_emptied, emptied_text, n_removed, removed_text):
+    head = ""
+    if has_emptied:
+        head = ("OBJECT SENT EMPTY: %s sent as {} because every key the CR carried under it was "
+                "removed. An empty object is not the same request as an absent key, and a vendor "
+                "that replaces an object wholesale will clear it. " % emptied_text)
+    tail = "Not sent because the update schema does not list them; add them to it if they must be sent."
+    return "%sThe update request omits %d field(s): %s. %s" % (head, n_removed, removed_text, tail)
+
+
+def go_prune_message(removed, emptied=()):
+    has = bool(emptied)
+    room = 1000 - len(go_render(has, "", len(removed), ""))
+    et = ""
+    if has:
+        need_e, need_r = len(", ".join(emptied)), len(", ".join(removed))
+        a = room // 2
+        if need_r < room - a:
+            a = room - need_r
+        if need_e < a:
+            a = need_e
+        et = go_cap_list(list(emptied), max(a, 0))
+        room -= len(et)
+    return ("UpdateBodyObjectEmptied" if has else "UpdateBodyPruned",
+            go_render(has, et, len(removed), go_cap_list(list(removed), room)))
+
+
+# ------------------------------------------------------------------ self-test
+class FakeKube:
+    """Answers the exact kubectl calls live() makes, from canned data. Never spawns anything."""
+    def __init__(self, events, pods, logs):
+        self.events, self.pods, self.logs, self.calls = events, pods, logs, []
+
+    def json(self, *a):
+        self.calls.append(a)
+        if a[:2] == ("get", "events"):
+            return {"items": self.events}
+        if a[:2] == ("get", "pods"):
+            return {"items": self.pods}
+        raise AssertionError(f"unexpected kubectl call {a}")
+
+    def run(self, *a, check=True):
+        self.calls.append(a)
+        if a[0] != "logs":
+            raise AssertionError(f"unexpected kubectl call {a}")
+
+        class R:
+            returncode, stderr = 0, ""
+            stdout = "\n".join(self.logs)
+        return R()
+
+
+def self_test():
+    expected, n_total = expected_checked()
+    fails, now = [], 1_800_000_000.0
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 60))
+    old = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 7200))
+    req = sorted(CENSUS)
+    verdict = {}
+
+    def ev(kind, paths=None, msg=None, reason=None, ts=None, emptied=()):
+        if msg is None:
+            r, msg = go_prune_message(paths, emptied)
+            reason = reason or r
+        return {"kind": kind, "ns": "ns", "name": kind.lower(), "reason": reason, "message": msg,
+                "ts": ts or stamp}
+
+    def run(label, events, lines=(), measured=True, requested=req, total=None, want=None,
+            kind=None, since=3600, note_has=None):
+        rep = analyse(events, len(events) if total is None else total, list(lines), measured,
+                      expected, requested, n_total, now=now, since=since)
+        rows = {r["kind"]: r for r in rep["rows"]}
+        got = rows[kind]["verdict"] if kind else None
+        ok = (got == want) if kind else True
+        if note_has and ok:
+            ok = any(note_has in n for n in rows[kind]["note"])
+        print(f"  [{'ok' if ok else 'FAIL'}] {label}: {kind} -> {got} (wanted {want})")
+        if not ok:
+            fails.append(label)
+        return rep, rows
+
+    print("self-test: expected-path derivation")
+    n = sum(len(v) for v in expected.values())
+    ok = len(expected) == 12 and n == 40
+    print(f"  [{'ok' if ok else 'FAIL'}] derived {len(expected)} kinds, {n} paths vs census 12/40")
+    fails += [] if ok else ["derivation"]
+    mut = {k: list(v) for k, v in expected.items()}
+    mut["Kaas"].pop()
+    caught = bool(census_diff(mut))
+    print(f"  [{'ok' if caught else 'FAIL'}] planted: one derived path dropped -> census_diff "
+          f"says {census_diff(mut)}")
+    fails += [] if caught else ["census mutation"]
+    caught = bool(census_diff({}))
+    print(f"  [{'ok' if caught else 'FAIL'}] planted: empty derivation does not pass the census")
+    fails += [] if caught else ["empty derivation"]
+
+    print("self-test: the three outcomes, each planted")
+    refusal_kaas = ('E1207 event.go:368] "Server rejected event (will not retry!)" err="Event '
+                    '"kaas.1" is invalid: note: Too long" event=&Event{InvolvedObject:'
+                    'ObjectReference{Kind:"Kaas",Name:"k1"},Reason:"UpdateBodyPruned"}')
+    run("(a) exact match", [ev("Registry", expected["Registry"])], kind="Registry", want=V_MATCH)
+    rep, rows = run("(b) one extra, one missing",
+                    [ev("Subnet", expected["Subnet"][1:] + ["properties.notInCensus"])],
+                    kind="Subnet", want=V_DIFFERS)
+    ok = rows["Subnet"]["unexpected"] == ["properties.notInCensus"] and \
+        rows["Subnet"]["missing"] == [expected["Subnet"][0]]
+    print(f"  [{'ok' if ok else 'FAIL'}] (b) both directions reported: "
+          f"+{rows['Subnet']['unexpected']} -{rows['Subnet']['missing']}")
+    fails += [] if ok else ["(b) directions"]
+    run("(c1) no Event, log read, no refusal", [], kind="Backup", want=V_NO_EVENT, total=5)
+    # (c2) the refused Event: nothing for Kaas in `get events`, the refusal only in the log
+    rep, rows = run("(c2) no Event + attributable refusal", [ev("Registry", expected["Registry"])],
+                    lines=[refusal_kaas], kind="Kaas", want=V_VOID_REFUSED)
+    print(f"      naive Event-only reader on this plant: {V_NO_EVENT} ('pruning is not happening'); "
+          f"instrument: {rows['Kaas']['verdict']}; exit {exit_code(rep)}")
+    ok = exit_code(rep) == 2
+    fails += [] if ok else ["(c2) exit"]
+    run("(c2) refusal does NOT void another kind", [], lines=[refusal_kaas], kind="Backup",
+        want=V_NO_EVENT, total=5)
+    run("(c2) unattributable refusal voids every silent kind", [],
+        lines=['E1 "Server rejected event (will not retry!)" err="too long"'], kind="Backup",
+        want=V_VOID_REFUSED, total=5)
+    run("(c2) refusal of an unrelated reason is not ours", [],
+        lines=['"Server rejected event (will not retry!)" Reason:"Other",Kind:"Backup"'],
+        kind="Backup", want=V_NO_EVENT, total=5)
+    run("(c) rdc log not read -> cannot exclude a refusal", [], measured=False, kind="Backup",
+        want=V_VOID_UNMEASURED, total=5)
+
+    print("self-test: an oversized Event (pre-clamp controller shape) is REFUSED, and a "
+          "1.8.3-shaped one is CAPPED")
+    huge = ["properties.field%03d.subField%03d" % (i, i) for i in range(60)]
+    raw = go_render(False, "", len(huge), ", ".join(huge))
+    reason, capped = go_prune_message(huge)
+    ok = len(raw.encode()) > 1024 and len(capped.encode()) <= 1000
+    print(f"  [{'ok' if ok else 'FAIL'}] uncapped note {len(raw.encode())} B > 1024 (apiserver "
+          f"refuses); 1.8.3 budget keeps {len(capped.encode())} B")
+    fails += [] if ok else ["oversize premise"]
+    run("oversized Event refused -> no Event, refusal in log", [], lines=[refusal_kaas],
+        kind="Kaas", want=V_VOID_REFUSED)
+    big = {**expected, "Image": huge}          # only so a 1.8.3-shaped capped Event is planted
+    rep = analyse([ev("Image", msg=capped, reason=reason)], 1, [], True, big, ["Image"], n_total,
+                  now=now)
+    got = rep["rows"][0]["verdict"]
+    print(f"  [{'ok' if got == V_VOID_INCOMPLETE else 'FAIL'}] capped Event, no log list -> {got} "
+          f"(not 'missing paths')")
+    fails += [] if got == V_VOID_INCOMPLETE else ["capped void"]
+    logline = ('time=T level=INFO msg="The update request omits fields the update schema does not '
+               'list" kind=Image name=i1 removed=' + ",".join(huge) + ' objectsSentEmpty=')
+    rep = analyse([ev("Image", msg=capped, reason=reason)], 1, [logline], True, big, ["Image"],
+                  n_total, now=now)
+    got = rep["rows"][0]["verdict"]
+    print(f"  [{'ok' if got == V_MATCH else 'FAIL'}] capped Event + controller-log full list -> {got}")
+    fails += [] if got == V_MATCH else ["capped completed"]
+    clamp_msg = "The update request omits 3 field(s): a.b, c.d" + " … [truncated 20 bytes]"
+    p = parse_message(clamp_msg)
+    ok = p["parsed"] and p["incomplete"] and p["clamped"]
+    print(f"  [{'ok' if ok else 'FAIL'}] clamp-truncated note parsed as incomplete: {p['removed']}")
+    fails += [] if ok else ["clamp parse"]
+
+    print("self-test: other planted conditions")
+    run("UpdateBodyObjectEmptied is named, not a match",
+        [ev("Registry", expected["Registry"], emptied=["properties.adminUser"])],
+        kind="Registry", want=V_DIFFERS, note_has="UpdateBodyObjectEmptied")
+    run("unexpected kind announcing", [ev("Database", ["properties.x"])], kind="Database",
+        want=V_DIFFERS)
+    run("unparseable UpdateBody* message", [ev("Backup", msg="pruned something", reason=REASONS[0])],
+        kind="Backup", want=V_VOID_UNPARSEABLE)
+    run("Event outside the window is not read", [ev("Backup", expected["Backup"], ts=old)],
+        kind="Backup", want=V_NO_EVENT)
+    run("kind prefixed spec. paths are normalised",
+        [ev("SecurityGroup", ["spec." + p for p in expected["SecurityGroup"]])],
+        kind="SecurityGroup", want=V_MATCH)
+
+    print("self-test: zero examined is VOID, not a pass")
+    rep = analyse([], 0, [], True, expected, req, n_total, now=now)
+    ok = exit_code(rep) == 2
+    print(f"  [{'ok' if ok else 'FAIL'}] zero Events listed -> exit {exit_code(rep)}")
+    fails += [] if ok else ["zero events"]
+    rep = analyse([ev("Backup", expected["Backup"])], 1, [], True, expected, [], n_total, now=now)
+    ok = exit_code(rep) == 2
+    print(f"  [{'ok' if ok else 'FAIL'}] zero kinds requested -> exit {exit_code(rep)}")
+    fails += [] if ok else ["zero kinds"]
+    rep = analyse([ev(k, expected[k]) for k in req], 12, [], True, expected, req, n_total, now=now)
+    ok = exit_code(rep) == 0
+    print(f"  [{'ok' if ok else 'FAIL'}] positive control: all 12 planted matching -> exit "
+          f"{exit_code(rep)}")
+    fails += [] if ok else ["all match"]
+    rep = analyse([ev(k, expected[k]) for k in req[1:]], 11, [], True, expected, req, n_total, now=now)
+    ok = exit_code(rep) == 1
+    print(f"  [{'ok' if ok else 'FAIL'}] one kind silent among 11 matches -> exit {exit_code(rep)}")
+    fails += [] if ok else ["one silent"]
+
+    print("self-test: end to end through the reused Kube/read_component_logs path (fake kubectl)")
+    pod = {"metadata": {"namespace": "krateo-system", "name": "rdc-1"},
+           "spec": {"containers": [{"name": "c", "image": "x/rest-dynamic-controller:1.8.3"}]},
+           "status": {"containerStatuses": [{"name": "c", "restartCount": 0}]}}
+    raw_ev = [{"involvedObject": {"kind": "Kaas", "name": "k"}, "reason": "Scheduled",
+               "message": "m", "lastTimestamp": stamp},
+              {"involvedObject": {"kind": "Registry", "name": "r", "namespace": "ns"},
+               "reason": "UpdateBodyPruned", "lastTimestamp": time.strftime(
+                   "%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+               "message": go_prune_message(expected["Registry"])[1]}]
+    fk = FakeKube(raw_ev, [pod], [refusal_kaas])
+    rep = live(fk, "ns", 3600, ["Kaas", "Registry"], expected, n_total)
+    rows = {r["kind"]: r["verdict"] for r in rep["rows"]}
+    ok = rows == {"Kaas": V_VOID_REFUSED, "Registry": V_MATCH} and \
+        rep["controls"]["events_listed"] == 2 and rep["controls"]["rejections"] == 1
+    print(f"  [{'ok' if ok else 'FAIL'}] {rows}, controls events={rep['controls']['events_listed']} "
+          f"rejections={rep['controls']['rejections']}")
+    fails += [] if ok else ["end to end"]
+    print("\n" + render(rep, " (from the OAS-derived total of 36)"))
+    print(f"\nself-test: {'FAILED: ' + ', '.join(fails) if fails else 'all plants detected'}")
+    return 1 if fails else 0
+
+
+# ------------------------------------------------------------------ main
+def main(argv=None):
+    if sys.flags.optimize or not __debug__:
+        sys.exit("prune_capture.py: refusing to run under python -O")
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--self-test", action="store_true")
+    ap.add_argument("--derive", action="store_true", help="print the derived expected paths (offline)")
+    ap.add_argument("--context", default=os.environ.get("KUBE_CONTEXT"))
+    ap.add_argument("-n", "--namespace", default=None, help="Event namespace (default: all)")
+    ap.add_argument("--since", type=int, default=3600,
+                    help="window in seconds; Events age out of the apiserver after about an hour")
+    ap.add_argument("--kinds", default=None, help="comma list; default: the 12 census kinds")
+    ap.add_argument("--json-out", default=None)
+    a = ap.parse_args(argv)
+    try:
+        if a.self_test:
+            return self_test()
+        expected, n_total = expected_checked()
+        if a.derive:
+            for k in sorted(expected):
+                print(f"{k} ({len(expected[k])}): {', '.join(expected[k])}")
+            print(f"total: {sum(len(v) for v in expected.values())} paths, {len(expected)} kinds "
+                  f"of {n_total} with a create+update body (census 2026-12-05: 40 / 12)")
+            return 0
+        if not a.context:
+            print("VOID: no kube context. Set KUBE_CONTEXT or pass --context; there is no default "
+                  "(a bare kubectl can read a cluster another session selected).", file=sys.stderr)
+            return 2
+        requested = [k for k in (a.kinds.split(",") if a.kinds else sorted(CENSUS))]
+        unknown = [k for k in requested if k not in expected]
+        if unknown:
+            raise Void(f"requested kind(s) with no census expectation: {unknown}")
+        n_kinds = len(glob.glob(os.path.join(ROOT, "restdefinitions", "*", "*.yaml")))
+        rep = live(cc.Kube(a.context), a.namespace, a.since, requested, expected, n_kinds)
+    except Void as e:
+        print(f"VOID: {e}", file=sys.stderr)
+        return 2
+    except RuntimeError as e:
+        print(f"VOID: kubectl failed, so nothing was measured: {e}", file=sys.stderr)
+        return 2
+    print(render(rep, f" ({n_kinds - len(requested)}: not requested or not census-affected)"))
+    if a.json_out:
+        with open(a.json_out, "w") as fh:
+            json.dump(rep, fh, indent=1)
+    return exit_code(rep)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
