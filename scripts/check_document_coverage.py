@@ -90,6 +90,7 @@ REGISTRY = [
          claim=("consumed", "One raw GET per runnable kind")),
     dict(script="ga_chain.py", argv=["--self-test"], exit={0}, claim=None),
     dict(script="path_b_probe.py", argv=["--self-test"], exit={0}, claim=None),
+    dict(script="prune_capture.py", argv=["--self-test"], exit={0}, claim=None),
     dict(script="gen_composition.py", argv=["--check"], exit={0}, claim=None),
     dict(script="generate_restdefinitions.py", argv=[], exit={0}, claim=None, gen=True),
     dict(script="gen_configmaps.py", argv=[], exit={0}, claim=None, gen=True),
