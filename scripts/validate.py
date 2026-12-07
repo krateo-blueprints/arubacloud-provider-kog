@@ -1829,6 +1829,115 @@ def _delegated_write_verbs(res):
     return out
 
 
+def _jq_object_key_depths(text):
+    """Static object-literal keys of a RESTAction `payload` (jq), as ({name: min depth}, n_dynamic).
+
+    Depth 1 is a top-level key of the body, matching how the OAS walk counts properties.
+    The jq is NOT evaluated: this reads only the keys a body CAN carry, which is what the
+    findby-filter check needs ("can a write change this field"). A key written as `(expr)`
+    cannot be named offline and is counted in n_dynamic so the caller can refuse to call
+    the body read. Strings are skipped, so a key-looking word inside a string is not a key.
+    A leading `${` wrapper is a neutral frame, not an object."""
+    t = text.strip()
+    stack, names, dynamic = [], {}, 0
+    expect_key = False
+    i, n = 0, len(t)
+    if t.startswith("${"):
+        stack.append("(")
+        i = 2
+    while i < n:
+        c = t[i]
+        if c == '"':
+            j = i + 1
+            while j < n and t[j] != '"':
+                j += 2 if t[j] == "\\" else 1
+            if expect_key:
+                names.setdefault(t[i + 1:j], sum(1 for x in stack if x == "{"))
+                expect_key = False
+            i = j + 1
+            continue
+        if expect_key and c == "(":
+            dynamic += 1                       # `{(expr): v}`: a computed key name
+            expect_key = False
+            stack.append(c)
+        elif c in "{([":
+            stack.append(c)
+            expect_key = (c == "{")
+        elif c in "})]":
+            if stack:
+                stack.pop()
+            expect_key = False
+        elif c == "," and stack and stack[-1] == "{":
+            expect_key = True
+        elif expect_key and not c.isspace():
+            m = re.match(r"\$?([A-Za-z_][A-Za-z0-9_-]*)", t[i:])
+            if m:
+                names.setdefault(m.group(1), sum(1 for x in stack if x == "{"))
+                i += m.end()
+                expect_key = False
+                continue
+            expect_key = False
+        i += 1
+    return names, dynamic
+
+
+def _restaction_index():
+    """{(namespace, name): (path, parsed doc, raw text)} for every RESTAction under restactions/."""
+    idx = {}
+    for f in sorted(glob.glob("restactions/**/*.yaml", recursive=True)):
+        raw = open(f).read()
+        for d in yaml.safe_load_all(raw):
+            if isinstance(d, dict) and d.get("kind") == "RESTAction":
+                m = d.get("metadata") or {}
+                idx[(m.get("namespace"), m.get("name"))] = (f, d, raw)
+    return idx
+
+
+def _delegated_bodies(res, idx):
+    """Read the write bodies delegated via `<verb>ApiRef`, for every spelling that exists.
+
+    Returns (reads, problems). `reads` is [(verb, restaction path, {key: depth}, raw text, spec as JSON)];
+    `problems` is one string per delegated verb whose body could NOT be read, each naming the
+    stage that failed -- an unreadable body is never a clean one. Covers create and update
+    (the verbs _delegated_write_verbs reports); deleteApiRef is not a body that changes a
+    spec field and is out of scope here."""
+    reads, problems = [], []
+    for verb in sorted(_delegated_write_verbs(res)):
+        ref = res.get(verb + "ApiRef") or {}
+        hit = idx.get((ref.get("namespace"), ref.get("name")))
+        if not hit:
+            problems.append("%sApiRef %s/%s names no RESTAction under restactions/"
+                            % (verb, ref.get("namespace"), ref.get("name")))
+            continue
+        f, doc, raw = hit
+        code = json.dumps(doc.get("spec") or {})    # parsed values only: comments excluded
+        names, dyn, payloads = {}, 0, 0
+        for stage in ((doc.get("spec") or {}).get("api") or []):
+            pl = stage.get("payload") if isinstance(stage, dict) else None
+            if not isinstance(pl, str):
+                continue
+            payloads += 1
+            nm, dn = _jq_object_key_depths(pl)
+            dyn += dn
+            for k, dep in nm.items():
+                names[k] = min(dep, names.get(k, dep))
+        if payloads == 0:
+            problems.append("%sApiRef -> %s carries no stage `payload`, so no write body "
+                            "was read" % (verb, f))
+        elif dyn:
+            problems.append("%sApiRef -> %s builds %d payload key(s) with a computed name, "
+                            "which cannot be read offline" % (verb, f, dyn))
+        else:
+            reads.append((verb, f, names, raw, code))
+    return reads, problems
+
+
+def _line_of(raw, pattern):
+    """1-based line of the first regex match in raw, or 0 when absent."""
+    m = re.search(pattern, raw, re.M)
+    return raw.count("\n", 0, m.start()) + 1 if m else 0
+
+
 def verify_identifiers_resolve_on_both_sides(errors):
     """Every declared identifier must resolve on BOTH sides of the match, not just the response.
 
@@ -1884,6 +1993,18 @@ def verify_identifiers_resolve_on_both_sides(errors):
     exists. It also verifies the mapping's SOURCE is present, because a mapping whose
     source is absent is a silent no-op that leaves the identifier unresolved while looking
     configured. See the retraction above IDENTIFIER_NOT_IN_RESPONSE.
+
+    Re-measured 2026-12-07 (issue #205 blind spot 1), and the 2026-11-22 sentence below is
+    NARROWED, not repeated. Its "36 of 36 on both sides" was true of a weaker check: for
+    CloudServer, the one kind with a delegated verb (updateApiRef), the delegated body was
+    never read and the summary line did not count it. Now the run prints the response-side
+    count, the CR-side count split by route (native write body / findby-only), the number
+    of kinds NOT examined, and the delegated verbs read; it VOIDS at zero CR-side kinds.
+    A delegated update/create verb is checked by reading its RESTAction for
+    `spec.<identifier>`; a kind whose ONLY write verbs are delegated, or a delegated body
+    that cannot be read, is an ERROR rather than a NOTE. What a delegated body does NOT
+    get is a field-level check against the CR: it is jq, and it reads the spec rather than
+    defining it. The 2026-11-22 text follows.
 
     Measured 2026-11-22: 36 of 36 kinds resolve every identifier on BOTH sides, 0 were
     skipped, and the allowlist is empty. AlertRule was the last entry and is now fixed by
@@ -1956,6 +2077,9 @@ def verify_identifiers_resolve_on_both_sides(errors):
 
     checked, offenders, cr_offenders = 0, {}, {}
     cr_delegated = {}   # kind -> (delegated verbs, whether any native body WAS read)
+    cr_native = cr_derived = 0       # CR side read from a native body / derived (findby-only)
+    deleg_read = 0                   # delegated verbs whose RESTAction body WAS read
+    ra_idx = _restaction_index()
     for path in sorted(glob.glob("restdefinitions/**/*.yaml", recursive=True)):
         d = yaml.safe_load(open(path))
         if not d or d.get("kind") != "RestDefinition":
@@ -2104,7 +2228,34 @@ def verify_identifiers_resolve_on_both_sides(errors):
         deleg = _delegated_write_verbs(res)
         if deleg:
             cr_delegated[kind] = (sorted(deleg), saw_request)
+            # A delegated body is jq that READS the CR; it does not define the CR's spec
+            # (that comes from the OAS). So the CR side of a delegated verb is examined by
+            # checking the RESTAction really reads each identifier from spec.<identifier>:
+            # a RESTAction that looks the server up by `spec.metadata.name` while the
+            # declared identifier is something else resolves to null and matches nothing.
+            reads, problems = _delegated_bodies(res, ra_idx)
+            rd_raw = open(path).read()
+            for pr in problems:
+                errors.append("%s (%s:%d): %s, so the CR side of this delegated verb was "
+                              "NOT examined" % (kind, path, _line_of(
+                                  rd_raw, r"^\s+(create|update)ApiRef:"), pr))
+            for verb, rpath, _names, raw, code in reads:
+                deleg_read += 1
+                for i in ids:
+                    if not re.search(r"\bspec\." + re.escape(i) + r"(?![\w-])", code):
+                        errors.append(
+                            "%s (%s:%d): identifier %r is never read as `spec.%s` by the "
+                            "delegated %s RESTAction %s, so that verb cannot find the "
+                            "resource the CR names. A %sApiRef that matches on a field "
+                            "other than the declared identifier resolves to null and sends "
+                            "no request."
+                            % (kind, path, _line_of(rd_raw, r"^\s+" + verb + r"ApiRef:"),
+                               i, i, verb, rpath, verb))
 
+        if saw_request:
+            cr_native += 1
+        elif not deleg:
+            cr_derived += 1
         if saw_request:
             unreachable = []
             for i in ids:
@@ -2157,26 +2308,34 @@ def verify_identifiers_resolve_on_both_sides(errors):
             "exempts the next kind that breaks, under a comment about a different one."
             % kind)
 
-    for kind, (verbs_, saw) in sorted(cr_delegated.items()):
-        print("NOTE (reported, not failed): %s: the %s verb(s) are delegated via ApiRef, so "
-              "the write body is built by a RESTAction payload (jq), not an OAS schema, and "
-              "is outside the CR-side identifier check's reach. %s"
-              % (kind, "/".join(verbs_),
-                 "Other native write bodies WERE read." if saw else
-                 "NO native write body was read, so the CR side of this kind's identifiers "
-                 "was NOT checked at all."))
     cr_unchecked = sum(1 for _, saw in cr_delegated.values() if not saw)
+    for kind, (verbs_, saw) in sorted(cr_delegated.items()):
+        if not saw:
+            errors.append(
+                "%s: its only write verb(s) (%s) are delegated via ApiRef and no native "
+                "create/update/dispatch body was read, so how its spec is derived is "
+                "unmeasured and the CR side of its identifiers was NOT checked. A delegated "
+                "body is jq, not an OAS schema; do not read this kind as clean."
+                % (kind, "/".join(verbs_)))
 
     if checked == 0:
         errors.append("verify_identifiers_exist_in_response_schema checked ZERO kinds. "
                       "There were 36 definitions on 2026-11-18, so zero means the walk "
                       "broke rather than that the repository changed.")
     else:
-        print("Checked identifiers on BOTH sides of the match across %d kind(s): the "
-              "observe response and the CR's spec/status (%d allowlisted with a measured "
-              "reason); CR side: %d kind(s) with a delegated write verb reported as outside "
-              "reach (%d of them with no native body at all, so unchecked)"
-              % (checked, len(IDENTIFIER_NOT_IN_RESPONSE), len(cr_delegated), cr_unchecked))
+        cr_examined = cr_native + cr_derived
+        n_deleg = sum(len(v) for v, _ in cr_delegated.values())
+        if cr_examined == 0:
+            errors.append("verify_identifiers_resolve_on_both_sides examined the CR side of "
+                          "ZERO kinds, so its 'both sides' claim is void.")
+        print("Identifiers, response side: %d kind(s) examined. CR side: %d examined "
+              "(%d from a native write body, %d findby-only with spec derived from the "
+              "identifiers), %d NOT examined (delegated with no native body). Delegated "
+              "verbs: %d on %d kind(s), %d RESTAction body(ies) read for the identifier, "
+              "%d unreadable (%d kind(s) allowlisted with a measured reason)"
+              % (checked, cr_examined, cr_native, cr_derived, cr_unchecked,
+                 n_deleg, len(cr_delegated), deleg_read, n_deleg - deleg_read,
+                 len(IDENTIFIER_NOT_IN_RESPONSE)))
 
 
 def find_helm():
@@ -2642,7 +2801,10 @@ def verify_findby_query_params_cannot_exclude_target(errors):
         return body_names(doc, schema, frozenset())
 
     examined_params, kinds, hits = 0, 0, {}
-    delegated_skips = []   # (kind, verb): write body is a RESTAction payload, unreadable
+    delegated_unread = []  # (kind, path, problem): a delegated body that could not be read
+    native_read = delegated_read = 0   # write bodies examined, by route
+    no_findby = 0
+    ra_idx = _restaction_index()
     for path in sorted(glob.glob("restdefinitions/**/*.yaml", recursive=True)):
         d = yaml.safe_load(open(path))
         if not d or d.get("kind") != "RestDefinition":
@@ -2652,6 +2814,7 @@ def verify_findby_query_params_cannot_exclude_target(errors):
         verbs = {v.get("action"): v for v in (res.get("verbsDescription") or [])}
         fb = verbs.get("findby")
         if not fb:
+            no_findby += 1
             continue
         found = find_doc(kind, fb)
         if not found:
@@ -2660,17 +2823,27 @@ def verify_findby_query_params_cannot_exclude_target(errors):
         qp = query_params(found[0], found[1], found[2])
         examined_params += len(qp)
         excluded = set(res.get("excludedSpecFields") or [])
-        for action in sorted(_delegated_write_verbs(res)):
-            delegated_skips.append((kind, action))
         for action in ("create", "update"):
             if action not in verbs:
                 continue
             names = write_body_names(kind, verbs[action])
             if names is None:
                 continue
+            native_read += 1
             for q in sorted(qp):
                 if q in names and not (names[q] == 1 and q in excluded):
                     hits.setdefault(kind, []).append((q, action, names[q], path))
+        # The delegated bodies: static keys of each RESTAction stage payload. A top-level
+        # key that is also in excludedSpecFields is not a spec field, as for native bodies.
+        reads, problems = _delegated_bodies(res, ra_idx)
+        delegated_unread.extend((kind, path, pr) for pr in problems)
+        for verb, rpath, names, raw, _code in reads:
+            delegated_read += 1
+            for q in sorted(qp):
+                if q in names and not (names[q] == 1 and q in excluded):
+                    line = _line_of(raw, r"[{,]\s*\"?" + re.escape(q) + r"\"?\s*:")
+                    hits.setdefault(kind, []).append(
+                        (q, verb + " (delegated, %s:%d)" % (rpath, line), names[q], path))
 
     for kind, items in sorted(hits.items()):
         detail = "; ".join("query parameter %r is a depth-%d property of the %s body"
@@ -2687,11 +2860,9 @@ def verify_findby_query_params_cannot_exclude_target(errors):
                 "Remove the parameter from findby, or add the kind to "
                 "KNOWN_FINDBY_FILTER_HAZARD with the reason if no remedy exists."
                 % (kind, items[0][3], detail))
-    for kind, action in delegated_skips:
-        print("NOTE (reported, not failed): %s: the %s body is delegated via %sApiRef and "
-              "built by a RESTAction payload (jq), so its field names are outside this "
-              "check's reach; a findby query parameter colliding with it would NOT be seen."
-              % (kind, action, action))
+    for kind, kpath, pr in delegated_unread:
+        errors.append("%s (%s): %s, so a findby query parameter colliding with that write "
+                      "body would NOT be seen." % (kind, kpath, pr))
     for kind in sorted(set(KNOWN_FINDBY_FILTER_HAZARD) - set(hits)):
         errors.append("%s is listed in KNOWN_FINDBY_FILTER_HAZARD but no longer hits (or "
                       "was not examined). Remove the entry; a stale exemption exempts the "
@@ -2702,12 +2873,13 @@ def verify_findby_query_params_cannot_exclude_target(errors):
                       "findby query parameters. There were 36 kinds on 2026-12-06, so "
                       "zero means the walk broke, not that the repository changed.")
     else:
-        print("Examined %d findby query parameter(s) across %d kind(s): %d kind(s) with a "
-              "write-body collision (%d known); %d write verb(s) on %d kind(s) skipped as "
-              "delegated via ApiRef"
-              % (examined_params, kinds, len(hits),
-                 len(set(hits) & set(KNOWN_FINDBY_FILTER_HAZARD)),
-                 len(delegated_skips), len({k for k, _ in delegated_skips})))
+        print("Examined %d findby query parameter(s) across %d kind(s) (%d definition(s) "
+              "have no findby): %d write body(ies) read from the OAS, %d delegated body(ies) "
+              "read from a RESTAction payload, %d delegated body(ies) unreadable; %d kind(s) "
+              "with a write-body collision (%d known)"
+              % (examined_params, kinds, no_findby, native_read, delegated_read,
+                 len(delegated_unread), len(hits),
+                 len(set(hits) & set(KNOWN_FINDBY_FILTER_HAZARD))))
 
 
 def _assert_guard_findings(src, fname):
