@@ -36,13 +36,24 @@ unpinned image.
 
 DIGEST (issue #238). Every container's `status.containerStatuses[].imageID` digest must be
 readable (an unreadable one is VOID: the binary is unidentified), all pods must run ONE digest,
-and a digest written in the pod's own image field must equal the running one. The running
-digest is printed in the success line and in every VOID message, so a result is attributable
-to bytes. What it does NOT establish: that those bytes are the published pin. No expected
-rest-dynamic-controller digest is recorded offline (the digest in docs/oasgen-pin-plan.md is
-the oasgen-provider image, a different artifact, and is deliberately not reused), and the
-tool makes no network call, so a foreign build pushed under the pinned name, repository and
-tag still passes and is REPORTED (with its digest), not caught. The success line says so.
+a digest written in the pod's own image field must equal the running one, and the running
+digest must be one of the digests RECORDED for the pinned version in
+scripts/rdc-image-digests.yaml (data, with the registry commands that produced it): the
+published INDEX digest first (what containerd reports for a normal multi-arch pull), else a
+per-platform manifest digest (an explicit-platform pull, or a mirror that flattened the
+index). A recorded BUILD ATTESTATION digest (provenance/SBOM) is refused by name; any other
+digest is refused as unrecognised. The running digest is printed in the success line and in
+every VOID message.
+DECISION when the pinned version has NO recorded digest: VOID, never a fallback to the old
+tag-plus-report. A fallback would be a way to report a clean result against a binary the tool
+cannot verify, and it would be taken exactly when someone bumps the pin and forgets the data.
+The brittleness is bounded: the --self-test (run in CI by check_document_coverage.py) has an
+arm that fails while the pin has no record, so a bump without the data edit fails in CI, not
+in a credential window. The message says which file to edit.
+WHAT THIS STILL DOES NOT ESTABLISH: it compares against the recorded data, which is as good as
+its provenance (a wrong digest typed into the file is trusted), and the tool makes no
+network call, so it cannot see a tag that was moved in the registry after the data was
+recorded. A digest the data does not list is refused; one it lists is accepted.
 
 THE THREE OUTCOMES, never conflated
   (a) MATCH      announced paths == the expected paths for the kind
@@ -116,10 +127,78 @@ V_VOID_REFUSED, V_VOID_UNMEASURED = "VOID_REFUSED", "VOID_UNMEASURED"
 V_VOID_INCOMPLETE, V_VOID_UNPARSEABLE = "VOID_INCOMPLETE", "VOID_UNPARSEABLE"
 V_VOID_IMAGE_PIN = "VOID_IMAGE_PIN"      # run-level: raised before any per-kind row exists
 VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
+DIGEST_FULL_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+
+
+DIGESTS_FILE = os.path.join(ROOT, "scripts", "rdc-image-digests.yaml")
 
 
 class Void(Exception):
     """The instrument could not see what it measures."""
+
+
+def load_rdc_digests(path=None):
+    """The recorded rest-dynamic-controller digests: {version: {"index": d, "platforms":
+    {platform: d}, "attestations": [d, ..]}}. Raises Void on anything malformed (a file the
+    guard cannot trust is not a file it can verify against): unreadable or unparseable file,
+    a repository that is not the rest-dynamic-controller one (the oasgen-provider image is a
+    different artifact), a non-version key, a digest that is not `sha256:` + 64 hex, a missing
+    index, or ANY digest recorded twice (an attestation also listed as runnable would turn
+    the by-name refusal into an acceptance)."""
+    path = path or DIGESTS_FILE
+    try:
+        with open(path) as fh:
+            doc = yaml.safe_load(fh)
+    except (OSError, yaml.YAMLError) as e:
+        raise Void(f"{V_VOID_IMAGE_PIN}: the recorded digests cannot be read ({e}), so the "
+                   f"running bytes cannot be verified")
+    where = os.path.relpath(path, ROOT) if path.startswith(ROOT) else path
+    if not isinstance(doc, dict) or doc.get("repository") != cc.RDC_IMAGE_REPO \
+            or not isinstance(doc.get("versions"), dict):
+        raise Void(f"{V_VOID_IMAGE_PIN}: {where} must name repository {cc.RDC_IMAGE_REPO} and "
+                   f"hold a `versions` map")
+    out = {}
+    for ver, rec in doc["versions"].items():
+        ver = str(ver)
+        if not VERSION_RE.match(ver) or not isinstance(rec, dict):
+            raise Void(f"{V_VOID_IMAGE_PIN}: {where}: `{ver}` is not a version with a record")
+        plats = rec.get("platforms") or {}
+        atts = rec.get("attestations") or []
+        if not isinstance(plats, dict) or not isinstance(atts, list):
+            raise Void(f"{V_VOID_IMAGE_PIN}: {where}: {ver}: platforms must be a map and "
+                       f"attestations a list")
+        seen = {}
+        for role, d in [("index", rec.get("index"))] + \
+                [(f"platform {k}", v) for k, v in plats.items()] + \
+                [("attestation", v) for v in atts]:
+            if not isinstance(d, str) or not DIGEST_FULL_RE.match(d):
+                raise Void(f"{V_VOID_IMAGE_PIN}: {where}: {ver}: {role} `{d}` is not a "
+                           f"sha256:<64 hex> digest")
+            if d in seen:
+                raise Void(f"{V_VOID_IMAGE_PIN}: {where}: {ver}: {d} is recorded as both "
+                           f"{seen[d]} and {role}")
+            seen[d] = role
+        out[ver] = {"index": rec["index"], "platforms": dict(plats), "attestations": list(atts)}
+    return out
+
+
+def classify_digest(running, rec):
+    """(kind, problem) for a running digest against one version's record. kind is
+    `index` or `platform <os/arch>` when accepted (problem None); otherwise kind is None and
+    problem says why. Order matters: the attestation refusal comes first so a digest can never
+    be waved through as merely 'unfamiliar'."""
+    if running in rec["attestations"]:
+        return None, (f"{running} is a build ATTESTATION (provenance/SBOM) manifest of the "
+                      f"published image, not a runnable image: something is wrong with what "
+                      f"this pod resolved")
+    if running == rec["index"]:
+        return "index", None
+    for plat, d in sorted(rec["platforms"].items()):
+        if running == d:
+            return f"platform {plat}", None
+    return None, (f"{running} matches no digest recorded for this version (index "
+                  f"{rec['index']}, platforms {', '.join(sorted(rec['platforms'].values()))}): "
+                  f"these are not the published bytes")
 
 
 # ------------------------------------------------------------------ expected paths
@@ -443,19 +522,18 @@ def collect_events(kube, namespace):
     return out, len(d["items"])
 
 
-def check_image_pin(kube, pin=None):
+def check_image_pin(kube, pin=None, digests=None):
     """Establish WHICH binary is being measured. Returns the one-line description of what was
     found when every rest-dynamic-controller container runs exactly the pinned image AND the
     kubelet reports the digest of the bytes it ran; raises Void(VOID_IMAGE_PIN ...) otherwise,
     always naming the tag found, the pin expected and the running digest(s).
 
-    WHAT IS AND IS NOT VERIFIED. The tag and repository are checked against the pin. The
-    running imageID digest is REPORTED, and compared only to a digest written in the pod's
-    own image field (`repo:tag@sha256:..`). No expected digest for rest-dynamic-controller
-    is recorded anywhere offline (docs/oasgen-pin-plan.md's digest is the oasgen-provider
-    image, a different artifact), so a retag of foreign bytes under the pinned name and
-    repository is NOT caught here: it is made attributable (the digest is printed) and not
-    prevented. A container whose digest cannot be read is VOID: the binary is unidentified."""
+    WHAT IS VERIFIED. The tag and repository are checked against the pin, and the running
+    imageID digest against the digests recorded for the pin in scripts/rdc-image-digests.yaml
+    (`digests`, for tests, replaces that file's content): index first, then a per-platform
+    manifest; a recorded attestation digest is refused by name, any other digest as
+    unrecognised. A pin with no recorded version is VOID (see the module docstring). A
+    container whose digest cannot be read is VOID: the binary is unidentified."""
     if pin is None:
         try:
             pin = cc.pinned_oasgen_version()
@@ -463,12 +541,20 @@ def check_image_pin(kube, pin=None):
             raise Void(f"{V_VOID_IMAGE_PIN}: the pin cannot be read ({e}), so no image can be "
                        f"matched against it")
     want_repo = cc.RDC_IMAGE_REPO
+    if digests is None:
+        digests = load_rdc_digests()
+    rec = digests.get(pin)
     pods = cc.pods_by_image(kube, RDC_NEEDLE)
     expect = f"pin expected: {pin} ({want_repo}:{pin})"
     if not pods:
         raise Void(f"{V_VOID_IMAGE_PIN}: tag found: none; running digest: none -- no pod with a "
                    f"`{RDC_NEEDLE}` container image was found; {expect}")
-    found, problems, digests = {}, [], set()
+    found, problems, running_set, how = {}, [], set(), {}
+    if rec is None:
+        problems.append(f"no digest is recorded for rest-dynamic-controller {pin}, so the running "
+                        f"bytes cannot be verified; record it in "
+                        f"{os.path.relpath(DIGESTS_FILE, ROOT)} (provenance commands are in that "
+                        f"file's header)")
     for p in pods:
         pod = f"{p['metadata'].get('namespace')}/{p['metadata'].get('name')}"
         for c in p["spec"].get("containers", []):
@@ -492,27 +578,34 @@ def check_image_pin(kube, pin=None):
                 problems.append(f"{pod}: no readable imageID digest in containerStatuses, so the "
                                 f"binary is unidentified")
             else:
-                digests.add(running)
+                running_set.add(running)
+                if rec is not None:
+                    kind, why = classify_digest(running, rec)
+                    if kind:
+                        how[running] = kind
+                    else:
+                        problems.append(f"{pod}: {why}")
                 if spec_digest and spec_digest != running:
                     problems.append(f"{pod}: image field names {spec_digest} but the kubelet "
                                     f"reports {running} running")
-    if len(digests) > 1:
-        problems.append(f"{len(digests)} different digests are running under the pin")
+    if len(running_set) > 1:
+        problems.append(f"{len(running_set)} different digests are running under the pin")
     summary = "; ".join(f"{i} x{len(v)}" for i, v in sorted(found.items())) or "none"
     tags = ", ".join(sorted({cc.parse_image_ref(i)[1] or "<none>" for i in found})) or "<none>"
-    dig = ", ".join(sorted(digests)) or "none"
+    dig = ", ".join(sorted(running_set)) or "none"
     if problems or not found:
         raise Void(f"{V_VOID_IMAGE_PIN}: tag(s) found: {tags} [{summary}]; running digest(s): "
                    f"{dig}; {expect}; {'; '.join(problems) or 'no container image matched'}. "
                    f"Per-kind outcomes for this binary say nothing about the pin and are not "
                    f"produced")
-    return (f"image pin OK: {summary} == pin {pin}; running digest {dig} (REPORTED, not verified: "
-            f"no expected rest-dynamic-controller digest is recorded offline; the tag and "
-            f"repository are what was checked)")
+    matched = ", ".join(f"{d} = recorded {k} digest" for d, k in sorted(how.items()))
+    return (f"image pin OK: {summary} == pin {pin}; running digest {matched} VERIFIED against "
+            f"{os.path.relpath(DIGESTS_FILE, ROOT)} (offline: as trustworthy as the provenance "
+            f"recorded there; the registry was not consulted)")
 
 
-def live(kube, namespace, since, requested, expected, n_kinds_total, pin=None):
-    check_image_pin(kube, pin)      # BEFORE any Event is read or any row produced
+def live(kube, namespace, since, requested, expected, n_kinds_total, pin=None, digests=None):
+    check_image_pin(kube, pin, digests)      # BEFORE any Event is read or any row produced
     events, total = collect_events(kube, namespace)
     logs = cc.read_component_logs(kube, since, RDC_NEEDLE)
     cov = logs["coverage"]
@@ -734,7 +827,13 @@ def self_test():
     pin = cc.pinned_oasgen_version()
     pinned_img = f"{cc.RDC_IMAGE_REPO}:{pin}"
 
+    # Planted digests (NOT the real ones): the arms must not break when the pin moves. DIG_A is
+    # the planted index; DIG_B is recorded nowhere. The real file is exercised by its own arms.
     DIG_A, DIG_B = "sha256:" + "a" * 64, "sha256:" + "b" * 64
+    DIG_AMD, DIG_ARM = "sha256:" + "c" * 64, "sha256:" + "d" * 64
+    DIG_ATT1, DIG_ATT2 = "sha256:" + "e" * 64, "sha256:" + "f" * 64
+    table = {pin: {"index": DIG_A, "platforms": {"linux/amd64": DIG_AMD, "linux/arm64": DIG_ARM},
+                   "attestations": [DIG_ATT1, DIG_ATT2]}}
 
     def mkpod(img, name="rdc-1", image_id=DIG_A):
         return {"metadata": {"namespace": "krateo-system", "name": name},
@@ -745,18 +844,20 @@ def self_test():
 
     print(f"self-test: image-pin guard (the pin is derived: {pin}); each VOID message verbatim")
 
-    def pin_arm(label, pods, want_void, must=()):
+    def pin_arm(label, pods, want_void, must=(), digests=None):
+        digests = table if digests is None else digests
         fk = FakeKube([], pods, [])
         try:
-            msg, void = check_image_pin(fk, pin), False
+            msg, void = check_image_pin(fk, pin, digests), False
         except Void as e:
             msg, void = str(e), True
         ok = (void == want_void) and all(m in msg for m in must)
         if not void:    # a pass must name the binary it measured
-            ok = ok and "running digest sha256:" in msg and "REPORTED, not verified" in msg
+            ok = ok and "running digest sha256:" in msg and "VERIFIED against" in msg \
+                and "REPORTED" not in msg
         if void:        # the guard sits in front of Event collection: no Event call may precede it
             try:
-                live(fk, None, 3600, ["Backup"], expected, n_total)
+                live(fk, None, 3600, ["Backup"], expected, n_total, digests=digests)
                 ok = False
             except Void:
                 ok = ok and not any(c[:2] == ("get", "events") for c in fk.calls)
@@ -795,9 +896,89 @@ def self_test():
             [mkpod(f"{pinned_img}@{DIG_A}", image_id=DIG_A)], False)
     pin_arm("(o) bare `sha256:` imageID (the runtime names no repository) is read as a digest",
             [mkpod(pinned_img, image_id=DIG_A)], False)
-    pin_arm("(p) pinned name, repository and tag, DIFFERENT bytes: the guard cannot tell -> "
-            "proceeds and names the digest (the stated limitation, not a verification)",
-            [mkpod(pinned_img, image_id=f"{cc.RDC_IMAGE_REPO}@{DIG_B}")], False)
+    pin_arm("(p) pinned name, repository and tag, DIFFERENT bytes (a digest recorded nowhere) "
+            "-> VOID, refused as unrecognised",
+            [mkpod(pinned_img, image_id=f"{cc.RDC_IMAGE_REPO}@{DIG_B}")], True,
+            must=(DIG_B, "matches no digest recorded", "not the published bytes"))
+    pin_arm("(q) running digest is the recorded INDEX digest -> proceeds, says `index`",
+            [mkpod(pinned_img, image_id=f"{cc.RDC_IMAGE_REPO}@{DIG_A}")], False,
+            must=("recorded index digest",))
+    pin_arm("(r) running digest is the linux/amd64 manifest digest -> proceeds, says so",
+            [mkpod(pinned_img, image_id=DIG_AMD)], False,
+            must=("recorded platform linux/amd64 digest",))
+    pin_arm("(s) running digest is the linux/arm64 manifest digest -> proceeds, says so",
+            [mkpod(pinned_img, image_id=DIG_ARM)], False,
+            must=("recorded platform linux/arm64 digest",))
+    for n, att in enumerate((DIG_ATT1, DIG_ATT2), 1):
+        pin_arm(f"(t{n}) running digest is build attestation {n} -> VOID naming it as an "
+                f"attestation, not as unfamiliar",
+                [mkpod(pinned_img, image_id=att)], True,
+                must=(att, "ATTESTATION", "provenance/SBOM", "not a runnable image"))
+    pin_arm("(u) the pinned version has NO recorded digest -> VOID (no fallback to tag-only), "
+            "naming the file to edit",
+            [mkpod(pinned_img, image_id=DIG_A)], True,
+            must=(f"no digest is recorded for rest-dynamic-controller {pin}",
+                  "rdc-image-digests.yaml"), digests={})
+    pin_arm("(v) a digest recorded for ANOTHER version does not verify this pin -> VOID",
+            [mkpod(pinned_img, image_id=DIG_A)], True, must=("no digest is recorded",),
+            digests={"0.0.1": table[pin]})
+    real = load_rdc_digests()
+    pin_arm("(w) the REAL recorded data: the pinned version's own index digest -> proceeds",
+            [mkpod(pinned_img, image_id=real[pin]["index"] if pin in real else DIG_A)],
+            pin not in real, must=("no digest is recorded",) if pin not in real else (),
+            digests=real)
+    ok = pin in real
+    print(f"  [{'ok' if ok else 'FAIL'}] (x) the pin {pin} HAS a record in "
+          f"{os.path.relpath(DIGESTS_FILE, ROOT)} (a pin bump without the data edit fails here, "
+          f"in CI, not in a credential window)")
+    fails += [] if ok else ["pin has no recorded digest"]
+    want_real = {"1.8.3": ("sha256:66581ecb2ef2f8472074142c1e1dfa5b46c83825b38aacfe59895c9e506e55ea",
+                           "sha256:e08fc8945de007e14b8caaec07c41175ab0dfd9e617ec0cdf421bff9290ab8f4",
+                           "sha256:b58e9e1b25dbb82361f1956b12a391565259a01564e76a66c65280da045ed92c",
+                           ("sha256:a67086f15ffc1a9bcb91f03ef738939a6c87547f2cf13aae36a8a39f0e7acb06",
+                            "sha256:ba38c085c2858e28f1c69761a01684861c681f05ad1f0da45d771214caa7841f")),
+                 "1.10.0": ("sha256:065dc5d35e02c6028fafb9e06f2ecf490b2fa9a5fcbe28321ab5ca37ac69eaff",
+                            "sha256:46603ca591e7e4ed2fc727536f6d9e480786d6c4bb60b9a1b2fe41fd4bf1771b",
+                            "sha256:78997b98bd61538a4d2ac1a6ec22090e7c7e5fede36e5c4051a540dddf47a492",
+                            ())}
+    # An independent second copy of what was pulled from the registry on 2026-12-07 (two parties):
+    # a typo in the data file fails here. It is a regression check for those two versions, not a
+    # source of truth; new versions are a data edit only.
+    got_real = {v: (real[v]["index"], real[v]["platforms"].get("linux/amd64"),
+                    real[v]["platforms"].get("linux/arm64"), tuple(real[v]["attestations"]))
+                if v in real else None for v in want_real}
+    ok = got_real == want_real
+    print(f"  [{'ok' if ok else 'FAIL'}] (y) recorded 1.8.3 and 1.10.0 digests equal the values "
+          f"pulled from the registry on 2026-12-07")
+    fails += [] if ok else ["recorded digests differ from the pulled values"]
+
+    def loader_arm(label, body, want):
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as fh:
+            fh.write(body)
+        try:
+            load_rdc_digests(fh.name)
+            msg = ""
+        except Void as e:
+            msg = str(e)
+        finally:
+            os.unlink(fh.name)
+        ok = bool(msg) and want in msg
+        print(f"  [{'ok' if ok else 'FAIL'}] {label}\n      -> {msg or 'ACCEPTED (wrong)'}")
+        if not ok:
+            fails.append(label)
+
+    hdr = f"repository: {cc.RDC_IMAGE_REPO}\nversions:\n  \"9.9.9\":\n"
+    loader_arm("(z1) loader refuses an attestation digest also recorded as a platform",
+               hdr + f"    index: {DIG_A}\n    platforms: {{linux/amd64: {DIG_ATT1}}}\n"
+               f"    attestations: [{DIG_ATT1}]\n", "recorded as both")
+    loader_arm("(z2) loader refuses a digest that is not sha256:<64 hex>",
+               hdr + "    index: sha256:abc\n", "not a sha256:<64 hex> digest")
+    loader_arm("(z3) loader refuses a file for another repository (the oasgen-provider image)",
+               f"repository: ghcr.io/krateo-platformops/oasgen-provider\nversions: {{}}\n",
+               "must name repository")
+    loader_arm("(z4) loader refuses a record with no index",
+               hdr + f"    platforms: {{linux/amd64: {DIG_AMD}}}\n", "not a sha256:<64 hex> digest")
     tag_forms = [
         ("repo:tag", "repo:1.8.3", ("repo", "1.8.3", None)),
         ("repo@sha256", f"repo@{DIG_A}", ("repo", None, DIG_A)),
@@ -835,7 +1016,7 @@ def self_test():
                    "%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                "message": go_prune_message(expected["Registry"])[1]}]
     fk = FakeKube(raw_ev, [pod], [refusal_kaas])
-    rep = live(fk, "ns", 3600, ["Kaas", "Registry"], expected, n_total)
+    rep = live(fk, "ns", 3600, ["Kaas", "Registry"], expected, n_total, digests=table)
     rows = {r["kind"]: r["verdict"] for r in rep["rows"]}
     ok = rows == {"Kaas": V_VOID_REFUSED, "Registry": V_MATCH} and \
         rep["controls"]["events_listed"] == 2 and rep["controls"]["rejections"] == 1
