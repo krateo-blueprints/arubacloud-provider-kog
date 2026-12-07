@@ -8,18 +8,18 @@ timestamp: 2026-12-05T00:00:00Z
 
 # The oasgen-provider pin, and the path forward
 
-The pinned version lives in one place: `PIN="${OASGEN_VERSION:-0.84.0}"` in
+The pinned version lives in one place: `PIN="${OASGEN_VERSION:-1.8.3}"` in
 `scripts/pin_verify.sh`. Nothing else in the repo names a version, so this document is the only
 record of *why* that number is what it is and what it moves to next.
 
-**Current pin: `0.84.0`.** Moved there on 2026-11-18 on three measured axes.
+**Current pin: `1.8.3`.** Moved there on 2026-12-07 (step two, #197). The pin before it was 0.84.0, which had been set on 2026-11-18 on three measured axes.
 
 ## The two steps
 
 | step | target | status |
 |---|---|---|
 | one | `0.86.0` | not yet run |
-| two | `1.8.3` | re-targeted from `1.8.2` on 2026-12-05 |
+| two | `1.8.3` | **done / current** since 2026-12-07 (re-targeted from `1.8.2` on 2026-12-05) |
 
 Step two was `1.8.2` until 2026-12-05. **The reasoning that kept it there was wrong and is
 retracted here rather than quietly replaced:** the argument was "1.8.3 does not resolve #1093, so

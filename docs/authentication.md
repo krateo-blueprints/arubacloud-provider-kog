@@ -335,7 +335,7 @@ routinely shipped to an aggregator that nothing has told about this, and the tok
 are valid for an hour from the moment they are printed.
 
 [oasgen#166](https://github.com/krateo-platformops/oasgen-provider/pull/166) redacts
-credential headers; it is first tagged in **0.26.1**, and the pin is now 0.84.0, so
+credential headers; it is first tagged in **0.26.1**, and the pin is now 1.8.3, so
 anything validated by CI is safe. The exposure is real for anyone running these
 samples on an older provider:
 

@@ -200,7 +200,7 @@ patched OAS, every `requestFieldMapping.inPath` against the path parameters, eve
 ## Compatibility
 
 These manifests require **oasgen-provider >= 0.36.0**. That is the FLOOR, not the pin:
-the pin is **0.84.0** and is what CI validates (see [Usage](usage.md#prerequisites)). The
+the pin is **1.8.3** and is what CI validates (see [Usage](usage.md#prerequisites)). The
 two were the same number when this section was written and have not been since; keeping
 them distinct matters because the floor explains what cannot be lowered, while the pin is
 what the evidence was gathered on. It is no longer a fork:

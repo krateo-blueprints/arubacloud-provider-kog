@@ -19,7 +19,7 @@
 #   KEEP=1 scripts/pin_verify.sh     # leave the cluster up (you then own deleting it)
 set -uo pipefail
 
-PIN="${OASGEN_VERSION:-0.84.0}"              # 0.84.0 is the PIN; 0.36.0 is the FLOOR.
+PIN="${OASGEN_VERSION:-1.8.3}"              # 1.8.3 is the PIN; 0.36.0 is the FLOOR.
                                              # It SKIPS 0.66.0, 0.53.0 and 0.54.0, all measured.
                                              # 0.66.0: #664 fixes our two no-create kinds and
                                              # introduces a WRITE LOOP on them -- the create

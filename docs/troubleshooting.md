@@ -33,7 +33,7 @@ Common causes:
 - **No `authentication` block in the generated `<Kind>Configuration`.** On the 7
   providers whose spec declares an `apiKey` scheme this means oasgen is older than
   **0.19.0** — earlier versions skipped that scheme silently. Upgrade the provider
-  (the pin is 0.84.0). See [authentication](authentication.md).
+  (the pin is 1.8.3). See [authentication](authentication.md).
 
 ## A resource CR gets `401 Unauthorized`
 
@@ -114,7 +114,7 @@ is never released. Nothing in the logs points at the version.
 kubectl get deploy -n krateo-system -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.spec.template.spec.containers[0].image}{"\n"}{end}' | grep rest-dynamic-controller
 ```
 
-If it is below 0.84.0, upgrade the provider chart to **0.84.0** — the RDC tag is
+If it is below 1.8.3, upgrade the provider chart to **1.8.3** — the RDC tag is
 derived from the chart's `appVersion`, so on the monorepo charts the pair does not drift
 **unless `rdc.image.tag` has been set explicitly, which overrides the derivation**. This
 paragraph previously said there was "nothing to override", which was wrong: if a
