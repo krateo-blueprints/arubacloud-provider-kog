@@ -224,7 +224,19 @@ jobs:
         # Same two lines as the `static validation` job, on purpose.
         run: pip install --quiet pyyaml
 
+      # BOUNDED RETRY OF THE CLUSTER BRING-UP ONLY (3 attempts, 15s then 30s backoff).
+      # helm/kind-action has no retry input, and its first act is a curl of the kind
+      # binary from the network; a transient TLS EOF there failed the required check
+      # on a commit that had passed minutes earlier, and the diagnostics step then
+      # printed a wall of "localhost:8080 refused" that looks like a broken change.
+      # The action is retried by chaining steps on `outcome` (continue-on-error keeps
+      # a failed attempt from failing the job; `outcome` is the pre-override result).
+      # Attempt 3 has NO continue-on-error, so a third failure fails the job.
+      # NOTHING AFTER "Report which kind attempt succeeded" is retried: assertions
+      # failing is information, a network pull failing is not.
       - name: Create kind cluster
+        id: kind1
+        continue-on-error: true
         uses: helm/kind-action@v1
         with:
           cluster_name: aruba-ci
@@ -249,6 +261,59 @@ jobs:
           # additionalStatusFields entry actually regenerating an existing CRD, which
           # is what makes our status.error append take effect).
           node_image: kindest/node:v1.36.4
+
+      - name: Back off 15s before kind attempt 2
+        if: steps.kind1.outcome == 'failure'
+        # Remove whatever the failed attempt left behind: kind-action fails on an
+        # existing cluster name. `kind` may not exist at all if the failure was the
+        # download itself, so this must not fail the step.
+        run: |
+          echo "::warning::kind attempt 1 of 3 failed; retrying in 15s"
+          kind delete cluster --name aruba-ci || true
+          sleep 15
+
+      - name: Create kind cluster (attempt 2 of 3)
+        id: kind2
+        if: steps.kind1.outcome == 'failure'
+        continue-on-error: true
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: aruba-ci
+          node_image: kindest/node:v1.36.4   # same as attempt 1; keep in step
+
+      - name: Back off 30s before kind attempt 3
+        if: steps.kind1.outcome == 'failure' && steps.kind2.outcome == 'failure'
+        # Remove whatever the failed attempt left behind: kind-action fails on an
+        # existing cluster name. `kind` may not exist at all if the failure was the
+        # download itself, so this must not fail the step.
+        run: |
+          echo "::warning::kind attempt 2 of 3 failed; retrying in 30s"
+          kind delete cluster --name aruba-ci || true
+          sleep 30
+
+      - name: Create kind cluster (attempt 3 of 3)
+        id: kind3
+        if: steps.kind1.outcome == 'failure' && steps.kind2.outcome == 'failure'
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: aruba-ci
+          node_image: kindest/node:v1.36.4   # same as attempt 1; keep in step
+
+      - name: Report which kind attempt succeeded
+        env:
+          K1: ${{ steps.kind1.outcome }}
+          K2: ${{ steps.kind2.outcome }}
+          K3: ${{ steps.kind3.outcome }}
+        run: |
+          if [ "$K1" = success ]; then
+            echo "kind cluster up on attempt 1 of 3"
+          elif [ "$K2" = success ]; then
+            echo "::warning::kind cluster came up on attempt 2 of 3 (attempt 1 failed; a transient network flake, not a change under test)"
+          elif [ "$K3" = success ]; then
+            echo "::warning::kind cluster came up on attempt 3 of 3 (attempts 1 and 2 failed)"
+          else
+            echo "::error::no kind attempt succeeded (K1=$K1 K2=$K2 K3=$K3)"; exit 1
+          fi
 
       - name: Install Helm
         uses: azure/setup-helm@v5
