@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """#201: does the PINNED controller prune the update body, for MANY kinds on ONE cluster?
 
-    heavy.sh python3 prune_kinds.py up   REPO
+    heavy.sh python3 prune_kinds.py up   REPO [Kind,Kind]            # default: every kind
     heavy.sh python3 prune_kinds.py run  REPO OUTDIR [Kind,Kind]   # default: every kind
     python3 prune_kinds.py finish REPO OUTDIR [Kind,Kind]          # re-run run's second half (kubectl only)
     heavy.sh python3 prune_kinds.py add  REPO Kind,Kind            # RestDefinitions for a late kind
@@ -58,7 +58,7 @@ def rd_name(t):
     return f"arubacloud-{t['prov']}-{t['rd']}"
 
 
-def up(repo):
+def up(repo, kinds=None):
     wf = open(f"{repo}/.github/workflows/validate.yaml").read()
     oasgen, node = pin(wf, "OASGEN_VERSION"), pin(wf, "KIND_NODE_IMAGE")
     print(f"pins: OASGEN_VERSION={oasgen} KIND_NODE_IMAGE={node}")
@@ -66,9 +66,10 @@ def up(repo):
     for name in ("oasgen-provider-crds", "oasgen-provider"):
         sh("helm", "--kube-context", CTX, "install", name, f"oci://ghcr.io/krateo-platformops/charts/{name}",
            "--version", oasgen, "--namespace", "krateo-system", "--create-namespace", "--wait", "--timeout", "5m")
-    for prov in sorted({t["prov"] for t in ALL}):
+    rows = select(kinds)
+    for prov in sorted({t["prov"] for t in rows}):
         sh(*K, "apply", "--server-side", "-n", "krateo-system", "-f", f"{repo}/configmaps/{CMS[prov]}.yaml")
-    for t in ALL:
+    for t in rows:
         apply_rd(repo, t)
 
 
@@ -241,8 +242,8 @@ def down():
 
 if __name__ == "__main__":
     a = sys.argv[1:]
-    if a[:1] == ["up"] and len(a) == 2:
-        up(a[1])
+    if a[:1] == ["up"] and len(a) in (2, 3):
+        up(a[1], a[2] if len(a) == 3 else None)
     elif a[:1] == ["run"] and len(a) in (3, 4):
         run(a[1], a[2], a[3] if len(a) == 4 else None)
     elif a[:1] == ["finish"] and len(a) in (3, 4):

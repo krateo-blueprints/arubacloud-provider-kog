@@ -1,0 +1,158 @@
+{
+ "apiVersion": "v1",
+ "kind": "List",
+ "items": [
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Restore",
+   "metadata": {
+    "name": "prune-restore",
+    "namespace": "default"
+   },
+   "spec": {
+    "projectId": "stub-project",
+    "configurationRef": {
+     "name": "restore-config",
+     "namespace": "default"
+    },
+    "backupId": "stub-backup",
+    "metadata": {
+     "name": "prune-restore",
+     "tags": [
+      "SENT-TAG-KEEP"
+     ],
+     "location": {
+      "value": "SENT-LOC-KEEP"
+     }
+    },
+    "properties": {
+     "destinationVolume": {
+      "uri": "SENT-DESTVOL-PRUNE"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "SecurityRule",
+   "metadata": {
+    "name": "prune-securityrule",
+    "namespace": "default"
+   },
+   "spec": {
+    "projectId": "stub-project",
+    "configurationRef": {
+     "name": "securityrule-config",
+     "namespace": "default"
+    },
+    "vpcId": "stub-vpc",
+    "securityGroupId": "stub-sg",
+    "metadata": {
+     "name": "prune-securityrule",
+     "tags": [
+      "SENT-TAG-KEEP"
+     ],
+     "location": {
+      "value": "SENT-LOC-KEEP"
+     }
+    },
+    "properties": {
+     "direction": "Ingress",
+     "protocol": "SENT-PROTOCOL-PRUNE",
+     "port": "SENT-PORT-PRUNE",
+     "target": {
+      "kind": "Ip",
+      "value": "SENT-TARGET-VALUE-PRUNE"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "VpnRoute",
+   "metadata": {
+    "name": "prune-vpnroute",
+    "namespace": "default"
+   },
+   "spec": {
+    "projectId": "stub-project",
+    "configurationRef": {
+     "name": "vpnroute-config",
+     "namespace": "default"
+    },
+    "vpnTunnelId": "stub-tunnel",
+    "metadata": {
+     "name": "prune-vpnroute",
+     "tags": [
+      "SENT-TAG-KEEP"
+     ],
+     "location": {
+      "value": "SENT-LOC-KEEP"
+     }
+    },
+    "properties": {
+     "cloudSubnet": "SENT-CLOUDSUBNET-PRUNE",
+     "onPremSubnet": "SENT-ONPREMSUBNET-PRUNE"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Image",
+   "metadata": {
+    "name": "prune-probe",
+    "namespace": "default"
+   },
+   "spec": {
+    "projectId": "stub-project",
+    "configurationRef": {
+     "name": "image-config",
+     "namespace": "default"
+    },
+    "metadata": {
+     "name": "prune-probe",
+     "location": {
+      "value": "SENT-LOC-KEEP"
+     }
+    },
+    "properties": {
+     "description": "SENT-DESC-KEEP",
+     "isDefault": true,
+     "icon": "SENT-ICON-KEEP",
+     "iconType": "SENT-ICONTYPE-KEEP",
+     "iconName": "SENT-ICONNAME-KEEP",
+     "iconSize": 4242,
+     "allowsCustomScript": true,
+     "bootable": true,
+     "os": {
+      "type": "SENT-OS-TYPE-PRUNE",
+      "username": "SENT-OS-USER-PRUNE",
+      "version": "SENT-OS-VER-PRUNE"
+     },
+     "sha": "SENT-SHA-PRUNE",
+     "source": {
+      "type": "Volume",
+      "value": "SENT-SRC-PRUNE"
+     },
+     "cpu": {
+      "min": 11,
+      "max": 12
+     },
+     "ram": {
+      "min": 21,
+      "max": 22
+     },
+     "hd": {
+      "min": 31,
+      "max": 32
+     },
+     "users": [
+      {
+       "username": "SENT-USER-PRUNE"
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

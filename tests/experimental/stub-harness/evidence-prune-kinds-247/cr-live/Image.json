@@ -1,0 +1,107 @@
+{
+    "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+    "kind": "Image",
+    "metadata": {
+        "annotations": {
+            "krateo.io/applied-spec-digest": "{\"configurationRef\":\"07b2c19eb245\",\"metadata\":\"f6e8a5b1fa73\",\"projectId\":\"69c23bc1845c\",\"properties\":\"fc7f06313207\",\"skipEcommerce\":\"fcbcf165908d\"}",
+            "krateo.io/external-create-pending": "2026-12-07T21:54:09Z",
+            "krateo.io/external-create-succeeded": "2026-12-07T21:54:09Z",
+            "krateo.io/prune-announced": "08a22ce686f10602",
+            "krateo.io/unmodelled-keys-reported": "gen=1;metadata=id,project,uri",
+            "kubectl.kubernetes.io/last-applied-configuration": "{\"apiVersion\":\"arubacloud.ogen.krateo.io/v1-0-0\",\"kind\":\"Image\",\"metadata\":{\"annotations\":{},\"name\":\"prune-probe\",\"namespace\":\"default\"},\"spec\":{\"configurationRef\":{\"name\":\"image-config\",\"namespace\":\"default\"},\"metadata\":{\"location\":{\"value\":\"SENT-LOC-KEEP\"},\"name\":\"prune-probe\"},\"projectId\":\"stub-project\",\"properties\":{\"allowsCustomScript\":true,\"bootable\":true,\"cpu\":{\"max\":12,\"min\":11},\"description\":\"SENT-DESC-KEEP\",\"hd\":{\"max\":32,\"min\":31},\"icon\":\"SENT-ICON-KEEP\",\"iconName\":\"SENT-ICONNAME-KEEP\",\"iconSize\":4242,\"iconType\":\"SENT-ICONTYPE-KEEP\",\"isDefault\":true,\"os\":{\"type\":\"SENT-OS-TYPE-PRUNE\",\"username\":\"SENT-OS-USER-PRUNE\",\"version\":\"SENT-OS-VER-PRUNE\"},\"ram\":{\"max\":22,\"min\":21},\"sha\":\"SENT-SHA-PRUNE\",\"source\":{\"type\":\"Volume\",\"value\":\"SENT-SRC-PRUNE\"},\"users\":[{\"username\":\"SENT-USER-PRUNE\"}]}}}\n"
+        },
+        "creationTimestamp": "2026-12-07T21:54:08Z",
+        "finalizers": [
+            "composition.krateo.io/finalizer"
+        ],
+        "generation": 1,
+        "labels": {
+            "krateo.io/oas-version": "v1-0-0"
+        },
+        "name": "prune-probe",
+        "namespace": "default",
+        "resourceVersion": "1481",
+        "uid": "9c5b92e5-f49d-45f1-83b7-0eb137ced2ac"
+    },
+    "spec": {
+        "configurationRef": {
+            "name": "image-config",
+            "namespace": "default"
+        },
+        "metadata": {
+            "location": {
+                "value": "SENT-LOC-KEEP"
+            },
+            "name": "prune-probe"
+        },
+        "projectId": "stub-project",
+        "properties": {
+            "allowsCustomScript": true,
+            "bootable": true,
+            "cpu": {
+                "max": 12,
+                "min": 11
+            },
+            "description": "SENT-DESC-KEEP",
+            "hd": {
+                "max": 32,
+                "min": 31
+            },
+            "icon": "SENT-ICON-KEEP",
+            "iconName": "SENT-ICONNAME-KEEP",
+            "iconSize": 4242,
+            "iconType": "SENT-ICONTYPE-KEEP",
+            "isDefault": true,
+            "os": {
+                "type": "SENT-OS-TYPE-PRUNE",
+                "username": "SENT-OS-USER-PRUNE",
+                "version": "SENT-OS-VER-PRUNE"
+            },
+            "ram": {
+                "max": 22,
+                "min": 21
+            },
+            "sha": "SENT-SHA-PRUNE",
+            "source": {
+                "type": "Volume",
+                "value": "SENT-SRC-PRUNE"
+            },
+            "users": [
+                {
+                    "username": "SENT-USER-PRUNE"
+                }
+            ]
+        },
+        "skipEcommerce": false
+    },
+    "status": {
+        "conditions": [
+            {
+                "lastTransitionTime": "2026-12-07T21:54:29Z",
+                "message": "",
+                "reason": "Available",
+                "status": "True",
+                "type": "Ready"
+            },
+            {
+                "lastTransitionTime": "2026-12-07T21:54:09Z",
+                "message": "",
+                "reason": "ReconcileSuccess",
+                "status": "True",
+                "type": "Synced"
+            },
+            {
+                "lastTransitionTime": "2026-12-07T21:54:24Z",
+                "message": "",
+                "reason": "ResponseObtained",
+                "status": "True",
+                "type": "Observed"
+            }
+        ],
+        "metadata": {
+            "id": "img-a73b04b322",
+            "name": "prune-probe"
+        },
+        "observedGeneration": 1
+    }
+}

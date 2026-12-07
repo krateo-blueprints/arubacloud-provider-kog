@@ -59,8 +59,27 @@ def event_paths(events, name):
     return None
 
 
+def update_verb(spec, root=ROOT):
+    """'native' | 'delegated' | 'none' for the kind's update verb, read from its RestDefinition. A
+    delegated update (`updateApiRef`, a Snowplow RESTAction) never sends the native body, so a
+    reading from it would be vacuous: the caller reports NOT_APPLICABLE, not 'nothing pruned'."""
+    import yaml
+    with open(os.path.join(root, "restdefinitions", spec["prov"], spec["rd"] + ".yaml")) as fh:
+        res = yaml.safe_load(fh)["spec"]["resource"]
+    if "updateApiRef" in res:
+        return "delegated"
+    return "native" if any(v.get("action") == "update" for v in res.get("verbsDescription", [])) else "none"
+
+
 def judge(kind, spec, recs, expected, cr_live, events):
-    """-> dict verdict for one kind. spec is {'coll','spec'}; cr is built from it."""
+    """-> dict verdict for one kind. spec is {'coll','spec'}; cr is built from it. A spec that names
+    its RestDefinition (prov, rd) must have a NATIVE update verb, else NOT_APPLICABLE (distinct from
+    'measured, nothing pruned')."""
+    if "rd" in spec:
+        uv = update_verb(spec)
+        if uv != "native":
+            return {"kind": kind, "verdict": "NOT_APPLICABLE", "update_verb": uv,
+                    "head": f"update verb is {uv}: no native update body exists to measure"}
     pat = coll_re(spec["coll"])
     mine = [r for r in recs if pat.match(r["path"])]
     cr = {"spec": spec["spec"]}
@@ -79,6 +98,18 @@ def judge(kind, spec, recs, expected, cr_live, events):
     v["annotation"] = ann
     ep = event_paths(events, spec["spec"]["metadata"]["name"])
     v["event"] = None if ep is None else (ep.get("removed") if ep.get("parsed") else "UNPARSED")
+    v["update_verb"] = "native" if "rd" in spec else "n/a"
+    # ONE BIT read straight off the wire (no schema resolver involved): is the `properties` key in the
+    # first PUT body at all? ABSENT = never assembled; PRESENT = assembled, then thinned a layer down.
+    put0 = [r for r in mine if r["method"] in ("PUT", "PATCH")][0]["body"]
+    v["put_has_properties_key"] = "properties" in put0
+    # every UpdateBody* status condition the live CR carries, VERBATIM ([] at the 1.8.3 pin: none exist)
+    v["update_body_conditions"] = [c for c in ((cr_live or {}).get("status") or {}).get("conditions", [])
+                                   if str(c.get("type", "")).startswith("UpdateBody")]
+    # what the body really lost: in the POST (visible to the instrument), absent from the PUT
+    v["dropped"] = [r[0] for r in rows if r[2] == "PRESENT" and r[3] == "ABSENT"]
+    named = v["event"] if isinstance(v["event"], list) else []
+    v["unannounced"] = [p for p in v["dropped"] if not any(under(p, pc.norm_path(n)) for n in named)]
     return v
 
 
@@ -102,8 +133,12 @@ def run(out, only=None):
 def show(vs):
     for v in vs:
         print(f"== {v['kind']}: {v['verdict']}  ({v['head']})")
-        if v["verdict"] == "VOID":
+        if v["verdict"] in ("VOID", "NOT_APPLICABLE"):
             continue
+        print(f"   update verb: {v['update_verb']}; dropped from the PUT (in the POST, absent from the PUT): {v['dropped']}")
+        print(f"   PUT body carries a `properties` key: {v['put_has_properties_key']}  | UpdateBody* conditions on the CR: "
+              f"{json.dumps(v['update_body_conditions']) if v['update_body_conditions'] else 'none'}")
+        print(f"   NOT named by the Event (the announcement under-reports): {v['unannounced'] or 'none'}")
         print(f"   census {v['census']}")
         print(f"   per census path: {v['states']}")
         print(f"   non-census leaves not PRESENT in PUT: {v['non_census_absent'] or 'none'}")
@@ -146,28 +181,66 @@ def self_test():
     arm("vpcPeerings does not claim vpcPeeringRoutes requests",
         not peer.match("/projects/p/providers/Aruba.Network/vpcs/v/vpcPeerings/g/vpcPeeringRoutes"))
     print("self-test: the committed evidence, if present")
+    K246 = ["Backup", "BlockStorage", "Snapshot", "KaasBackup", "Registry", "SecurityGroup", "Subnet",
+            "VpcPeering", "VpcPeeringRoute", "VpnTunnel", "Kaas"]
+    K247 = ["Restore", "SecurityRule", "VpnRoute"]
+
+    def anchored(v):
+        """The wire-anchored CENSUS (typed in prune_capture.py, NOT derived) equals what the PUT lost:
+        every CENSUS path PRUNED, nothing else dropped. The derivation is a third party here."""
+        cen = list(pc.CENSUS.get(v["kind"], ()))
+        return (cen == sorted(cen) and v["census"] == cen
+                and all(census_state(v["rows"], c)[0] == "PRUNED" for c in cen)
+                and all(any(under(d, c) for c in cen) for d in v["dropped"])
+                and not v["non_census_absent"])
     ev = os.path.join(HERE, "evidence-prune-kinds")
     if os.path.exists(os.path.join(ev, "requests.jsonl")):
-        code, vs = run(ev)
-        arm("evidence: every one of the 11 kinds has a non-VOID verdict", code != 2 and len(vs) == len(TABLE))
+        code, vs = run(ev, K246)
+        arm("evidence #246: every one of the 11 kinds has a non-VOID verdict", code != 2 and len(vs) == len(K246))
         by = {v["kind"]: v for v in vs}
-        arm("evidence: 9 kinds AGREE with the census, exactly the census paths absent from the PUT",
-            sorted(k for k, v in by.items() if v["verdict"] == "AGREES") ==
-            sorted(set(by) - {"VpcPeering", "VpcPeeringRoute"}))
-        arm("evidence: VpcPeering and VpcPeeringRoute lose their WHOLE properties section (census names only metadata.location)",
-            by["VpcPeering"]["non_census_absent"] == ["properties.remoteVpc.uri"]
-            and sorted(by["VpcPeeringRoute"]["non_census_absent"]) == ["properties.billingPlan.billingPeriod",
-                "properties.localNetworkAddress", "properties.remoteNetworkAddress"]
-            and all(v["non_census_absent_in_post"] == v["non_census_absent"] for v in (by["VpcPeering"], by["VpcPeeringRoute"])))
-        arm("evidence: every kind carries the krateo.io/prune-announced annotation and an UpdateBodyPruned Event naming the census paths",
-            all(v["annotation"] and v["event"] == v["census"] for v in vs))
-        arm("evidence: the Kaas create POST carries the client secret only in redacted form",
+        arm("evidence #246: all 11 kinds AGREE with the corrected census (9 unchanged, VpcPeering and VpcPeeringRoute "
+            "now carry their lost properties leaves)", all(v["verdict"] == "AGREES" for v in vs))
+        arm("evidence #246: the typed CENSUS equals what the PUT lost, for every kind (anchored to the wire, not the derivation)",
+            all(anchored(v) for v in vs))
+        arm("evidence #246: the wire bit -- the PUT carries NO `properties` key for VpcPeering/VpcPeeringRoute, and does for Subnet/Kaas",
+            by["VpcPeering"]["put_has_properties_key"] is False and by["VpcPeeringRoute"]["put_has_properties_key"] is False
+            and by["Subnet"]["put_has_properties_key"] is True and by["Kaas"]["put_has_properties_key"] is True)
+        arm("evidence #246: VpcPeering and VpcPeeringRoute lose their WHOLE properties section, all present in the POST",
+            by["VpcPeering"]["unannounced"] == ["properties.remoteVpc.uri"]
+            and sorted(by["VpcPeeringRoute"]["unannounced"]) == ["properties.billingPlan.billingPeriod",
+                "properties.localNetworkAddress", "properties.remoteNetworkAddress"])
+        arm("evidence #246: every kind carries the krateo.io/prune-announced annotation; the Event names every census path "
+            "for the 9 whole-agreeing kinds and UNDER-REPORTS for the two whole-section kinds",
+            all(v["annotation"] for v in vs)
+            and all(v["event"] == v["census"] for v in vs if v["kind"] not in ("VpcPeering", "VpcPeeringRoute"))
+            and all(v["event"] == ["metadata.location"] for v in (by["VpcPeering"], by["VpcPeeringRoute"])))
+        arm("evidence #246: the Kaas create POST carries the client secret only in redacted form",
             all(isinstance(r["body"]["properties"]["identity"]["clientSecret"], str)
                 and r["body"]["properties"]["identity"]["clientSecret"].startswith("<redacted:")
                 for r in capture.load(os.path.join(ev, "requests.jsonl"))
                 if r["method"] == "POST" and r["path"].endswith("/Aruba.Container/kaas")))
-        arm("evidence: every kind's census list equals the derived one",
+        arm("evidence #246: every kind's census list equals the derived one",
             all(v["census"] == pc.derive_expected()[v["kind"]] for v in vs))
+    ev = os.path.join(HERE, "evidence-prune-kinds-247")
+    if os.path.exists(os.path.join(ev, "requests.jsonl")):
+        code, vs = run(ev, K247)
+        by = {v["kind"]: v for v in vs}
+        arm("evidence #247: Restore, SecurityRule and VpnRoute each have a non-VOID verdict, update verb NATIVE",
+            code != 2 and len(vs) == 3 and all(v["update_verb"] == "native" for v in vs))
+        arm("evidence #247: all three AGREE with the wire-anchored census (SecurityRule/VpnRoute) or the recorded wire clean (Restore)",
+            all(v["verdict"] == "AGREES" and anchored(v) for v in vs))
+        arm("evidence #247: SecurityRule and VpnRoute lose their WHOLE properties section (every leaf in the POST, `properties` key absent from the PUT)",
+            all(by[k]["dropped"] and by[k]["put_has_properties_key"] is False
+                and all(d.startswith("properties.") for d in by[k]["dropped"]) for k in ("SecurityRule", "VpnRoute")))
+        arm("evidence #247: Restore's PUT carries `properties` INTACT (key present, leaf PRESENT, nothing dropped): a measured clean, not a blind one",
+            by["Restore"]["put_has_properties_key"] is True and by["Restore"]["dropped"] == []
+            and "Restore" in pc.WIRE_CLEAN and "Restore" not in pc.CENSUS)
+        arm("evidence #247: SecurityRule and VpnRoute are announced NOWHERE (no Event, no annotation, no UpdateBody* condition) while the CR reads Ready/Synced",
+            all(by[k]["event"] is None and by[k]["annotation"] is None and by[k]["update_body_conditions"] == []
+                and by[k]["unannounced"] == by[k]["dropped"] for k in ("SecurityRule", "VpnRoute")))
+        arm("evidence #247: the instrument sees an Event when one exists (Image, the positive control, announced its 8 paths)",
+            any(e.get("reason") == "UpdateBodyPruned" and e["involvedObject"]["kind"] == "Image"
+                for e in json.load(open(os.path.join(ev, "events.json")))["items"]))
     print(f"self-test: {'FAILED ' + str(fails) if fails else 'all arms ok'}")
     return 1 if fails else 0
 

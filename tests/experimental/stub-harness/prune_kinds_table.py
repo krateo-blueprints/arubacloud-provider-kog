@@ -108,6 +108,34 @@ TABLE = [
               "properties": {"localNetworkAddress": "SENT-LOCAL-NET-KEEP",
                              "remoteNetworkAddress": "SENT-REMOTE-NET-KEEP",
                              "billingPlan": {"billingPeriod": "SENT-BPLAN-KEEP"}}}},
+    # #247: three kinds whose derived path list was EMPTY (absent from the census and every MATCH line).
+    # MEASURED: SecurityRule and VpnRoute omit `properties` from the update schema and lose the whole
+    # section (*-PRUNE leaves). Restore is the OTHER shape (key present, no sub-properties) and its PUT
+    # carries the section intact: its leaf is named *-PRUNE because a schema reading predicted a loss,
+    # and it stayed PRESENT -- a measured clean, kept in the table as the control that refuted it.
+    {"kind": "Restore", "prov": "storage", "rd": "restore", "cfg": "restore",
+     "coll": "/projects/{p}/providers/Aruba.Storage/backups/{b}/restores",
+     "parents": {"backupId": "stub-backup"},
+     "drift": {"metadata.tags": ["STUB-DRIFTED-TAG"]},
+     "spec": {"metadata": meta("Restore"),
+              "properties": {"destinationVolume": {"uri": "SENT-DESTVOL-PRUNE"}}}},
+    {"kind": "SecurityRule", "prov": "network", "rd": "securityrule", "cfg": "securityrule",
+     "coll": "/projects/{p}/providers/Aruba.Network/vpcs/{v}/securityGroups/{g}/securityRules",
+     "parents": {"vpcId": "stub-vpc", "securityGroupId": "stub-sg"},
+     "drift": {"metadata.tags": ["STUB-DRIFTED-TAG"]},
+     "spec": {"metadata": meta("SecurityRule"),
+              "properties": {"direction": "Ingress",     # CRD enum (Ingress|Egress): not a free sentinel
+                             "protocol": "SENT-PROTOCOL-PRUNE",
+                             "port": "SENT-PORT-PRUNE",
+                             "target": {"kind": "Ip",     # CRD enum (Ip|SecurityGroup)
+                                        "value": "SENT-TARGET-VALUE-PRUNE"}}}},
+    {"kind": "VpnRoute", "prov": "network", "rd": "vpnroute", "cfg": "vpnroute",
+     "coll": "/projects/{p}/providers/Aruba.Network/vpnTunnels/{t}/vpnRoutes",
+     "parents": {"vpnTunnelId": "stub-tunnel"},
+     "drift": {"metadata.tags": ["STUB-DRIFTED-TAG"]},
+     "spec": {"metadata": meta("VpnRoute"),
+              "properties": {"cloudSubnet": "SENT-CLOUDSUBNET-PRUNE",
+                             "onPremSubnet": "SENT-ONPREMSUBNET-PRUNE"}}},
     {"kind": "VpnTunnel", "prov": "network", "rd": "vpntunnel", "cfg": "vpntunnel",
      "coll": "/projects/{p}/providers/Aruba.Network/vpnTunnels",
      "parents": {},
