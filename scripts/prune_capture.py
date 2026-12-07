@@ -940,16 +940,38 @@ def self_test():
                  "1.10.0": ("sha256:065dc5d35e02c6028fafb9e06f2ecf490b2fa9a5fcbe28321ab5ca37ac69eaff",
                             "sha256:46603ca591e7e4ed2fc727536f6d9e480786d6c4bb60b9a1b2fe41fd4bf1771b",
                             "sha256:78997b98bd61538a4d2ac1a6ec22090e7c7e5fede36e5c4051a540dddf47a492",
-                            ())}
-    # An independent second copy of what was pulled from the registry on 2026-12-07 (two parties):
-    # a typo in the data file fails here. It is a regression check for those two versions, not a
-    # source of truth; new versions are a data edit only.
+                            ("sha256:5c2b538d04b1388226f8e8f4363023b1e57cbf04bd07fd6ae5a9c00c38a26b37",
+                             "sha256:c24ba3f88588070b187cbe319ffd513141c67939b7fe688e18f49d08e8bac22f")),
+                 "1.11.0": ("sha256:8ca52ad9d17d503991791af16bd78cf694718d8ce2d44afc6298f10c8e4eef25",
+                            "sha256:da4e94d5593f83e9cced79365287ff322edcebf96f416e19a20e71f03a74ba7c",
+                            "sha256:8954aceb3a2b225db4682fa12d2d05e6702fc999357368b1244eeaaa05e456f0",
+                            ("sha256:471e0cf651d0a7d7cb770306157863c20fd035bf01361df786d0a024b0a4f03a",
+                             "sha256:7a89f693c4a15655f2c449b0e303fc5c26fa3e38399e5037d648cabd26f3aa21"))}
+    # An independent second copy of what was pulled from the registry on 2026-12-07: a typo in the
+    # data file fails here. A regression check for these versions, not a source of truth; a new
+    # version is a data edit plus one entry here.
+    #
+    # PROVENANCE IS NOT UNIFORM, and the difference is deliberate rather than an oversight:
+    #   1.8.3, 1.10.0 (index + platforms), 1.11.0 (all)  -- TWO parties pulled them independently
+    #                                                       and every value matched.
+    #   1.10.0 attestations                              -- ONE party. They were absent from the
+    #                                                       file until 2026-12-07 and were added so
+    #                                                       that a 1.10.0 attestation VOIDs as an
+    #                                                       ATTESTATION rather than as merely
+    #                                                       unrecognised. Nobody has confirmed them
+    #                                                       against a second pull. They are no
+    #                                                       weaker as an EXCLUSION -- a wrong value
+    #                                                       here cannot admit bad bytes, only fail
+    #                                                       to name them -- which is why one party
+    #                                                       was judged sufficient for these two and
+    #                                                       would NOT be for an index or platform
+    #                                                       digest, where a wrong value ADMITS.
     got_real = {v: (real[v]["index"], real[v]["platforms"].get("linux/amd64"),
                     real[v]["platforms"].get("linux/arm64"), tuple(real[v]["attestations"]))
                 if v in real else None for v in want_real}
     ok = got_real == want_real
-    print(f"  [{'ok' if ok else 'FAIL'}] (y) recorded 1.8.3 and 1.10.0 digests equal the values "
-          f"pulled from the registry on 2026-12-07")
+    print(f"  [{'ok' if ok else 'FAIL'}] (y) recorded 1.8.3, 1.10.0 and 1.11.0 digests equal the "
+          f"values pulled from the registry on 2026-12-07 (1.10.0's attestations: one party only)")
     fails += [] if ok else ["recorded digests differ from the pulled values"]
 
     def loader_arm(label, body, want):
