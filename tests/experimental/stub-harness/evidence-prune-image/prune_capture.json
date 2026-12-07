@@ -1,0 +1,48 @@
+{
+ "rows": [
+  {
+   "kind": "Image",
+   "expected": [
+    "properties.bootable",
+    "properties.cpu",
+    "properties.hd",
+    "properties.os",
+    "properties.ram",
+    "properties.sha",
+    "properties.source",
+    "properties.users"
+   ],
+   "events": 1,
+   "announced": [
+    "properties.bootable",
+    "properties.cpu",
+    "properties.hd",
+    "properties.os",
+    "properties.ram",
+    "properties.sha",
+    "properties.source",
+    "properties.users"
+   ],
+   "unexpected": [],
+   "missing": [],
+   "note": [],
+   "emptied": [],
+   "verdict": "MATCH"
+  }
+ ],
+ "controls": {
+  "events_listed": 77,
+  "events_ours": 1,
+  "events_in_window": 1,
+  "events_outside_window": 0,
+  "events_undated": 0,
+  "since_s": 3600,
+  "kinds_examined": 1,
+  "kinds_skipped": 35,
+  "rdc_measured": true,
+  "rdc_gaps": [],
+  "rejections": 0,
+  "rejections_exact": 0,
+  "rejections_loose": 0
+ }
+}

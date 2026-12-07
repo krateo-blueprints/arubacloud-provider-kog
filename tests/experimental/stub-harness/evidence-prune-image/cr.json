@@ -1,0 +1,58 @@
+{
+ "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+ "kind": "Image",
+ "metadata": {
+  "name": "prune-probe",
+  "namespace": "default"
+ },
+ "spec": {
+  "projectId": "stub-project",
+  "configurationRef": {
+   "name": "image-config",
+   "namespace": "default"
+  },
+  "metadata": {
+   "name": "prune-probe",
+   "location": {
+    "value": "SENT-LOC-KEEP"
+   }
+  },
+  "properties": {
+   "description": "SENT-DESC-KEEP",
+   "isDefault": true,
+   "icon": "SENT-ICON-KEEP",
+   "iconType": "SENT-ICONTYPE-KEEP",
+   "iconName": "SENT-ICONNAME-KEEP",
+   "iconSize": 4242,
+   "allowsCustomScript": true,
+   "bootable": true,
+   "os": {
+    "type": "SENT-OS-TYPE-PRUNE",
+    "username": "SENT-OS-USER-PRUNE",
+    "version": "SENT-OS-VER-PRUNE"
+   },
+   "sha": "SENT-SHA-PRUNE",
+   "source": {
+    "type": "Volume",
+    "value": "SENT-SRC-PRUNE"
+   },
+   "cpu": {
+    "min": 11,
+    "max": 12
+   },
+   "ram": {
+    "min": 21,
+    "max": 22
+   },
+   "hd": {
+    "min": 31,
+    "max": 32
+   },
+   "users": [
+    {
+     "username": "SENT-USER-PRUNE"
+    }
+   ]
+  }
+ }
+}
