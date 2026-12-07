@@ -84,6 +84,15 @@ PROSE_FORMS = {
 # says "the pin is **X**" in the present tense, and a stale one there is a live defect.
 HISTORICAL_DOC_FORMS = ("the-pin-is",)
 
+# Install snippets: `helm install|upgrade ... charts/oasgen-provider[-crds] ... --version X`.
+# The version sits on the chart line or within the next two (the same 3-line window
+# validate.py's verify_documented_pin uses). Both `--version X` and `--version=X` are read;
+# an indirection (`--version "$TO"`, `"${OASGEN_VERSION}"`) is counted but never compared,
+# because it cannot go stale. Historical docs are not scanned: release.md:364 quotes a
+# dated `helm show chart ... --version 0.84.0` transcript, which is evidence, not an install.
+INSTALL_CHART = re.compile(r"charts/oasgen-provider(?:-crds)?\b")
+INSTALL_VER = re.compile(r"--version(?:\s+|=)[\"']?(\$|" + V + r")")
+
 CORE_PROSE = re.compile(r"composition_rollup_probe\.sh` pins\s+" + V)
 NODE_LIT = re.compile(r"kindest/node:v(\d+\.\d+\.\d+)")
 
@@ -92,7 +101,7 @@ NODE_LIT = re.compile(r"kindest/node:v(\d+\.\d+\.\d+)")
 MINIMUMS = {
     "live-md-files": 20, "sh-files": 4, "workflow-files": 5,
     "oasgen-prose": 8, "node-image-literals": 3, "gke-minor": 1, "core-provider-prose": 1,
-    "shell-consumers": 4, "uses-refs": 10, "python-version": 3, "chart-placeholder": 3,
+    "install-version-literal": 6, "shell-consumers": 4, "uses-refs": 10, "python-version": 3, "chart-placeholder": 3,
 }
 
 
@@ -219,6 +228,28 @@ def run(root="."):
             if val != ref_val:
                 bad(rel, ln, f"[floor-disagreement] declares the {comp} floor {val} but "
                              f"{ref_rel}:{ref_ln} declares {ref_val}")
+
+    # --- install snippets: the chart --version must equal the pin --------------------------
+    n["install-version-indirect"] = 0   # informational: cannot go stale
+    for rel in md_live + sh + [w for w in _walk(root, (".yaml", ".yml"))
+                               if w.replace(os.sep, "/").startswith(".github/workflows/")]:
+        lines_ = _lines(root, rel)
+        for i, line in enumerate(lines_):
+            if not INSTALL_CHART.search(line):
+                continue
+            for j in range(i, min(i + 3, len(lines_))):
+                m = INSTALL_VER.search(lines_[j])
+                if not m:
+                    continue
+                if m.group(1) == "$":
+                    n["install-version-indirect"] += 1
+                else:
+                    n["install-version-literal"] += 1
+                    if m.group(2) != a["oasgen"]:
+                        bad(rel, j + 1, f"[install-version] installs the oasgen-provider chart at "
+                                        f"{m.group(2)} but OASGEN_VERSION in "
+                                        f".github/workflows/validate.yaml is {a['oasgen']}")
+                break
 
     # --- kind node image literals ----------------------------------------------------------
     for rel in md_live + sh:
@@ -455,6 +486,37 @@ def self_test(src):
             _edit(d, rel, old, new)
             out = expect("plant: " + label, EXIT_STALE, d, must=(loc,))
             shutil.rmtree(d)
+
+        # 2b. install-snippet `--version`: both spellings, on the continuation line and in a shell file
+        for label, rel, old, new, loc in [
+            ("install --version on a continuation line (README)", "README.md",
+             "  --version 1.8.3 --namespace krateo-system --create-namespace",
+             "  --version 0.83.1 --namespace krateo-system --create-namespace", "README.md:33:"),
+            ("install --version=X spelling (usage.md)", "docs/usage.md",
+             "  --version 1.8.3 --namespace krateo-system\n",
+             "  --version=0.83.1 --namespace krateo-system\n", "docs/usage.md:30:"),
+            ("install --version literal in a shell file (upgrade_axis.sh)", "scripts/upgrade_axis.sh",
+             '"oci://ghcr.io/krateo-platformops/charts/oasgen-provider" --version "$TO"',
+             '"oci://ghcr.io/krateo-platformops/charts/oasgen-provider" --version 0.83.1', "scripts/upgrade_axis.sh:117:"),
+        ]:
+            d = fresh("iv")
+            _edit(d, rel, old, new)
+            expect("plant: " + label, EXIT_STALE, d, must=(loc, "[install-version]"))
+            shutil.rmtree(d)
+        d = fresh("iv2")
+        _edit(d, "docs/release.md", "oasgen-provider --version 0.84.0", "oasgen-provider --version 0.1.0")
+        expect("history: a dated `helm show chart --version` transcript in release.md does not trip",
+               EXIT_OK, d)
+        shutil.rmtree(d)
+
+        d = fresh("iv3")
+        for f in _walk(d, (".md", ".sh")):
+            pth = os.path.join(d, f)
+            t = open(pth, encoding="utf-8", errors="replace").read()
+            open(pth, "w", encoding="utf-8").write(t.replace("--version", "--vers"))
+        expect("VOID: install-snippet class going dark (no --version seen) is not clean",
+               EXIT_VOID, d, must=("install-version-literal",))
+        shutil.rmtree(d)
 
         # 3. HISTORY must not trip it
         d = fresh("h1")
