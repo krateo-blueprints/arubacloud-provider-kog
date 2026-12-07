@@ -1,0 +1,50 @@
+# Authoritative image digests of ghcr.io/krateo-platformops/rest-dynamic-controller, per
+# version. DATA, not code: scripts/prune_capture.py reads it (check_image_pin) to compare the
+# digest the kubelet reports running against the published bytes. Adding a version is an
+# edit to this file only. The guard makes NO network call; this file is its offline authority.
+#
+# NOT the oasgen-provider image. docs/oasgen-pin-plan.md holds a digest of
+# ghcr.io/krateo-platformops/oasgen-provider, a DIFFERENT artifact. Never copy one in here.
+#
+# HOW EACH ENTRY WAS OBTAINED (re-verify, do not trust):
+#   1. anonymous token:
+#        curl -s "https://ghcr.io/token?scope=repository:krateo-platformops/rest-dynamic-controller:pull"
+#      -> {"token": "..."}   (send it as `Authorization: Bearer <token>`)
+#   2. the INDEX digest is the `Docker-Content-Digest` header of
+#        HEAD https://ghcr.io/v2/krateo-platformops/rest-dynamic-controller/manifests/<tag>
+#      sent with `Accept: application/vnd.oci.image.index.v1+json`.
+#   3. GET the same URL (same Accept): the body is the index. Each `manifests[]` entry has a
+#      `digest` and a `platform`. Entries with platform os/architecture `unknown/unknown`
+#      are BUILD ATTESTATIONS (provenance/SBOM): never a runnable image. linux/amd64 and
+#      linux/arm64 are the runnable per-platform manifests.
+#   Negative control: tag `0.0.0-nonexistent` returns no Docker-Content-Digest header.
+# Obtained 2026-12-07 by the upstream image maintainer, then re-pulled value by value by a
+# second party; every digest matched. A version with no `attestations:` key had none recorded
+# (not "none exist"): add them from step 3 when known.
+#
+# WHICH DIGEST THE KUBELET REPORTS. A normal multi-arch pull reports the INDEX digest in
+# status.containerStatuses[].imageID. An explicit-platform pull, or a mirror that flattened
+# the index, reports the per-platform manifest digest. The guard accepts `index` and every
+# `platforms` value, REJECTS every `attestations` value by name, and refuses anything else.
+#
+# SHAPE (validated on every load; a malformed or self-overlapping entry is a VOID, not a pass):
+#   versions:
+#     "<x.y.z>":
+#       index: sha256:<64 hex>
+#       platforms: {linux/amd64: sha256:<64 hex>, linux/arm64: sha256:<64 hex>}
+#       attestations: [sha256:<64 hex>, ...]     # optional; no digest may appear twice
+repository: ghcr.io/krateo-platformops/rest-dynamic-controller
+versions:
+  "1.8.3":
+    index: sha256:66581ecb2ef2f8472074142c1e1dfa5b46c83825b38aacfe59895c9e506e55ea
+    platforms:
+      linux/amd64: sha256:e08fc8945de007e14b8caaec07c41175ab0dfd9e617ec0cdf421bff9290ab8f4
+      linux/arm64: sha256:b58e9e1b25dbb82361f1956b12a391565259a01564e76a66c65280da045ed92c
+    attestations:
+      - sha256:a67086f15ffc1a9bcb91f03ef738939a6c87547f2cf13aae36a8a39f0e7acb06
+      - sha256:ba38c085c2858e28f1c69761a01684861c681f05ad1f0da45d771214caa7841f
+  "1.10.0":
+    index: sha256:065dc5d35e02c6028fafb9e06f2ecf490b2fa9a5fcbe28321ab5ca37ac69eaff
+    platforms:
+      linux/amd64: sha256:46603ca591e7e4ed2fc727536f6d9e480786d6c4bb60b9a1b2fe41fd4bf1771b
+      linux/arm64: sha256:78997b98bd61538a4d2ac1a6ec22090e7c7e5fede36e5c4051a540dddf47a492
