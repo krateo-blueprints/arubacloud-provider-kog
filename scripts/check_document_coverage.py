@@ -106,6 +106,7 @@ UNMEASURED = {
                       "vendored documents; --self-test is synthetic",
     "ga_cloudserver_observe.py": "live; mentions oasPath in prose only",
     "providers.py": "a data module; opens nothing",
+    "check_pins.py": "names 'openapi' only at :126, inside the tuple of directories its walk SKIPS; it reads validate.yaml, docs, scripts and pins.env, and opens no document",
     "check_numeric_claims.py": 'counts openapi/*.json by glob at :121 to verify document counts written in prose; opens no document, so there is nothing to measure. It Voids on an empty glob, so the count it checks is never vacuous.',
 }
 

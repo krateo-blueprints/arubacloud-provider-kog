@@ -133,6 +133,7 @@ def main():
     verify_composition_apiversion(errors)
     verify_documented_pin(errors)
     verify_pin_sources_agree(errors)
+    verify_pin_restatements(errors)
     verify_no_builtin_shadowing(errors)
     verify_restaction_filter_envelope(errors)
     verify_no_env_assignment_after_command(errors)
@@ -327,6 +328,29 @@ def verify_pin_sources_agree(errors):
         errors.append(f"{sh_path}: PIN defaults to {h.group(1)} but the workflow pins {pin}. "
                       f"CI would verify one version and pin_verify another, and the run that "
                       f"says 'the pin is good' would not be about the pin CI uses")
+
+
+def verify_pin_restatements(errors):
+    """Every restated version pin must match its authority (scripts/check_pins.py).
+
+    verify_pin_sources_agree/verify_documented_pin above cover the OASGEN pin in the workflow,
+    pin_verify.sh and the `--version` install lines. This runs the rest -- prose assertions,
+    the kind node image, the GKE minor, shell defaults, workflow `uses:`/python refs, chart
+    placeholders -- and treats a VOID (the instrument could not see its target) as an ERROR,
+    never as clean. Hooked here because validate.py is already a CI step; the standalone
+    script has its own --self-test.
+    """
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "check_pins", os.path.join(os.path.dirname(os.path.abspath(__file__)), "check_pins.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    try:
+        findings, _n, _a = mod.run(".")
+    except mod.Void as e:
+        errors.append(f"scripts/check_pins.py VOID (not clean): {e}")
+        return
+    errors.extend(f"STALE PIN {f}" for f in findings)
 
 
 def verify_documented_pin(errors):
