@@ -31,7 +31,9 @@ from prune_kinds_table import TABLE, coll_re  # noqa: E402
 from prune_image import SPEC as IMAGE_SPEC, pin  # noqa: E402
 from waits import wait_until  # noqa: E402
 
-CL = "kog-prune-kinds"
+# PRUNE_KINDS_CLUSTER / PRUNE_KINDS_OASGEN exist for the 1.8.3-vs-1.11.0 comparison (v1110_compare.py): two clusters
+# that must not collide, and a SUBJECT oasgen chart version. Unset, both are what they always were (the CI pin).
+CL = os.environ.get("PRUNE_KINDS_CLUSTER") or "kog-prune-kinds"
 CTX = f"kind-{CL}"
 K = ["kubectl", "--context", CTX]
 STUB_URL = "http://aruba-stub.aruba-stub.svc.cluster.local:8080"
@@ -61,6 +63,10 @@ def rd_name(t):
 def up(repo, kinds=None):
     wf = open(f"{repo}/.github/workflows/validate.yaml").read()
     oasgen, node = pin(wf, "OASGEN_VERSION"), pin(wf, "KIND_NODE_IMAGE")
+    subject = os.environ.get("PRUNE_KINDS_OASGEN")
+    if subject and subject != oasgen:
+        print(f"SUBJECT oasgen {subject} (NOT the pin {oasgen}: a measurement subject, not an adoption)")
+        oasgen = subject
     print(f"pins: OASGEN_VERSION={oasgen} KIND_NODE_IMAGE={node}")
     sh("kind", "create", "cluster", "--name", CL, "--image", node, "--wait", "120s")
     for name in ("oasgen-provider-crds", "oasgen-provider"):

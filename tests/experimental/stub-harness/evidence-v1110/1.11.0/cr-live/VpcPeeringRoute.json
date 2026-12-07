@@ -1,0 +1,88 @@
+{
+    "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+    "kind": "VpcPeeringRoute",
+    "metadata": {
+        "annotations": {
+            "krateo.io/applied-spec-digest": "{\"configurationRef\":\"78ded5d67393\",\"metadata\":\"4d114ab66591\",\"projectId\":\"69c23bc1845c\",\"properties\":\"4ad6e3faf628\",\"vpcId\":\"1180513e218d\",\"vpcPeeringId\":\"195699a50f3b\"}",
+            "krateo.io/external-create-pending": "2026-12-07T23:15:30Z",
+            "krateo.io/external-create-succeeded": "2026-12-07T23:15:30Z",
+            "krateo.io/prune-announced": "5d0cf0e211282298",
+            "krateo.io/unmodelled-keys-reported": "gen=1;metadata=id,project,uri",
+            "kubectl.kubernetes.io/last-applied-configuration": "{\"apiVersion\":\"arubacloud.ogen.krateo.io/v1-0-0\",\"kind\":\"VpcPeeringRoute\",\"metadata\":{\"annotations\":{},\"name\":\"prune-vpcpeeringroute\",\"namespace\":\"default\"},\"spec\":{\"configurationRef\":{\"name\":\"vpcpeeringroute-config\",\"namespace\":\"default\"},\"metadata\":{\"location\":{\"value\":\"SENT-LOC-KEEP\"},\"name\":\"prune-vpcpeeringroute\",\"tags\":[\"SENT-TAG-KEEP\"]},\"projectId\":\"stub-project\",\"properties\":{\"billingPlan\":{\"billingPeriod\":\"SENT-BPLAN-KEEP\"},\"localNetworkAddress\":\"SENT-LOCAL-NET-KEEP\",\"remoteNetworkAddress\":\"SENT-REMOTE-NET-KEEP\"},\"vpcId\":\"stub-vpc\",\"vpcPeeringId\":\"stub-peering\"}}\n"
+        },
+        "creationTimestamp": "2026-12-07T23:15:26Z",
+        "finalizers": [
+            "composition.krateo.io/finalizer"
+        ],
+        "generation": 1,
+        "labels": {
+            "krateo.io/oas-version": "v1-0-0"
+        },
+        "name": "prune-vpcpeeringroute",
+        "namespace": "default",
+        "resourceVersion": "2977",
+        "uid": "f82c4775-d5ce-4dc9-923b-115f56d1a58f"
+    },
+    "spec": {
+        "configurationRef": {
+            "name": "vpcpeeringroute-config",
+            "namespace": "default"
+        },
+        "metadata": {
+            "location": {
+                "value": "SENT-LOC-KEEP"
+            },
+            "name": "prune-vpcpeeringroute",
+            "tags": [
+                "SENT-TAG-KEEP"
+            ]
+        },
+        "projectId": "stub-project",
+        "properties": {
+            "billingPlan": {
+                "billingPeriod": "SENT-BPLAN-KEEP"
+            },
+            "localNetworkAddress": "SENT-LOCAL-NET-KEEP",
+            "remoteNetworkAddress": "SENT-REMOTE-NET-KEEP"
+        },
+        "vpcId": "stub-vpc",
+        "vpcPeeringId": "stub-peering"
+    },
+    "status": {
+        "conditions": [
+            {
+                "lastTransitionTime": "2026-12-07T23:15:52Z",
+                "message": "",
+                "reason": "Available",
+                "status": "True",
+                "type": "Ready"
+            },
+            {
+                "lastTransitionTime": "2026-12-07T23:15:30Z",
+                "message": "",
+                "reason": "ReconcileSuccess",
+                "status": "True",
+                "type": "Synced"
+            },
+            {
+                "lastTransitionTime": "2026-12-07T23:15:46Z",
+                "message": "",
+                "reason": "ResponseObtained",
+                "status": "True",
+                "type": "Observed"
+            },
+            {
+                "lastTransitionTime": "2026-12-07T23:15:46Z",
+                "message": "1 of 4 request-body paths were pruned from the last update because the update schema does not list them: metadata.location. They were not sent. That is intended if the omission is deliberate (for example a field the vendor masks on read). If they must be sent, give each an explicit inBody fieldMapping, list it in the update schema, or set spec.resource.pruneUpdateBody=false if the vendor accepts keys its document does not list",
+                "reason": "UpdateBodyPathsPruned",
+                "status": "False",
+                "type": "UpdateBodyComplete"
+            }
+        ],
+        "metadata": {
+            "id": "g-04903d5a8a",
+            "name": "prune-vpcpeeringroute"
+        },
+        "observedGeneration": 1
+    }
+}

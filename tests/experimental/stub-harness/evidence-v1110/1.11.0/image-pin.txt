@@ -1,0 +1,1 @@
+image pin OK: ghcr.io/krateo-platformops/rest-dynamic-controller:1.11.0 x15 == pin 1.11.0; running digest sha256:8ca52ad9d17d503991791af16bd78cf694718d8ce2d44afc6298f10c8e4eef25 = recorded index digest VERIFIED against scripts/rdc-image-digests.yaml (offline: as trustworthy as the provenance recorded there; the registry was not consulted)
