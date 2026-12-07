@@ -10,7 +10,9 @@
       exit 2  VOID -- the instrument could not see what it measures (zero Events listed,
               the refusal channel unmeasured, an Event REFUSED by the apiserver, an Event whose
               list is capped and cannot be completed, an unparseable message, or expected-path
-              data that no longer reproduces the census). NOT a pass, and wins over exit 1.
+              data that no longer reproduces the census, or -- VOID_IMAGE_PIN -- a running
+              rest-dynamic-controller whose image is not the pinned one). NOT a pass, and
+              wins over exit 1.
 
 WHAT IS CAPTURED. rest-dynamic-controller (oasgen-provider, go/rest-dynamic-controller/
 internal/controllers/prune_announce.go, read at TAG 1.8.3, our pin) emits, when an update
@@ -19,6 +21,18 @@ body had nested fields removed, a Kubernetes Warning Event with reason `UpdateBo
 removed set (annotation krateo.io/prune-announced), and a log line carrying the FULL list.
 It is an Event, NOT a status condition from this script's point of view (an
 UpdateBodyComplete-style condition also exists; it is not read here).
+
+WHICH BINARY (VOID_IMAGE_PIN). Everything above describes the controller AT THE PIN. Before
+any per-kind row is produced, live() reads the image of every container whose image names
+rest-dynamic-controller and requires each to be exactly
+`ghcr.io/krateo-platformops/rest-dynamic-controller:<pin>`, the pin being OASGEN_VERSION in
+.github/workflows/validate.yaml read by condition_capture.pinned_oasgen_version() (the same
+reader the condition-capture test uses; there is no second copy). It is VOID, naming the tag
+found and the pin expected, when: no such pod exists, a container has no readable image or
+no tag, the tag is not a version (`110-test`, `108-live`), the tag is another version, or the
+repository is not the pinned one (a `local/...:1.8.3` retag). A NO_EVENT from a hand-built
+image says nothing about pruning at the pin. There is deliberately NO flag to measure an
+unpinned image. What it does NOT establish: the tag names the image, not its bytes.
 
 THE THREE OUTCOMES, never conflated
   (a) MATCH      announced paths == the expected paths for the kind
@@ -90,6 +104,8 @@ CENSUS = {"Backup": 3, "BlockStorage": 5, "Image": 8, "Kaas": 8, "KaasBackup": 2
 V_MATCH, V_DIFFERS, V_NO_EVENT = "MATCH", "DIFFERS", "NO_EVENT"
 V_VOID_REFUSED, V_VOID_UNMEASURED = "VOID_REFUSED", "VOID_UNMEASURED"
 V_VOID_INCOMPLETE, V_VOID_UNPARSEABLE = "VOID_INCOMPLETE", "VOID_UNPARSEABLE"
+V_VOID_IMAGE_PIN = "VOID_IMAGE_PIN"      # run-level: raised before any per-kind row exists
+VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 
 
 class Void(Exception):
@@ -417,7 +433,61 @@ def collect_events(kube, namespace):
     return out, len(d["items"])
 
 
-def live(kube, namespace, since, requested, expected, n_kinds_total):
+def _tag_and_repo(img):
+    """(tag or None, repository) of an image reference. cc.tag_of mis-reads `repo@sha256:x`
+    as tag `x`, so the digest is cut off first here."""
+    head = img.split("@")[0]
+    last = head.rsplit("/", 1)[-1]
+    tag = last.split(":", 1)[1] if ":" in last else None
+    return tag, (head[:-(len(tag) + 1)] if tag else head)
+
+
+def check_image_pin(kube, pin=None):
+    """Establish WHICH binary is being measured. Returns the one-line description of what was
+    found when every rest-dynamic-controller container runs exactly the pinned image; raises
+    Void(VOID_IMAGE_PIN ...) otherwise, always naming the tag found and the pin expected."""
+    if pin is None:
+        try:
+            pin = cc.pinned_oasgen_version()
+        except (OSError, ValueError) as e:
+            raise Void(f"{V_VOID_IMAGE_PIN}: the pin cannot be read ({e}), so no image can be "
+                       f"matched against it")
+    want_repo = cc.RDC_IMAGE_REPO
+    pods = cc.pods_by_image(kube, RDC_NEEDLE)
+    expect = f"pin expected: {pin} ({want_repo}:{pin})"
+    if not pods:
+        raise Void(f"{V_VOID_IMAGE_PIN}: tag found: none -- no pod with a `{RDC_NEEDLE}` "
+                   f"container image was found; {expect}")
+    found, problems = {}, []
+    for p in pods:
+        pod = f"{p['metadata'].get('namespace')}/{p['metadata'].get('name')}"
+        for c in p["spec"].get("containers", []):
+            img = c.get("image") or ""
+            if RDC_NEEDLE not in img:
+                continue
+            found.setdefault(img, []).append(pod)
+            tag, repo = _tag_and_repo(img)
+            if not img:
+                problems.append("image unreadable (empty)")
+            elif tag is None:
+                problems.append(f"{img}: no tag (digest-only or bare image), not a version")
+            elif not VERSION_RE.match(tag):
+                problems.append(f"{img}: tag `{tag}` is not a version")
+            elif tag != pin:
+                problems.append(f"{img}: tag `{tag}` is version {tag}, not the pin {pin}")
+            elif repo != want_repo:
+                problems.append(f"{img}: tag matches the pin but the repository is not {want_repo}")
+    summary = "; ".join(f"{i} x{len(v)}" for i, v in sorted(found.items())) or "none"
+    tags = ", ".join(sorted({_tag_and_repo(i)[0] or "<none>" for i in found})) or "<none>"
+    if problems or not found:
+        raise Void(f"{V_VOID_IMAGE_PIN}: tag(s) found: {tags} [{summary}]; {expect}; "
+                   f"{'; '.join(problems) or 'no container image matched'}. Per-kind outcomes "
+                   f"for this binary say nothing about the pin and are not produced")
+    return f"image pin OK: {summary} == pin {pin}"
+
+
+def live(kube, namespace, since, requested, expected, n_kinds_total, pin=None):
+    check_image_pin(kube, pin)      # BEFORE any Event is read or any row produced
     events, total = collect_events(kube, namespace)
     logs = cc.read_component_logs(kube, since, RDC_NEEDLE)
     cov = logs["coverage"]
@@ -636,10 +706,60 @@ def self_test():
     print(f"  [{'ok' if ok else 'FAIL'}] one kind silent among 11 matches -> exit {exit_code(rep)}")
     fails += [] if ok else ["one silent"]
 
+    pin = cc.pinned_oasgen_version()
+    pinned_img = f"{cc.RDC_IMAGE_REPO}:{pin}"
+
+    def mkpod(img, name="rdc-1"):
+        return {"metadata": {"namespace": "krateo-system", "name": name},
+                "spec": {"containers": [{"name": "c", "image": img}]},
+                "status": {"containerStatuses": [{"name": "c", "restartCount": 0}]}}
+
+    print(f"self-test: image-pin guard (the pin is derived: {pin}); each VOID message verbatim")
+
+    def pin_arm(label, pods, want_void, must=()):
+        fk = FakeKube([], pods, [])
+        try:
+            msg, void = check_image_pin(fk, pin), False
+        except Void as e:
+            msg, void = str(e), True
+        ok = (void == want_void) and all(m in msg for m in must)
+        if void:        # the guard sits in front of Event collection: no Event call may precede it
+            try:
+                live(fk, None, 3600, ["Backup"], expected, n_total)
+                ok = False
+            except Void:
+                ok = ok and not any(c[:2] == ("get", "events") for c in fk.calls)
+        print(f"  [{'ok' if ok else 'FAIL'}] {label}\n      -> {msg}")
+        if not ok:
+            fails.append(label)
+
+    pin_arm("(a) tag equals the pin -> proceeds", [mkpod(pinned_img)], False)
+    other = "1.8.2" if pin != "1.8.2" else "1.8.1"
+    pin_arm("(b) tag is a different version -> VOID naming both",
+            [mkpod(f"{cc.RDC_IMAGE_REPO}:{other}")], True, must=(other, pin, V_VOID_IMAGE_PIN))
+    pin_arm("(c) tag is 110-test -> VOID as not a version",
+            [mkpod("local/rest-dynamic-controller:110-test")], True,
+            must=("110-test", "not a version", pin))
+    pin_arm("(d) no controller deployment/pod found -> VOID", [], True,
+            must=("none", pin, V_VOID_IMAGE_PIN))
+    pin_arm("(e) pinned tag from another repository (a local retag) -> VOID",
+            [mkpod(f"local/rest-dynamic-controller:{pin}")], True, must=("repository", pin))
+    pin_arm("(f) mixed fleet, one pod pinned and one 108-live -> VOID",
+            [mkpod(pinned_img, "rdc-1"), mkpod(f"{cc.RDC_IMAGE_REPO}:108-live", "rdc-2")], True,
+            must=("108-live", pin))
+    pin_arm("(g) digest-only image, no tag -> VOID", [mkpod(f"{cc.RDC_IMAGE_REPO}@sha256:ab")],
+            True, must=("no tag", pin))
+    pin_arm("(h) empty image field is not read as a controller -> VOID", [mkpod("")], True, must=())
+    try:
+        cc.pinned_oasgen_version(root=os.path.join(ROOT, "scripts"))
+        ok = False
+    except (OSError, ValueError):
+        ok = True
+    print(f"  [{'ok' if ok else 'FAIL'}] (i) pin unreadable -> the reader raises, never returns a default")
+    fails += [] if ok else ["pin unreadable"]
+
     print("self-test: end to end through the reused Kube/read_component_logs path (fake kubectl)")
-    pod = {"metadata": {"namespace": "krateo-system", "name": "rdc-1"},
-           "spec": {"containers": [{"name": "c", "image": "x/rest-dynamic-controller:1.8.3"}]},
-           "status": {"containerStatuses": [{"name": "c", "restartCount": 0}]}}
+    pod = mkpod(pinned_img)
     raw_ev = [{"involvedObject": {"kind": "Kaas", "name": "k"}, "reason": "Scheduled",
                "message": "m", "lastTimestamp": stamp},
               {"involvedObject": {"kind": "Registry", "name": "r", "namespace": "ns"},
