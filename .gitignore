@@ -1,2 +1,8 @@
 __pycache__/
 *.pyc
+
+# Probe output. scripts/path_b_probe.py and friends take --out <path>, and a run
+# inside a worktree followed by `git add -A` put a 19KB records file in the root
+# once (dropped in this commit). Unreferenced data in the root reads like a
+# fixture, so keep the shape out of the index rather than relying on care.
+*_records.json
