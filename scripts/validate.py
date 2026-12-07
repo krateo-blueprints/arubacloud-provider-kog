@@ -149,6 +149,7 @@ def main():
     verify_status_fields_exist_in_response_schema(errors)
     verify_create_absence_is_declared(errors)
     verify_findby_query_params_cannot_exclude_target(errors)
+    verify_asserts_have_optimize_guard(errors)
     charts = validate_charts(errors)
     validate_composition_generated(errors)
 
@@ -2561,6 +2562,89 @@ def verify_findby_query_params_cannot_exclude_target(errors):
               % (examined_params, kinds, len(hits),
                  len(set(hits) & set(KNOWN_FINDBY_FILTER_HAZARD)),
                  len(delegated_skips), len({k for k, _ in delegated_skips})))
+
+
+def _assert_guard_findings(src, fname):
+    """Classify one Python source by AST. Returns (assert_linenos, guard_call_linenos).
+
+    A guard is a CALL (bare name or attribute, e.g. `ac._refuse_under_optimize(..)`) whose
+    callable is named `_refuse_under_optimize`. A `def` alone is not a guard. Comments,
+    docstrings and strings that mention assert are not ast.Assert nodes, so they never count.
+
+    LIMIT, stated rather than hidden: this is a FILE-level rule. It proves a guard call exists
+    somewhere in the file; it does not prove the call is reachable on the path an assert sits
+    on. An assert in function B guarded only by a call inside function A passes. Telling the
+    two apart needs call-graph reachability, which is deliberately not attempted here."""
+    tree = ast.parse(src, filename=fname)
+    asserts, guards = [], []
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Assert):
+            asserts.append(n.lineno)
+        elif isinstance(n, ast.Call):
+            f = n.func
+            name = f.id if isinstance(f, ast.Name) else getattr(f, "attr", None)
+            if name == "_refuse_under_optimize":
+                guards.append(n.lineno)
+    return sorted(asserts), sorted(guards)
+
+
+_ASSERT_GUARD_CANARIES = (
+    # (label, source, expect_flagged)
+    ("assert, no guard", "def f():\n    assert 1\n", True),
+    ("assert, guard defined but never called",
+     "def _refuse_under_optimize():\n    pass\n\ndef f():\n    assert 1\n", True),
+    ("assert, guard called", "def _refuse_under_optimize():\n    pass\n"
+     "_refuse_under_optimize()\nassert 1\n", False),
+    ("assert, guard called via attribute", "ac._refuse_under_optimize('x')\nassert 1\n", False),
+    ("commented-out assert", "# assert x\nx = 1\n", False),
+    ("assert in docstring", '"""assert x is the control"""\nx = 1\n', False),
+    ("assert in string literal", "s = 'assert x'\n", False),
+)
+
+
+def verify_asserts_have_optimize_guard(errors):
+    """`python -O` strips every `assert`, so a check whose verdict rests on one passes
+    vacuously under -O. Every Python file in the repository that contains an ast.Assert must
+    also CALL `_refuse_under_optimize` (#205 blind spot 7). Classification is by AST."""
+    for label, src, want in _ASSERT_GUARD_CANARIES:
+        a, g = _assert_guard_findings(src, "<canary>")
+        got = bool(a) and not g
+        if got != want:
+            errors.append("verify_asserts_have_optimize_guard canary %r: flagged=%s, expected "
+                          "%s -- the classifier is broken, its verdicts below mean nothing"
+                          % (label, got, want))
+            return
+    scanned = with_asserts = guarded = 0
+    for dirpath, dirnames, filenames in os.walk("."):
+        dirnames[:] = sorted(d for d in dirnames
+                             if not d.startswith(".") and d not in ("node_modules", "__pycache__"))
+        for fn in sorted(filenames):
+            if not fn.endswith(".py"):
+                continue
+            path = os.path.normpath(os.path.join(dirpath, fn))
+            try:
+                a, g = _assert_guard_findings(open(path, encoding="utf-8").read(), path)
+            except (SyntaxError, UnicodeDecodeError) as e:
+                errors.append("%s: cannot be parsed for the assert/-O check: %s" % (path, e))
+                continue
+            scanned += 1
+            if a:
+                with_asserts += 1
+                if g:
+                    guarded += 1
+                else:
+                    errors.append(
+                        "%s:%d: `assert` with no `_refuse_under_optimize()` call in the file. "
+                        "python -O strips asserts, so this check would pass having verified "
+                        "nothing (%d assert(s), first at line %d). Define the guard as in "
+                        "scripts/validate.py and call it before the asserts run."
+                        % (path, a[0], len(a), a[0]))
+    if scanned == 0:
+        errors.append("verify_asserts_have_optimize_guard scanned ZERO Python files; the walk "
+                      "broke, the repository did not become empty.")
+    else:
+        print("Assert/-O guard: scanned %d Python file(s); %d contain assert; %d of those "
+              "call _refuse_under_optimize" % (scanned, with_asserts, guarded))
 
 
 if __name__ == "__main__":
