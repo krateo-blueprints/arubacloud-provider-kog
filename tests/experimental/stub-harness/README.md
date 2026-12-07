@@ -108,3 +108,20 @@ everything else, and each announces the same paths in the `UpdateBodyPruned` Eve
 census**: their update schema declares no `properties` at all, so the WHOLE `properties` section is
 absent from the PUT (1 and 3 sentinel leaves, all present in the POST), while the Event announces
 only `metadata.location`. Not measured: what the real vendor does with the shorter body.
+
+### #247: whole-section drops, and the census anchored to the wire
+
+`prune_capture.py`'s first census was produced by the same rule as its derivation, so the two agreed
+while both were wrong. The census is now typed path-by-path from wire measurements
+(`CENSUS_BASIS`), and `prune_kinds_compare.py --self-test` re-reads the evidence and fails if a census
+entry is not what the PUT lost. `evidence-prune-kinds-247/` holds the run for `Restore`,
+`SecurityRule`, `VpnRoute` (+ `Image` as the positive control), 4 controllers on one cluster
+(`prune_kinds.py up REPO Restore,SecurityRule,VpnRoute,Image`).
+
+- `SecurityRule` (5 leaves) and `VpnRoute` (2): the update schema OMITS `properties`; the PUT has no
+  `properties` key; every leaf was in the POST. **No Event, no `krateo.io/prune-announced`, no
+  `UpdateBody*` condition, no controller log line; the CR reads Ready/Synced.** Announced nowhere.
+- `Restore`: the update schema HAS `properties` but declares no sub-properties; the PUT carries the
+  section **intact**. A measured clean (the original comment in `prune_capture.py` was right for this
+  shape; the expectation that Restore loses a leaf was wrong).
+- Not measured: what the real vendor does with the shorter body; the 13 kinds that derive zero.
