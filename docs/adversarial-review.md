@@ -88,8 +88,7 @@ genuinely solved (#8). What remains, ranked by how fundamental it is:
    the async param rename had already been superseded by 0.18.0. The last real one
    — §A7, `apiKey` security schemes — shipped in oasgen/RDC **0.19.0**
    ([#49](https://github.com/krateo-platformops/oasgen-provider/issues/49)), so
-   **Aruba's published documents are now consumed with zero modifications and all
-   34 resources can authenticate**. The distance between "the published Aruba
+   **Aruba's published documents are now consumed with zero modifications and every resource can authenticate**. The distance between "the published Aruba
    contract" and "what KOG can consume" is, for this API surface, gone.
 
 ## Method note

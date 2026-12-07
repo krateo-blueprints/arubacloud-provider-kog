@@ -9,6 +9,8 @@ CR skeletons intentionally only fill the fields we can derive faithfully from th
 OAS (parent path parameters, the name, and the top-level create-body groups). The
 nested `properties.*` are left as a stub pointing at the OAS, rather than invented.
 """
+import functools
+import glob
 import json
 import os
 import re
@@ -171,7 +173,7 @@ TIERS = {
         "`identifiers` is ONE path applied to BOTH sides — the response item **and** "
         "`spec.<path>`/`status.<path>` on the CR — so `['request.name']` resolves in the "
         "response, fails on the CR side, and produces the very unbounded re-POST "
-        "described above. The other 35 kinds work because their two sides **agree** on "
+        "described above. The other @@others@@ kinds work because their two sides **agree** on "
         "the path, not because dotted paths are tolerated. **FIXED 2026-11-22, and the "
         "claim that it could not be fixed is RETRACTED.** This note said: *\"Nothing in "
         "the CRD bridges disjoint shapes today … the comparison cannot consult it\"*, and "
@@ -762,7 +764,7 @@ TIERS = {
         "every other resource uses, carried no such assertion. `ga_chain.py` now "
         "confirms the tag is present upstream before waiting for it to disappear, and "
         "returns *skipped* rather than *passed* when the injection does not land.\n\n"
-        "**Which GA rows now have confirmed-injection evidence (2026-10-31).** Six of the twenty-eight: `Vpc`, `Subnet`, `SecurityGroup`, `BlockStorage` and `CloudServer` all logged `CONFIRMED present upstream` in the cloudserver chain, and `Kaas` was re-run on the confirming probe as a by-product of the KaasBackup measurement. **Of the remaining twenty-two, EIGHT have no drift to re-verify and FOURTEEN do.** Audited 2026-10-31 against the OAS rather than assumed: `Database`, `DatabaseUser`, `Grant`, `DatabaseBackup` and `KeyPair` declare no update verb at all, and `Key`, `Kmip` and `Restore` declare a PUT whose body carries no non-identifying field \u2014 `KmsKeyEditDto` and `KmipNameDto` are `{name}` only with `name` as the identifier, and `Restore`\u2019s is an inline schema with zero properties. Drift is inapplicable for all eight, so their GA does not rest on the unconfirmed probe at any point. Verified by resolving each `update` verb\u2019s requestBody through its `$ref`, not by trusting these notes \u2014 I raised this as a suspected eight unearned GA rows and the audit said otherwise.**\n\n**Re-verification pass, 2026-10-31: ELEVEN of the fourteen are now done.** Each was re-run on the injection-confirming probe, with the injection logged `CONFIRMED present upstream` before its removal was measured, and every chain tore down with `leftovers = 0`:\n\n| chain | rows re-verified | cost |\n|---|---|---|\n| schedule-metering | `BackupPolicy` | free |\n| project-folder | `Folder`, `Project` | free |\n| network-security | `SecurityRule` (+ Vpc, Subnet, SecurityGroup again) | free |\n| peering-route | `VpcPeering`, `VpcPeeringRoute` | 1 billable |\n| network-extra | `ElasticIp` | 1 billable |\n| storage | `Snapshot`, `Backup` (+ BlockStorage again) | 3 billable |\n| vpn | `VpnTunnel`, `VpnRoute` | 3 billable |\n\n`Restore`\u2019s DELETE was re-verified in the storage chain as a by-product (404 with its parent backup still alive), which is the half of its evidence that is not drift-inapplicable.\n\nThe vpn chain ran with an **ephemeral generated PSK**, not a real key: the fixture declares `PSK_SECRET` empty so none is ever committed, and the value is arbitrary here because the tunnel is created, drifted on `metadata.tags` and deleted without ever connecting to a peer. The log was then checked for a leak rather than assumed clean \u2014 four long strings appeared and all four were a kubeconfig path, two image digests and a resource URL.\n\n**THREE remain. They were ATTEMPTED on 2026-11-01 and blocked by host contention, not left untried:** the load gate sampled for 90 minutes against a machine holding eight kind clusters at load 25\u201345 on 8 cores, refused to start, deleted its own cluster and stopped the sequence rather than cascading. Nothing was created and nothing was spent. Re-run them on a quiet host; the gate, the prechecks and the stop-on-residue rule are all proven.\n\nTheir costs and reasons: `Kms` costs 2 billable resources for one row; `Dbaas` costs 5 for one row; and `ScheduledJob` needs a real CloudServer via `scripts/ga_job_probe.py`, because a step\u2019s only supported actions are poweron/poweroff and a RestDefinition cannot create a server ([oasgen#108](https://github.com/krateo-platformops/oasgen-provider/issues/108)).\n\n**The 6 / 8 / 14 split was checked against this table, not just asserted** (2026-10-31): the three sets are pairwise disjoint, their sizes are 6, 8 and 14, and their union is exactly the 28 GA rows with none left uncategorised. It is hand-written prose over a generated table, so it could drift from it silently; this is a one-off verification rather than a gate, because a regex screen over prose would flag correct text as readily as wrong text \u2014 the first extraction I wrote for this check did exactly that.\n\nThe original fourteen were: `BackupPolicy`, `ScheduledJob`, `ElasticIp`, `SecurityRule`, `VpcPeering`, `VpcPeeringRoute`, `Folder`, `Project`, `Kms`, `Snapshot`, `Backup`, `VpnTunnel`, `VpnRoute` and `Dbaas`.** The mechanism is now known to work rather than assumed, so the downgrade below is softened, not withdrawn \u2014 but softened for six rows, not for all of them, and the honest count is 6 of 28.\n\n"
+        "**Which GA rows now have confirmed-injection evidence (2026-10-31).** Six of the twenty-eight: `Vpc`, `Subnet`, `SecurityGroup`, `BlockStorage` and `CloudServer` all logged `CONFIRMED present upstream` in the cloudserver chain, and `Kaas` was re-run on the confirming probe as a by-product of the KaasBackup measurement. **Of the remaining twenty-two, EIGHT have no drift to re-verify and FOURTEEN do.** Audited 2026-10-31 against the OAS rather than assumed: `Database`, `DatabaseUser`, `Grant`, `DatabaseBackup` and `KeyPair` declare no update verb at all, and `Key`, `Kmip` and `Restore` declare a PUT whose body carries no non-identifying field \u2014 `KmsKeyEditDto` and `KmipNameDto` are `{name}` only with `name` as the identifier, and `Restore`\u2019s is an inline schema with zero properties. Drift is inapplicable for all eight, so their GA does not rest on the unconfirmed probe at any point. Verified by resolving each `update` verb\u2019s requestBody through its `$ref`, not by trusting these notes \u2014 I raised this as a suspected eight unearned GA rows and the audit said otherwise.**\n\n**Re-verification pass, 2026-10-31: ELEVEN of the fourteen are now done.** Each was re-run on the injection-confirming probe, with the injection logged `CONFIRMED present upstream` before its removal was measured, and every chain tore down with `leftovers = 0`:\n\n| chain | rows re-verified | cost |\n|---|---|---|\n| schedule-metering | `BackupPolicy` | free |\n| project-folder | `Folder`, `Project` | free |\n| network-security | `SecurityRule` (+ Vpc, Subnet, SecurityGroup again) | free |\n| peering-route | `VpcPeering`, `VpcPeeringRoute` | @@billable:peering-route@@ billable |\n| network-extra | `ElasticIp` | @@billable:network-extra@@ billable |\n| storage | `Snapshot`, `Backup` (+ BlockStorage again) | @@billable:storage@@ billable |\n| vpn | `VpnTunnel`, `VpnRoute` | @@billable:vpn@@ billable |\n\n`Restore`\u2019s DELETE was re-verified in the storage chain as a by-product (404 with its parent backup still alive), which is the half of its evidence that is not drift-inapplicable.\n\nThe vpn chain ran with an **ephemeral generated PSK**, not a real key: the fixture declares `PSK_SECRET` empty so none is ever committed, and the value is arbitrary here because the tunnel is created, drifted on `metadata.tags` and deleted without ever connecting to a peer. The log was then checked for a leak rather than assumed clean \u2014 four long strings appeared and all four were a kubeconfig path, two image digests and a resource URL.\n\n**THREE remain. They were ATTEMPTED on 2026-11-01 and blocked by host contention, not left untried:** the load gate sampled for 90 minutes against a machine holding eight kind clusters at load 25\u201345 on 8 cores, refused to start, deleted its own cluster and stopped the sequence rather than cascading. Nothing was created and nothing was spent. Re-run them on a quiet host; the gate, the prechecks and the stop-on-residue rule are all proven.\n\nTheir costs and reasons: `Kms` costs 2 billable resources for one row; `Dbaas` costs 5 for one row; and `ScheduledJob` needs a real CloudServer via `scripts/ga_job_probe.py`, because a step\u2019s only supported actions are poweron/poweroff and a RestDefinition cannot create a server ([oasgen#108](https://github.com/krateo-platformops/oasgen-provider/issues/108)).\n\n**The 6 / 8 / 14 split was checked against this table, not just asserted** (2026-10-31): the three sets are pairwise disjoint, their sizes are 6, 8 and 14, and their union is exactly the 28 GA rows with none left uncategorised. It is hand-written prose over a generated table, so it could drift from it silently; this is a one-off verification rather than a gate, because a regex screen over prose would flag correct text as readily as wrong text \u2014 the first extraction I wrote for this check did exactly that.\n\nThe original fourteen were: `BackupPolicy`, `ScheduledJob`, `ElasticIp`, `SecurityRule`, `VpcPeering`, `VpcPeeringRoute`, `Folder`, `Project`, `Kms`, `Snapshot`, `Backup`, `VpnTunnel`, `VpnRoute` and `Dbaas`.** The mechanism is now known to work rather than assumed, so the downgrade below is softened, not withdrawn \u2014 but softened for six rows, not for all of them, and the honest count is 6 of 28.\n\n"
         "An earlier commit message (`cd100b3`) claimed this softening was already recorded here. **It was not.** That edit was in a patch whose assertion fired and wrote nothing; the replacement patch applied only the tier change and the withdrawal, and the growth check I ran confirmed the file grew without probing for this paragraph specifically. So the commit message described a change the commit did not contain \u2014 the same class of unverified claim this table exists to prevent, made about the table itself.\n\n"
         "**Scope, stated carefully rather than over-corrected.** The demonstrated "
         "false pass is specific to CloudServer, the only resource here with no native "
@@ -1023,8 +1025,37 @@ TIER_BADGE = {
 }
 
 
+@functools.lru_cache(maxsize=1)
+def _chain_billable_counts():
+    """Billable resources per GA chain, read from tests/ga/chains/*.yaml. The cost column of the
+    re-verification table below used to carry these by hand; one went stale when `Restore` was
+    flagged `billable: true` (#26) and nothing noticed. A cost is a property of the chain file."""
+    out = {}
+    for f in sorted(glob.glob(os.path.join(ROOT, "tests", "ga", "chains", "*.yaml"))):
+        d = yaml.safe_load(open(f, encoding="utf-8")) or {}
+        out[os.path.basename(f)[:-len(".yaml")]] = sum(
+            1 for r in d.get("resources", []) or []
+            if isinstance(r, dict) and r.get("billable") is True)
+    return out
+
+
+def _resolve_counts(text):
+    """Replace `@@billable:<chain>@@` with that chain's derived count, and `@@others@@` with
+    the number of kinds other than the one being discussed (fleet size - 1). An unknown chain
+    raises: a placeholder that silently stayed literal would publish `@@...@@` as a number."""
+    counts = _chain_billable_counts()
+    text = text.replace("@@others@@", str(len(glob.glob(os.path.join(RD, "*", "*.yaml"))) - 1))
+    def one(m):
+        if m.group(1) not in counts:
+            raise SystemExit("gen_samples_and_coverage: no chain file tests/ga/chains/%s.yaml "
+                             "for the count placeholder %s" % (m.group(1), m.group(0)))
+        return str(counts[m.group(1)])
+    return re.sub(r"@@billable:([a-z0-9-]+)@@", one, text)
+
+
 def tier_for(prov, kind):
-    return TIERS.get((prov, kind), TIER_DEFAULT)
+    tier, why = TIERS.get((prov, kind), TIER_DEFAULT)
+    return tier, _resolve_counts(why)
 
 
 def crd_version(spec):

@@ -63,9 +63,9 @@ only addressable once `status.id` is known. Until then the resource is generated
 but not usable, and saying so is better than shipping it in a GA list.
 
 
-## The four blocked resources
+## The blocked resources
 
-Every blocked resource is blocked for a *known* reason, and none of the four is blocked
+Every blocked resource is blocked for a *known* reason, and none of them is blocked
 by a defect in this repository. They are recorded here in full because
 [coverage](coverage.md) only carries a one-line reason per resource, and two of these
 have no other write-up.
@@ -145,7 +145,7 @@ RestDefinitions.
 |---|---|---|---|
 | ~~P0-4~~ | **Read-only resources have no usable identifier.** `LoadBalancer` declares `identifiers: [name]`, but a read-only resource has no create body, so no identifier field is ever materialised in its CRD spec — which holds only `configurationRef` and `projectId`. There is no way to say *which* load balancer is meant: `findby` can never match, and `get` binds `{id}` from a `status.id` nothing populates. ~~Unusable by construction.~~ **Fixed in 0.22.1** ([#75](https://github.com/krateo-platformops/oasgen-provider/issues/75)) — a `name` selector is now generated and verified accepted. | `network/LoadBalancer` | this repo + upstream |
 | P0-1 | **Token expires hourly.** ESO is now installed and wired (`eso/`): a `ClusterSecretStore` webhook generator mints tokens from a stored client credential, and an `ExternalSecret` refreshes `arubacloud-token` every 20 minutes against a ~1h lifetime. The plumbing is verified — the only remaining error is the deliberately-absent credential, stored once via `scripts/eso-bootstrap.sh`. **Closed** — the credential was stored 2026-09-01 06:25 and ESO was still minting working tokens ~29 hours later with no human involvement. | all tiers | this repo |
-| P0-2 | **GA-core lifecycle evidence.** 4 GA + 1 beta of 9. Full lifecycles proven live: Subnet, KeyPair, Vpc, Project — the last two including out-of-band drift correction. Folder is beta: created and deleted cleanly, but drift was not exercised because neither of its mutable fields is safe to perturb. Remaining: SecurityGroup, SecurityRule, VpcPeering, VpcPeeringRoute. | GA core | this repo |
+| P0-2 | **GA-core lifecycle evidence.** At the time of writing, 4 GA + 1 beta of 9. Full lifecycles proven live: Subnet, KeyPair, Vpc, Project — the last two including out-of-band drift correction. Folder is beta: created and deleted cleanly, but drift was not exercised because neither of its mutable fields is safe to perturb. Remaining: SecurityGroup, SecurityRule, VpcPeering, VpcPeeringRoute. | GA core | this repo |
 | ~~P0-5~~ | **Empty arrays in a CR spec are unenforceable.** RDC's `compareSlices` iterates only the CR's slice, so an empty one matches any remote value and the controller reports `Ready` while diverged. Emptying any list is invisible to drift detection; positional comparison makes reordering invisible too. ~~Found live.~~ **Fixed in 0.22.1** ([#76](https://github.com/krateo-platformops/oasgen-provider/issues/76)) — re-tested against the live API and corrected in ~3 min. | all tiers | upstream |
 | P0-3 | **CloudServer is unproven.** Its RESTActions have never executed (they need snowplow plus `URL_SNOWPLOW`, which no chart sets), and the Composition still carries `REPLACE_…` cross-resource placeholders. | experimental | this repo + upstream |
 
@@ -157,7 +157,7 @@ RestDefinitions.
 | # | Blocker | Note |
 |---|---|---|
 | ~~P1-1~~ | ~~No CI gate.~~ **Done** — `.github/workflows/validate.yaml` gates every PR on `validate.py`, generator determinism, and a kind smoke test (34/34 Ready, all 69 samples server-dry-run against their generated CRDs, provider error log clean). **Proven green in CI** — run [33418610761](https://github.com/krateo-blueprints/arubacloud-provider-kog/actions/runs/33418610761): a clean kind cluster reached 34/34 Ready, all 69 samples were accepted, and the provider logged nothing. | this repo |
-| ~~P1-2~~ | ~~No upstream-spec drift detection.~~ **Done** — `.github/workflows/oas-drift.yaml` re-downloads all twelve specs weekly and files one issue on any change. **Proven green in CI**, reporting 12/12 unchanged. Building it corrected the documented source URL, which pointed at a redirect serving HTML for every filename — following the documented refresh procedure would have overwritten the specs with an error page. | this repo |
+| ~~P1-2~~ | ~~No upstream-spec drift detection.~~ **Done** — `.github/workflows/oas-drift.yaml` re-downloads every vendored spec weekly and files one issue on any change. **Proven green in CI**, reporting 12/12 unchanged. Building it corrected the documented source URL, which pointed at a redirect serving HTML for every filename — following the documented refresh procedure would have overwritten the specs with an error page. | this repo |
 | P1-3 | **`findby` item extraction is a heuristic** — RDC returns the *first array-valued key* of the response object. Correct for Aruba today (one array), nondeterministic the day a response carries two. | upstream (§B3) |
 | P1-4 | **`oasPath` regex** rejects hyphenated ConfigMap keys — [oasgen-provider#74](https://github.com/krateo-platformops/oasgen-provider/pull/74) open. | upstream |
 
@@ -185,13 +185,13 @@ GA is declared when **all** hold:
 4. ~~Tier labels appear per resource in `docs/coverage.md` and the README, each
    backed by linked evidence.~~ **Met** — generated from an explicit evidence table in
    `scripts/gen_samples_and_coverage.py`, so a promotion requires citing what was run.
-   Standing today: 1 GA, 1 beta, 31 experimental, 1 blocked.
+   The current tier counts are in [coverage](coverage.md), which is generated.
 5. ~~Upstream-spec drift is detected automatically, not discovered by a user.~~ **Met.**
 6. No P0 open.
 
 ## Completing the remaining surface
 
-[ga-plan](ga-plan.md) sequences all 34 resources into waves, with the cost profile
+[ga-plan](ga-plan.md) sequences every resource into waves, with the cost profile
 and the structural work each wave needs.
 
 ## Sequence

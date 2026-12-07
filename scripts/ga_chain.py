@@ -692,7 +692,7 @@ def update_method(url):
 
     Matches a concrete path against the templated ones: same segment count, and each
     OAS segment either equals the concrete segment or is a `{placeholder}`. Returns
-    PUT when both exist, since that is what 29 of the 30 resources use and what every
+    PUT when both exist, since that is what every native `update` verb declares and what every
     existing drift assertion was proven against.
     """
     concrete = [seg for seg in url.split("?")[0].split("/") if seg]
@@ -986,7 +986,7 @@ def drift_check(kind, name, url, spec=None, drift_body=None, drift_assert=None):
     `tags: []`, and before 0.22.1 an empty list matched any remote list, so this
     assertion passed vacuously while the resource stayed diverged.
     """
-    # Same derivation as _drift_explicit: PUT is what 29 of 30 resources declare,
+    # Same derivation as _drift_explicit: PUT is what every native `update` verb declares,
     # but CloudServer declares PATCH and no PUT, and sending PUT there reaches a
     # create-like handler that answers 400 about a missing Flavor.
     _m = update_method(url) or "PUT"
@@ -1097,7 +1097,7 @@ def drift_check(kind, name, url, spec=None, drift_body=None, drift_assert=None):
     # DRIFT CORRECTED for a correction that never happened because a drift that never
     # happened. `_drift_explicit`'s own docstring already said this -- "a probe that
     # injects without asserting cannot tell correction from the API quietly ignoring
-    # the write" -- and the tag-trick path, which is the one 27 GA resources use, had
+    # the write" -- and the tag-trick path, which is the one most GA resources use, had
     # no such assertion.
     #
     # Caught on CloudServer: the run reported DRIFT CORRECTED while snowplow's log
