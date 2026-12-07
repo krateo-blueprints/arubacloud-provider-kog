@@ -120,7 +120,12 @@ jobs:
         run: |
           python3 -I scripts/check_numeric_claims.py --self-test
           python3 -I scripts/check_numeric_claims.py
-
+      - name: Pin-restatement check cannot be blind (self-test)
+        # The check itself runs inside scripts/validate.py (verify_pin_restatements),
+        # so it is NOT repeated here. What validate.py does not run is the self-test:
+        # the plants, the floor/history arms and the VOID arms that prove the check can
+        # fail. Without this step the check could rot into one that never fires.
+        run: python3 -I scripts/check_pins.py --self-test
 
       - name: Generators are deterministic
         # The committed artefacts must be exactly what the generators produce. If

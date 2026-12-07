@@ -16,8 +16,10 @@ CTX="kind-${CLUSTER}"
 KC="${TMPDIR:-/tmp}/kind-${CLUSTER}.kubeconfig"
 export KUBECONFIG="$KC"
 NODE_IMAGE="${NODE_IMAGE:-kindest/node:v1.36.4}"
-SNOWPLOW_VERSION="${SNOWPLOW_VERSION:-1.12.57}"
-AUTHN_VERSION="${AUTHN_VERSION:-0.27.3}"
+. "$(dirname "$0")/../../../scripts/pins.env" || { echo "error: cannot read scripts/pins.env" >&2; exit 1; }
+SNOWPLOW_VERSION="${SNOWPLOW_VERSION:-$SNOWPLOW_VERSION_DEFAULT}"
+AUTHN_VERSION="${AUTHN_VERSION:-$AUTHN_VERSION_DEFAULT}"
+CURL_IMAGE="${CURL_IMAGE:-$CURL_IMAGE_DEFAULT}"
 # Extra `--set` flags for the authn chart, space-separated, e.g. "replicaCount=3".
 # Additive and empty by default, so the snowplow#911 fixture this rig was written
 # for behaves identically whether or not a caller sets it.
@@ -144,7 +146,7 @@ spec:
   restartPolicy: Never
   containers:
   - name: c
-    image: curlimages/curl:8.11.1
+    image: ${CURL_IMAGE}
     command: ["sleep", "7200"]
     volumeMounts:
     - {name: authn-token, mountPath: /var/run/secrets/krateo.io/serviceaccount, readOnly: true}

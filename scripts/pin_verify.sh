@@ -198,7 +198,9 @@ CHAIN_ARGS="${CHAIN_ARGS:-}"                       # e.g. --with-billable
 # it. This is docs/ga-readiness.md P0-3, which is why those RESTActions had never
 # executed before this script learned to install their dependency.
 WITH_SNOWPLOW="${WITH_SNOWPLOW:-0}"
-SNOWPLOW_VERSION="${SNOWPLOW_VERSION:-1.12.57}"
+# The default lives in scripts/pins.env (shared with the snowplow-911 rig).
+. "$(dirname "$0")/pins.env" || { echo "error: cannot read scripts/pins.env" >&2; exit 1; }
+SNOWPLOW_VERSION="${SNOWPLOW_VERSION:-$SNOWPLOW_VERSION_DEFAULT}"
 # The image digest(s) the chart MUST end up running, space-separated: the check
 # passes if the running image matches ANY of them. A tag is a mutable pointer, so
 # "we tested 1.12.57" is only true if the bits that ran are the bits that were
@@ -217,7 +219,7 @@ SNOWPLOW_VERSION="${SNOWPLOW_VERSION:-1.12.57}"
 #   linux/amd64  sha256:bff1e1e20a94c6b4248a1923cf47f83f0ac2410c87e78bdc9485bfca73b43519
 #   linux/arm64  sha256:162659843afbe56b59562b16274f394cf16177a619c613f63b6d926ec8c9bfd6
 SNOWPLOW_DIGEST="${SNOWPLOW_DIGEST:-}"
-AUTHN_VERSION="${AUTHN_VERSION:-0.27.3}"
+AUTHN_VERSION="${AUTHN_VERSION:-$AUTHN_VERSION_DEFAULT}"
 # The endpoint the RESTActions call. Same host the Configurations use; named here
 # rather than inherited, because an empty server-url fails at delegation time
 # with a live resource already created.

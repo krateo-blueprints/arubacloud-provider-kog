@@ -12,6 +12,8 @@ CLUSTER="${CLUSTER:-sp-rig}"
 CTX="kind-${CLUSTER}"
 export KUBECONFIG="${TMPDIR:-/tmp}/kind-${CLUSTER}.kubeconfig"
 NS=krateo-system
+. "$(dirname "$0")/../../../scripts/pins.env" || { echo "error: cannot read scripts/pins.env" >&2; exit 1; }
+CURL_IMAGE="${CURL_IMAGE:-$CURL_IMAGE_DEFAULT}"
 # The rig's own caller identity. On a real cluster this would be the per-resource SA
 # oasgen generates (e.g. cloudservers-arubacloud.ogen.krateo.io-v1alpha1) -- which
 # must be READ off the generated Deployment, never constructed, because oasgen names
@@ -35,7 +37,7 @@ spec:
   restartPolicy: Never
   containers:
   - name: c
-    image: curlimages/curl:8.11.1
+    image: ${CURL_IMAGE}
     command: ["sleep", "3600"]
     volumeMounts:
     - {name: authn-token, mountPath: /var/run/secrets/krateo.io/serviceaccount, readOnly: true}

@@ -125,7 +125,8 @@ API="${ARUBA_API:-https://api.arubacloud.com}"
 # matters here: Aruba's API ROOT answers with a cross-origin redirect, and a client that
 # follows it re-sends the Authorization header to another origin. Every request below names
 # an exact collection path and nothing follows a 3xx -- that is the only reason this is safe.
-CURL_IMAGE="${CURL_IMAGE:-curlimages/curl:8.11.1}"
+. "$(dirname "$0")/pins.env" || die "cannot read scripts/pins.env"
+CURL_IMAGE="${CURL_IMAGE:-$CURL_IMAGE_DEFAULT}"
 [ -d "$CHART_DIR" ] || die "no chart at ${CHART_DIR}"
 
 # ------------------------------------------------------------------ the cluster is ours
