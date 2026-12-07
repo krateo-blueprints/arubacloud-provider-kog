@@ -58,8 +58,16 @@ env:
   #   0.26.0  #148  jq-shaped request bodies
   #   0.26.1  #166  credential headers redacted in logs
   #   0.28.0  #178  raises the chart floor to Kubernetes 1.36, which forces the node
-  #                 image up in the same breath -- taken on purpose, see node_image
+  #                 image up in the same breath -- taken on purpose, see KIND_NODE_IMAGE
   OASGEN_VERSION: "0.84.0"
+
+  # The kind cluster the smoke job brings up. ONE definition, read by all three bring-up
+  # attempts and both cleanup commands, so the retry cannot drift between attempts.
+  # Bumping the node image is a deliberate act with a visible diff, exactly like
+  # OASGEN_VERSION: see the 1.36 floor note above (oasgen chart kubeVersion) and the
+  # note on the Create kind cluster step.
+  KIND_CLUSTER_NAME: aruba-ci
+  KIND_NODE_IMAGE: kindest/node:v1.36.4
 
 jobs:
   validate:
@@ -224,10 +232,22 @@ jobs:
         # Same two lines as the `static validation` job, on purpose.
         run: pip install --quiet pyyaml
 
+      # BOUNDED RETRY OF THE CLUSTER BRING-UP ONLY (3 attempts, 15s then 30s backoff).
+      # helm/kind-action has no retry input, and its first act is a curl of the kind
+      # binary from the network; a transient TLS EOF there failed the required check
+      # on a commit that had passed minutes earlier, and the diagnostics step then
+      # printed a wall of "localhost:8080 refused" that looks like a broken change.
+      # The action is retried by chaining steps on `outcome` (continue-on-error keeps
+      # a failed attempt from failing the job; `outcome` is the pre-override result).
+      # Attempt 3 has NO continue-on-error, so a third failure fails the job.
+      # NOTHING AFTER "Report which kind attempt succeeded" is retried: assertions
+      # failing is information, a network pull failing is not.
       - name: Create kind cluster
+        id: kind1
+        continue-on-error: true
         uses: helm/kind-action@v1
         with:
-          cluster_name: aruba-ci
+          cluster_name: ${{ env.KIND_CLUSTER_NAME }}
           # Pinned, for the same reason OASGEN_VERSION is: an unpinned node image
           # means the Kubernetes version this smoke actually proves drifts with
           # whatever helm/kind-action defaults to that week.
@@ -248,7 +268,60 @@ jobs:
           # makes CloudServer's create reachable at all) and #225 (an appended
           # additionalStatusFields entry actually regenerating an existing CRD, which
           # is what makes our status.error append take effect).
-          node_image: kindest/node:v1.36.4
+          node_image: ${{ env.KIND_NODE_IMAGE }}
+
+      - name: Back off 15s before kind attempt 2
+        if: steps.kind1.outcome == 'failure'
+        # Remove whatever the failed attempt left behind: kind-action fails on an
+        # existing cluster name. `kind` may not exist at all if the failure was the
+        # download itself, so this must not fail the step.
+        run: |
+          echo "::warning::kind attempt 1 of 3 failed; retrying in 15s"
+          kind delete cluster --name "${KIND_CLUSTER_NAME}" || true
+          sleep 15
+
+      - name: Create kind cluster (attempt 2 of 3)
+        id: kind2
+        if: steps.kind1.outcome == 'failure'
+        continue-on-error: true
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: ${{ env.KIND_CLUSTER_NAME }}
+          node_image: ${{ env.KIND_NODE_IMAGE }}
+
+      - name: Back off 30s before kind attempt 3
+        if: steps.kind1.outcome == 'failure' && steps.kind2.outcome == 'failure'
+        # Remove whatever the failed attempt left behind: kind-action fails on an
+        # existing cluster name. `kind` may not exist at all if the failure was the
+        # download itself, so this must not fail the step.
+        run: |
+          echo "::warning::kind attempt 2 of 3 failed; retrying in 30s"
+          kind delete cluster --name "${KIND_CLUSTER_NAME}" || true
+          sleep 30
+
+      - name: Create kind cluster (attempt 3 of 3)
+        id: kind3
+        if: steps.kind1.outcome == 'failure' && steps.kind2.outcome == 'failure'
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: ${{ env.KIND_CLUSTER_NAME }}
+          node_image: ${{ env.KIND_NODE_IMAGE }}
+
+      - name: Report which kind attempt succeeded
+        env:
+          K1: ${{ steps.kind1.outcome }}
+          K2: ${{ steps.kind2.outcome }}
+          K3: ${{ steps.kind3.outcome }}
+        run: |
+          if [ "$K1" = success ]; then
+            echo "kind cluster up on attempt 1 of 3"
+          elif [ "$K2" = success ]; then
+            echo "::warning::kind cluster came up on attempt 2 of 3 (attempt 1 failed; a transient network flake, not a change under test)"
+          elif [ "$K3" = success ]; then
+            echo "::warning::kind cluster came up on attempt 3 of 3 (attempts 1 and 2 failed)"
+          else
+            echo "::error::no kind attempt succeeded (K1=$K1 K2=$K2 K3=$K3)"; exit 1
+          fi
 
       - name: Install Helm
         uses: azure/setup-helm@v5
