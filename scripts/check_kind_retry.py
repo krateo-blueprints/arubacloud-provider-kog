@@ -12,6 +12,8 @@ its `outcome` stays 'failure' -- the same split GitHub makes.
 
 Exit 0 only if every control behaves; a miss exits 1. No bare assert (python -O).
 """
+import copy
+import json
 import re
 import sys
 
@@ -71,8 +73,32 @@ def simulate(steps, bringup_results):
     return job_ok, ran, outcomes, order
 
 
+LITERALS = ("aruba-ci", "kindest/node")
+
+
+def stray_literals(wf):
+    """Raw cluster-name / node-image literals in the PARSED workflow outside the top-level
+    env block (comments are not parsed, so they cannot trip this)."""
+    body = {k: v for k, v in wf.items() if k != "env"}
+    text = json.dumps(body, default=str)
+    return [lit for lit in LITERALS if lit in text]
+
+
 def main():
     wf = yaml.safe_load(open(WF))
+    env = wf.get("env", {})
+    if "aruba-ci" not in str(env.get("KIND_CLUSTER_NAME")) or "kindest/node" not in str(env.get("KIND_NODE_IMAGE")):
+        fail("env block lacks KIND_CLUSTER_NAME / KIND_NODE_IMAGE")
+    stray = stray_literals(wf)
+    print("raw literals outside env:", stray)
+    if stray:
+        fail(f"raw literal(s) outside the env block: {stray}")
+    for what, add in (("node-image", " kindest/node:v1.36.4"), ("cluster-name", " --name aruba-ci")):
+        planted = copy.deepcopy(wf)
+        planted["jobs"][JOB]["steps"][-1]["run"] += add
+        if not stray_literals(planted):
+            fail(f"plant ({what} literal re-added) was NOT detected")
+    print("plants detected: node-image literal, cluster-name literal")
     job = wf["jobs"][JOB]
     if job.get("name") != "kind smoke test":
         fail(f"job name is {job.get('name')!r}; the required check needs 'kind smoke test'")

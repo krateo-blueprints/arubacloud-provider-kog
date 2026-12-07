@@ -58,8 +58,16 @@ env:
   #   0.26.0  #148  jq-shaped request bodies
   #   0.26.1  #166  credential headers redacted in logs
   #   0.28.0  #178  raises the chart floor to Kubernetes 1.36, which forces the node
-  #                 image up in the same breath -- taken on purpose, see node_image
+  #                 image up in the same breath -- taken on purpose, see KIND_NODE_IMAGE
   OASGEN_VERSION: "0.84.0"
+
+  # The kind cluster the smoke job brings up. ONE definition, read by all three bring-up
+  # attempts and both cleanup commands, so the retry cannot drift between attempts.
+  # Bumping the node image is a deliberate act with a visible diff, exactly like
+  # OASGEN_VERSION: see the 1.36 floor note above (oasgen chart kubeVersion) and the
+  # note on the Create kind cluster step.
+  KIND_CLUSTER_NAME: aruba-ci
+  KIND_NODE_IMAGE: kindest/node:v1.36.4
 
 jobs:
   validate:
@@ -239,7 +247,7 @@ jobs:
         continue-on-error: true
         uses: helm/kind-action@v1
         with:
-          cluster_name: aruba-ci
+          cluster_name: ${{ env.KIND_CLUSTER_NAME }}
           # Pinned, for the same reason OASGEN_VERSION is: an unpinned node image
           # means the Kubernetes version this smoke actually proves drifts with
           # whatever helm/kind-action defaults to that week.
@@ -260,7 +268,7 @@ jobs:
           # makes CloudServer's create reachable at all) and #225 (an appended
           # additionalStatusFields entry actually regenerating an existing CRD, which
           # is what makes our status.error append take effect).
-          node_image: kindest/node:v1.36.4
+          node_image: ${{ env.KIND_NODE_IMAGE }}
 
       - name: Back off 15s before kind attempt 2
         if: steps.kind1.outcome == 'failure'
@@ -269,7 +277,7 @@ jobs:
         # download itself, so this must not fail the step.
         run: |
           echo "::warning::kind attempt 1 of 3 failed; retrying in 15s"
-          kind delete cluster --name aruba-ci || true
+          kind delete cluster --name "${KIND_CLUSTER_NAME}" || true
           sleep 15
 
       - name: Create kind cluster (attempt 2 of 3)
@@ -278,8 +286,8 @@ jobs:
         continue-on-error: true
         uses: helm/kind-action@v1
         with:
-          cluster_name: aruba-ci
-          node_image: kindest/node:v1.36.4   # same as attempt 1; keep in step
+          cluster_name: ${{ env.KIND_CLUSTER_NAME }}
+          node_image: ${{ env.KIND_NODE_IMAGE }}
 
       - name: Back off 30s before kind attempt 3
         if: steps.kind1.outcome == 'failure' && steps.kind2.outcome == 'failure'
@@ -288,7 +296,7 @@ jobs:
         # download itself, so this must not fail the step.
         run: |
           echo "::warning::kind attempt 2 of 3 failed; retrying in 30s"
-          kind delete cluster --name aruba-ci || true
+          kind delete cluster --name "${KIND_CLUSTER_NAME}" || true
           sleep 30
 
       - name: Create kind cluster (attempt 3 of 3)
@@ -296,8 +304,8 @@ jobs:
         if: steps.kind1.outcome == 'failure' && steps.kind2.outcome == 'failure'
         uses: helm/kind-action@v1
         with:
-          cluster_name: aruba-ci
-          node_image: kindest/node:v1.36.4   # same as attempt 1; keep in step
+          cluster_name: ${{ env.KIND_CLUSTER_NAME }}
+          node_image: ${{ env.KIND_NODE_IMAGE }}
 
       - name: Report which kind attempt succeeded
         env:
