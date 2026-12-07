@@ -59,6 +59,12 @@ WF_DIR = ".git" + "hub"   # the only dot-directory _walk descends into
 # DECLARED with the marker below, and a declared line is skipped by every pin form. Also
 # deliberately not matched: any `>= X` / `≥ X` statement, which is floor-shaped.
 FLOOR_MARK = "<!-- pins:floor -->"
+# A declared floor row: `| `ghcr.io/krateo-platformops/<component>` | <!-- pins:floor -->**X** |`.
+# Floors are exempt from the pin forms, so nothing else compares them: the SAME component's
+# floor restated in two documents must agree, or the exemption hides drift (usage.md said
+# 0.84.0 while README said 0.52.0, because usage.md tracked the pin and was never declared).
+FLOOR_ROW = re.compile(r"^\|\s*`ghcr\.io/krateo-platformops/([\w.-]+)`\s*\|\s*" +
+                       re.escape(FLOOR_MARK) + r"\s*\*\*" + V + r"\*\*")
 # Deliberately absent: "at the X pin", "the X pin", "was pinned", "X is now this repository's
 # pin" -- evidence/history shapes whose version is allowed to differ from today's.
 PROSE_FORMS = {
@@ -164,7 +170,8 @@ def run(root="."):
     _refuse_under_optimize()
     a = authorities(root)
     findings, n = [], {k: 0 for k in MINIMUMS}
-    n["declared-floors"] = 0   # informational: floors are not required to exist
+    n["declared-floors"] = n["floor-pairs"] = 0   # informational: floors are not required to exist
+    floors = {}   # component -> [(value, rel, line)]: every declared floor row, compared below
 
     def bad(path, line, msg):
         findings.append(f"{path}:{line}: {msg}")
@@ -180,6 +187,9 @@ def run(root="."):
         for i, line in enumerate(_lines(root, rel), 1):
             if FLOOR_MARK in line:
                 n["declared-floors"] += 1
+                fm = FLOOR_ROW.match(line)
+                if fm:
+                    floors.setdefault(fm.group(1), []).append((fm.group(2), rel, i))
                 continue
             for name, rx in PROSE_FORMS.items():
                 if rel.endswith(".sh") and name not in ("sh-is-the-pin", "env-default"):
@@ -199,6 +209,16 @@ def run(root="."):
                     if m.group(1) != a["oasgen"]:
                         bad(rel, i, f"[{name}] present-tense pin {m.group(1)} but OASGEN_VERSION "
                                     f"is {a['oasgen']} (this doc is historical; only this form is checked)")
+
+    # --- declared floors of one component must agree across documents -----------------------
+    for comp, sites in sorted(floors.items()):
+        if len(sites) > 1:
+            n["floor-pairs"] += len(sites) - 1   # informational
+        for val, rel, ln in sites:
+            ref_val, ref_rel, ref_ln = sites[0]
+            if val != ref_val:
+                bad(rel, ln, f"[floor-disagreement] declares the {comp} floor {val} but "
+                             f"{ref_rel}:{ref_ln} declares {ref_val}")
 
     # --- kind node image literals ----------------------------------------------------------
     for rel in md_live + sh:
@@ -394,13 +414,13 @@ def self_test(src):
         # 2. plants: each on a real inventory site; each must fail naming file:line
         plants = [
             ("prose component-row (docs/usage.md)", "docs/usage.md",
-             "| `ghcr.io/krateo-platformops/oasgen-provider` | **0.84.0** |",
-             "| `ghcr.io/krateo-platformops/oasgen-provider` | **0.83.1** |", "docs/usage.md:21:"),
+             "| `ghcr.io/krateo-platformops/rest-dynamic-controller` | **1.8.3** |",
+             "| `ghcr.io/krateo-platformops/rest-dynamic-controller` | **0.83.1** |", "docs/usage.md:22:"),
             ("README rdc row (lockstep) stale", "README.md",
-             "| `ghcr.io/krateo-platformops/rest-dynamic-controller` | **0.84.0** |",
+             "| `ghcr.io/krateo-platformops/rest-dynamic-controller` | **1.8.3** |",
              "| `ghcr.io/krateo-platformops/rest-dynamic-controller` | **0.52.0** |", "README.md:72:"),
             ("prose `We pin` (getting-started)", "docs/getting-started.md",
-             "We pin oasgen-provider 0.84.0", "We pin oasgen-provider 0.83.1", "docs/getting-started.md:40:"),
+             "We pin oasgen-provider 1.8.3", "We pin oasgen-provider 0.83.1", "docs/getting-started.md:40:"),
             ("prose node image (getting-started)", "docs/getting-started.md",
              "`kindest/node:v1.36.4`", "`kindest/node:v1.36.3`", "docs/getting-started.md:42:"),
             ("shell NODE_IMAGE default (pin_verify.sh)", "scripts/pin_verify.sh",
@@ -410,7 +430,7 @@ def self_test(src):
             ("GKE_K8S_MINOR vs node image", "scripts/pin_verify.sh",
              'GKE_K8S_MINOR:-1.36}', 'GKE_K8S_MINOR:-1.35}', "scripts/pin_verify.sh:"),
             ("shell comment `X is the PIN`", "scripts/pin_verify.sh",
-             "# 0.84.0 is the PIN", "# 0.83.1 is the PIN", "scripts/pin_verify.sh:22:"),
+             "# 1.8.3 is the PIN", "# 0.83.1 is the PIN", "scripts/pin_verify.sh:22:"),
             ("snowplow literal re-declared in the rig", "tests/experimental/snowplow-911/snowplow_rig.sh",
              'SNOWPLOW_VERSION="${SNOWPLOW_VERSION:-$SNOWPLOW_VERSION_DEFAULT}"',
              'SNOWPLOW_VERSION="${SNOWPLOW_VERSION:-1.12.57}"', "snowplow_rig.sh:"),
@@ -428,7 +448,7 @@ def self_test(src):
             ("literal chart version", "chart/Chart.yaml",
              "version: CHART_VERSION\n", "version: 0.3.8\n", "chart/Chart.yaml:16:"),
             ("present-tense pin inside a HISTORICAL doc (release.md)", "docs/release.md",
-             "the pin is **0.84.0**", "the pin is **0.83.1**", "docs/release.md:203:"),
+             "the pin is **1.8.3**", "the pin is **0.83.1**", "docs/release.md:203:"),
         ]
         for label, rel, old, new, loc in plants:
             d = fresh("p")
@@ -473,6 +493,24 @@ def self_test(src):
                 fails.append("floor control premise")
             expect(f"floor: declared floor README.md:{ln} ({fv} != pin) is rc=0, not flagged",
                    EXIT_OK, base, mustnot=(f"README.md:{ln}:",))
+            # floor agreement: plant a disagreement in the second document
+            ul = [i for i, l in enumerate(open(os.path.join(base, "docs/usage.md"), encoding="utf-8")
+                  .read().splitlines(), 1) if FLOOR_MARK in l and "oasgen-provider`" in l]
+            if len(ul) != 1:
+                fails.append("floor agreement: docs/usage.md has no single declared floor row")
+                print("FAIL floor agreement premise: docs/usage.md declared floor rows:", ul)
+            else:
+                d = fresh("fa")
+                _edit(d, "docs/usage.md", "**" + fv + "**", "**0.84.0**")
+                out = expect("floor agreement: disagreeing floors fail, naming both files and lines",
+                             EXIT_STALE, d, must=(f"docs/usage.md:{ul[0]}:", f"README.md:{ln}",
+                                                  "[floor-disagreement]"))
+                shutil.rmtree(d)
+                d = fresh("fb")
+                _edit(d, "docs/usage.md", FLOOR_MARK, "")
+                expect(f"floor agreement: an UNdeclared copy is not exempt (docs/usage.md:{ul[0]} flagged as a pin)",
+                       EXIT_STALE, d, must=(f"docs/usage.md:{ul[0]}:",))
+                shutil.rmtree(d)
             d = fresh("f1")
             _edit(d, "README.md", FLOOR_MARK, "")
             expect(f"floor: same row WITHOUT the marker is flagged at README.md:{ln}", EXIT_STALE, d,
@@ -480,7 +518,8 @@ def self_test(src):
             shutil.rmtree(d)
             d = fresh("f2")
             _edit(d, "README.md", "**" + fv + "**", "**0.40.0**")
-            expect(f"floor: declared floor may move freely (README.md:{ln} -> 0.40.0), rc=0", EXIT_OK, d)
+            _edit(d, "docs/usage.md", "**" + fv + "**", "**0.40.0**")
+            expect(f"floor: declared floors may move freely TOGETHER (-> 0.40.0), rc=0", EXIT_OK, d)
             shutil.rmtree(d)
         d = fresh("f3")
         _append(d, "docs/getting-started.md",
@@ -498,7 +537,7 @@ def self_test(src):
         expect("VOID: authoritative file unreadable", EXIT_VOID, d, must=("VOID",))
         shutil.rmtree(d)
         d = fresh("v2")
-        _edit(d, ".github/workflows/validate.yaml", 'OASGEN_VERSION: "0.84.0"', "OASGEN_VERSION: 0.84.0")
+        _edit(d, ".github/workflows/validate.yaml", 'OASGEN_VERSION: "1.8.3"', "OASGEN_VERSION: 1.8.3")
         expect("VOID: authority pin not found (unquoted form)", EXIT_VOID, d, must=("OASGEN_VERSION",))
         shutil.rmtree(d)
         d = fresh("v3")
