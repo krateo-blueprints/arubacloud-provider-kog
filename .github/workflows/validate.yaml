@@ -104,6 +104,12 @@ jobs:
           python3 -I scripts/check_transform_census_disjoint.py --self-test
           python3 -I scripts/check_transform_census_disjoint.py
 
+      - name: Every declared status field resolves in its response schema, and the doc table has not drifted
+        # exit 0 / 1 finding / 2 VOID (counted nothing, or a control did not fire). #198.
+        run: |
+          python3 -I scripts/status_field_reachability.py --self-test
+          python3 -I scripts/status_field_reachability.py --check-doc docs/status-field-reachability.md
+
       - name: Every checking script opens every vendored document it claims to cover
         # Runs each claiming script in a child with an audit hook and reports any
         # document inside its claimed scope that it never opened (#205). It takes a few
