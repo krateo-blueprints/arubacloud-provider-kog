@@ -1384,7 +1384,12 @@ def self_test():
                             "sha256:1d0d326575d442f2c932928d32d5d8fdb15405575fb4886658b03c27fb35c8ef",
                             "sha256:6dcdfea9938447238051d36fc4cc0add8d2701dd708b2e9fd0e2d1166f447d20",
                             ("sha256:0bc58adc4c5e88d40382ebd11f874ac50b80434d915cbfe9ce501fa1e9cf2fcc",
-                             "sha256:19430cbc678f7dee02252b403786d93d169a7d814cad13f92f091622ed2b96b4"))}
+                             "sha256:19430cbc678f7dee02252b403786d93d169a7d814cad13f92f091622ed2b96b4")),
+                 "1.14.0": ("sha256:6a8b44cb126843319ee5c1ef6884daf17c4941f2cfd62a9ca874fc4538bf9e83",
+                            "sha256:ded3b2fddd27df6da0a775fa5a7cab86d69d0287fcf3ecab4308dacc976395ea",
+                            "sha256:5f31d4e2d6e4f44dd7274706d2595715735ed6db55f80c1d833081bbd820a806",
+                            ("sha256:de06e9b6ebcddadbdbdcb2a874bc969b8412c56d5546373a352e7a1af72166c0",
+                             "sha256:303db7c0c7d51bf4d7ab8d30a405347b1c41725ca12aabc1c3e29efb0de7cd6a"))}
     # An independent second copy of what was pulled from the registry on 2026-12-07: a typo in the
     # data file fails here. A regression check for these versions, not a source of truth; a new
     # version is a data edit plus one entry here.
@@ -1415,9 +1420,9 @@ def self_test():
                     real[v]["platforms"].get("linux/arm64"), tuple(real[v]["attestations"]))
                 if v in real else None for v in want_real}
     ok = got_real == want_real
-    print(f"  [{'ok' if ok else 'FAIL'}] (y) recorded 1.8.3, 1.10.0, 1.11.0, 1.12.0 and 1.13.0 digests equal the "
+    print(f"  [{'ok' if ok else 'FAIL'}] (y) recorded 1.8.3, 1.10.0, 1.11.0, 1.12.0, 1.13.0 and 1.14.0 digests equal the "
           f"values pulled from the registry (1.8.3/1.10.0/1.11.0 on 2026-12-07, 1.12.0 and "
-          f"1.13.0 on 2026-12-08; 1.10.0's attestations: one party only)")
+          f"1.13.0 and 1.14.0 on 2026-12-08; 1.10.0's attestations, and 1.14.0, one party only)")
     fails += [] if ok else ["recorded digests differ from the pulled values"]
 
     def loader_arm(label, body, want):
