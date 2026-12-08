@@ -978,6 +978,17 @@ class RdcRejections(unittest.TestCase):
         self.assertIn(">= 2.13.160", self._note_for({"version": "v2.14.0"}))
         self.assertIn("< 2.13.160", self._note_for({"version": "v2.13.135"}))
         self.assertIn("UNKNOWN", self._note_for({}))
+    def test_child_summary_records_both_generations(self):
+        # #253: the sampler records metadata.generation and status.observedGeneration beside the
+        # conditions, including observedGeneration being ABSENT (recorded as None, not invented).
+        obj = {"kind": "K", "metadata": {"name": "n", "generation": 3},
+               "status": {"observedGeneration": 2}}
+        s = cc.summarise_child(obj)
+        self.assertEqual((s["generation"], s["observedGeneration"]), (3, 2))
+        del obj["status"]["observedGeneration"]
+        s = cc.summarise_child(obj)
+        self.assertEqual((s["generation"], s["observedGeneration"]), (3, None))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

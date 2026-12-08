@@ -133,6 +133,25 @@ jobs:
         # fail. Without this step the check could rot into one that never fires.
         run: python3 -I scripts/check_pins.py --self-test
 
+      - name: Harness and capture self-tests (offline; the pin reader VOIDs rather than guessing)
+        # #252 / #253. None of these ran in CI, so the guard whose purpose is to stop a run
+        # measuring an unidentified binary (harness.py read_pins) was protected by nothing
+        # automatic. Every line is its own command with explicit arguments, under the step's
+        # default `bash -e`: the step's exit status is the FIRST script that exits non-zero,
+        # never a pipe's tail and never a loop's. Do NOT add `| tee` / `| tail` here: a pipe
+        # reports the last command's status, which is how a gate ends up reading the wrong exit
+        # code. Each script exits 1 on a failed arm and 2 on VOID; both turn the step red.
+        run: |
+          python3 -I tests/experimental/stub-harness/harness.py --self-test
+          python3 -I tests/experimental/stub-harness/capture.py --self-test
+          python3 -I tests/experimental/stub-harness/prune_kinds_compare.py --self-test
+          python3 -I tests/experimental/stub-harness/v1110_compare.py --self-test
+          python3 -I tests/experimental/stub-harness/put_compare.py --self-test
+          python3 -I tests/experimental/stub-harness/control.py --self-test
+          python3 -I tests/experimental/stub-harness/status_fields.py --self-test
+          python3 -I scripts/prune_capture.py --self-test
+          python3 tests/condition-capture/test_condition_capture.py
+
       - name: Generators are deterministic
         # The committed artefacts must be exactly what the generators produce. If
         # someone hand-edits a generated RestDefinition, the next regeneration
