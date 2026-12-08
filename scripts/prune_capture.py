@@ -23,16 +23,48 @@ It is an Event, NOT a status condition from this script's point of view (an
 UpdateBodyComplete-style condition also exists; it is not read here).
 
 WHICH BINARY (VOID_IMAGE_PIN). Everything above describes the controller AT THE PIN. Before
-any per-kind row is produced, live() reads the image of every container whose image names
-rest-dynamic-controller and requires each to be exactly
-`ghcr.io/krateo-platformops/rest-dynamic-controller:<pin>`, the pin being OASGEN_VERSION in
-.github/workflows/validate.yaml read by condition_capture.pinned_oasgen_version() (the same
-reader the condition-capture test uses; there is no second copy). It is VOID, naming the tag
-found and the pin expected, when: no such pod exists, a container has no readable image or
-no tag, the tag is not a version (`110-test`, `108-live`), the tag is another version, or the
-repository is not the pinned one (a `local/...:1.8.3` retag). A NO_EVENT from a hand-built
-image says nothing about pruning at the pin. There is deliberately NO flag to measure an
-unpinned image.
+any per-kind row is produced, live() lists EVERY pod and partitions it (#238 item 2):
+  EXAMINED  a container image names rest-dynamic-controller, OR the pod's name is a controller
+            Deployment's pod for one of OUR RestDefinitions (`<metadata.name>[-v<ver>]-controller-..`,
+            names read from restdefinitions/*/*.yaml, none typed here). The second rule is what
+            finds a hand-built image under any name: the controller for our kinds is deployed
+            under our RestDefinition's name whatever its image is called. A by-name pod with no
+            rdc-named container has ALL its containers examined.
+  SKIPPED   everything else, COUNTED and its first names listed in every success line and every
+            VOID message ("N pods listed, E examined (by image a, by name b, by both c), S
+            skipped (...)"). A bare `-controller` suffix is deliberately NOT a rule: it would
+            sweep in every composition-dynamic-controller and VOID on a healthy fleet.
+Widening what is examined can only add VOIDs; it never accepts anything. NOT closed: a controller
+for our kinds deployed by hand under a name that is neither ours nor carries an rdc image, and
+that states no emitter on its Events, is invisible. Nothing offline can enumerate "every process
+that may write an Event": any client with RBAC can, kubectl included. Closing it needs the
+apiserver's audit log (a cluster read this guard refuses to make) and is not worth it, because
+the census Events are only ever produced by the controllers our RestDefinitions create.
+Every examined container must be exactly `<repo>:<pin>` by TAG, with the running digest verified
+(next section). It is VOID, naming the tag found and the pin expected, when: no examined pod
+exists, a container has no readable image or no tag, the tag is not a version (`110-test`,
+`108-live`), the tag is another version, or the repository is not the canonical one AND the running
+digest is not a recorded one (below). A NO_EVENT from a hand-built image says nothing about
+pruning at the pin. There is deliberately NO flag to measure an unpinned image.
+
+MIRRORS (#238 item 4). The repository string is not the identity; the digest is. A pull-through
+cache or mirror (`mirror.corp:5000/proxy/ghcr.io/krateo-platformops/rest-dynamic-controller:1.8.3`)
+is accepted ONLY when the kubelet's running digest is a recorded digest of the pin, and the success
+line says the repository differed and that the digest decided. With an unrecorded digest, an
+attestation digest, another version's digest or another tag, it is VOID exactly as before. A mirror
+that re-encodes manifests changes the digest and so VOIDs: it cannot be shown to be the same bytes.
+
+EMISSION ORDER (#238 item 3). The pods are read when the capture runs; the Events vouched for were
+spoken earlier and outlive pods by about an hour. Emission time is not readable afterwards, so
+check_emission_order() asserts what is: no examined container started after the first occurrence
+(firstTimestamp, not the advancing lastTimestamp) of any in-window UpdateBody* Event, every such
+Event is dated, every examined container's start is readable, and no Event names as its emitter a
+pod discovery skipped. A roll or restart between chain and capture therefore VOIDs ("re-run the
+chain against the settled controller"). NOT established: it is one global comparison, not per
+controller (one restart anywhere voids the run); an emitter naming no current pod is COUNTED, not
+refused (the field is client-asserted and what this controller writes there is unconfirmed offline);
+startedAt (kubelet clock) and the Event stamps are different clocks. The absence claims cover only
+the time since the examined containers started, which the report prints beside the window.
 
 DIGEST (issue #238). Every container's `status.containerStatuses[].imageID` digest must be
 readable (an unreadable one is VOID: the binary is unidentified), all pods must run ONE digest,
@@ -50,10 +82,25 @@ cannot verify, and it would be taken exactly when someone bumps the pin and forg
 The brittleness is bounded: the --self-test (run in CI by check_document_coverage.py) has an
 arm that fails while the pin has no record, so a bump without the data edit fails in CI, not
 in a credential window. The message says which file to edit.
-WHAT THIS STILL DOES NOT ESTABLISH: it compares against the recorded data, which is as good as
-its provenance (a wrong digest typed into the file is trusted), and the tool makes no
-network call, so it cannot see a tag that was moved in the registry after the data was
-recorded. A digest the data does not list is refused; one it lists is accepted.
+
+THREE RESIDUAL LIMITS, each judged (#238), none fixable inside an offline guard:
+  1. The recorded data is trusted: a wrong digest typed into the file is accepted. INHERENT to
+     "offline". Closing it means re-deriving the digests from the registry (or verifying a
+     signature) at run time -- a network call this guard exists not to make -- or in a separate
+     scheduled CI job, which is a different tool. Not worth it for a file of 3 versions whose
+     entries were pulled by two parties and are held by an independent second copy in the
+     self-test (arm y; that copy is NOT independent for versions added later). Note the asymmetry:
+     a wrong ATTESTATION entry cannot admit bad bytes; a wrong index/platform entry can.
+  2. A tag moved in the registry after the data was recorded is invisible. This one fails SAFE:
+     the guard compares DIGESTS, so the cluster running the re-pushed tag reports a digest the
+     file does not list and VOIDs; it can never pass a binary that is not a recorded one. What is
+     lost is only the knowledge that the pin now resolves elsewhere. The one false pass is a tag
+     already moved BEFORE the data was recorded, which is limit 1.
+  3. imageID is the kubelet's claim: a tampered node or a writer of pod status can forge it.
+     INHERENT: reading the bytes themselves means hashing the image from the node's content
+     store, which needs node access. Not worth it: whoever can forge pod status can equally forge
+     the Events and logs this tool reads, so the guard's threat model is a mistaken setup (a stale
+     tag, a local build, a mirror), not an adversary, and that is what it catches.
 
 THE THREE OUTCOMES, never conflated
   (a) MATCH      announced paths == the expected paths for the kind
@@ -478,15 +525,11 @@ def refusal_for(kind, rejections):
     return mine
 
 
-# ------------------------------------------------------------------ analysis
-def analyse(events, total_events, rdc_lines, rdc_measured, expected, requested, n_kinds_total,
-            now=None, since=3600, rdc_gaps=()):
-    """events: normalised dicts {kind, ns, name, reason, message, ts}. Pure function."""
-    now = time.time() if now is None else now
-    rej = cc.rejection_lines(rdc_lines)
-    rej_summary = cc.event_rejections(rdc_lines, cc.SRC_UNFILTERED)
-    logged = log_removed_lists(rdc_lines)
-    ours = [e for e in events if e["reason"] in REASONS]
+def window_split(ours, now, since):
+    """(in-window events, count outside the window, count undated) for UpdateBody* Events. An
+    undated Event is kept IN the window (counted, never dropped). The ONE window rule: analyse()
+    and check_emission_order() both read it, so the Events a verdict covers and the Events the
+    emission-order check vouches for are the same set."""
     inwin, outwin, undated = [], 0, 0
     for e in ours:
         ts = cc._parse_ts(e.get("ts"))
@@ -497,6 +540,19 @@ def analyse(events, total_events, rdc_lines, rdc_measured, expected, requested, 
             inwin.append(e)
         else:
             outwin += 1
+    return inwin, outwin, undated
+
+
+# ------------------------------------------------------------------ analysis
+def analyse(events, total_events, rdc_lines, rdc_measured, expected, requested, n_kinds_total,
+            now=None, since=3600, rdc_gaps=()):
+    """events: normalised dicts {kind, ns, name, reason, message, ts}. Pure function."""
+    now = time.time() if now is None else now
+    rej = cc.rejection_lines(rdc_lines)
+    rej_summary = cc.event_rejections(rdc_lines, cc.SRC_UNFILTERED)
+    logged = log_removed_lists(rdc_lines)
+    ours = [e for e in events if e["reason"] in REASONS]
+    inwin, outwin, undated = window_split(ours, now, since)
     by_kind = {}
     for e in inwin:
         by_kind.setdefault(e["kind"], []).append(e)
@@ -610,6 +666,9 @@ def render(report, skipped_reason=""):
         f"{c['rejections_loose']} loose)")
     for g in c["rdc_gaps"]:
         out.append(f"  rdc log gap: {g}")
+    for k in ("image_pin", "emission_order"):
+        if c.get(k):
+            out.append(f"  {c[k]}")
     if c["events_listed"] == 0:
         out.append("VOID: zero Events listed -- the instrument read nothing, which is not 'no prune'")
     out.append({0: "RESULT: all examined kinds MATCH", 1: "RESULT: FINDING",
@@ -624,25 +683,110 @@ def collect_events(kube, namespace):
     out = []
     for e in d["items"]:
         inv = e.get("involvedObject") or e.get("regarding") or {}
+        # first_epoch is the EARLIEST time the Event is known to have been spoken: a repeated
+        # Event keeps its first occurrence in firstTimestamp while lastTimestamp advances, and an
+        # ordering check against the controller's start time must use the first, not the last.
+        firsts = [t for t in (cc._parse_ts(e.get(k)) for k in
+                              ("firstTimestamp", "eventTime", "lastTimestamp")) if t is not None]
         out.append({"kind": inv.get("kind"), "ns": inv.get("namespace"), "name": inv.get("name"),
                     "reason": e.get("reason"), "message": e.get("message") or e.get("note") or "",
                     "ts": e.get("lastTimestamp") or e.get("eventTime")
-                    or (e.get("series") or {}).get("lastObservedTime")})
+                    or (e.get("series") or {}).get("lastObservedTime"),
+                    "first_epoch": min(firsts) if firsts else None,
+                    # who SAID it, as the Event states it (a client-asserted string the apiserver
+                    # does not verify): None when the Event carries none
+                    "emitter": e.get("reportingInstance") or (e.get("source") or {}).get("host")
+                    or None})
     return out, len(d["items"])
 
 
-def check_image_pin(kube, pin=None, digests=None):
-    """Establish WHICH binary is being measured. Returns the one-line description of what was
-    found when every rest-dynamic-controller container runs exactly the pinned image AND the
-    kubelet reports the digest of the bytes it ran; raises Void(VOID_IMAGE_PIN ...) otherwise,
-    always naming the tag found, the pin expected and the running digest(s).
+def restdefinition_names(root=None):
+    """metadata.name of every RestDefinition under restdefinitions/: the names oasgen-provider
+    derives each controller Deployment from (`<name>[-v<ver>]-controller`). Read from the repo,
+    never typed here. Raises Void when none can be read, because discovery by name would then be
+    silently OFF -- the invisible-skip defect this exists to remove."""
+    root = root or ROOT
+    names = []
+    for f in sorted(glob.glob(os.path.join(root, "restdefinitions", "*", "*.yaml"))):
+        try:
+            with open(f) as fh:
+                d = yaml.safe_load(fh)
+            n = (d.get("metadata") or {}).get("name")
+        except (OSError, yaml.YAMLError, AttributeError):
+            n = None
+        if not isinstance(n, str) or not n:
+            raise Void(f"{V_VOID_IMAGE_PIN}: {os.path.relpath(f, root)} has no readable "
+                       f"metadata.name, so controllers cannot be discovered by Deployment name")
+        names.append(n)
+    if not names:
+        raise Void(f"{V_VOID_IMAGE_PIN}: no RestDefinition found under {root}/restdefinitions, "
+                   f"so controllers cannot be discovered by Deployment name (an image-only "
+                   f"discovery would skip a differently-named build silently)")
+    return names
 
-    WHAT IS VERIFIED. The tag and repository are checked against the pin, and the running
-    imageID digest against the digests recorded for the pin in scripts/rdc-image-digests.yaml
-    (`digests`, for tests, replaces that file's content): index first, then a per-platform
-    manifest; a recorded attestation digest is refused by name, any other digest as
-    unrecognised. A pin with no recorded version is VOID (see the module docstring). A
-    container whose digest cannot be read is VOID: the binary is unidentified."""
+
+def discover_controllers(pods, rd_names):
+    """Partition EVERY pod into examined / skipped. A pod is examined when EITHER
+      - a container image names rest-dynamic-controller (by image), OR
+      - its name is a RestDefinition controller Deployment's pod (`<rd name>[-v<ver>]-controller-..`,
+        names from restdefinitions/) -- by name. This is what finds a hand-built image under any
+        repository name: the controller for OUR kinds is deployed under OUR RestDefinition name
+        whatever its image is called.
+    Widening what is EXAMINED can only add VOIDs, never accept anything. The name rule is anchored by
+    re.match plus the required `-controller` (`arubacloud-network-vpc` does not claim `arubacloud-network-vpcpeering-...`) and does not match
+    a bare `-controller` suffix, which would sweep in every composition-dynamic-controller.
+    A by-name pod with no rdc-named container has ALL its containers examined (which one is the
+    controller is unknowable); a by-image pod has only its rdc-named containers examined.
+    Returns {"examined": [{"pod", "full", "by", "containers"}], "skipped": [ns/name], "listed": n}."""
+    alt = "|".join(re.escape(n) for n in sorted(rd_names, key=len, reverse=True))
+    name_re = re.compile(rf"(?:{alt})(?:-v[0-9]+(?:-[0-9]+)*)?-controller(?:-|$)") if alt else None
+    examined, skipped = [], []
+    for p in pods:
+        md = p.get("metadata") or {}
+        full = f"{md.get('namespace')}/{md.get('name')}"
+        conts = (p.get("spec") or {}).get("containers") or []
+        by_img = [c for c in conts if RDC_NEEDLE in (c.get("image") or "")]
+        by_name = bool(name_re and name_re.match(md.get("name") or ""))
+        if by_img:
+            examined.append({"pod": p, "full": full, "by": "image+name" if by_name else "image",
+                             "containers": [c.get("name") for c in by_img]})
+        elif by_name:
+            examined.append({"pod": p, "full": full, "by": "name",
+                             "containers": [c.get("name") for c in conts]})
+        else:
+            skipped.append(full)
+    return {"examined": examined, "skipped": sorted(skipped), "listed": len(pods)}
+
+
+def discovery_line(d):
+    """The statement of what was looked at: counts, and WHY the rest was skipped. Printed in
+    the success line and in every VOID message, so a skipped pod is never silent."""
+    by = {k: sum(1 for e in d["examined"] if e["by"] == k) for k in ("image", "name", "image+name")}
+    sk = d["skipped"]
+    first = f"; first {min(len(sk), 5)}: {', '.join(sk[:5])}" if sk else ""
+    return (f"discovery: {d['listed']} pods listed, {len(d['examined'])} examined (by image "
+            f"{by['image']}, by RestDefinition controller name {by['name']}, by both "
+            f"{by['image+name']}), {len(sk)} skipped (no container image names {RDC_NEEDLE} and "
+            f"the pod name is no RestDefinition controller Deployment's{first})")
+
+
+def verify_controllers(kube, pin=None, digests=None, rd_names=None):
+    """The guard proper. Returns (line, discovery) when every examined controller container runs
+    exactly the pinned version AND the kubelet reports the digest of the bytes it ran; raises
+    Void(VOID_IMAGE_PIN ...) otherwise, always naming the tag found, the pin expected, the running
+    digest(s) and what discovery looked at. check_image_pin() is this, minus the discovery dict.
+
+    WHAT IS VERIFIED. The tag is checked against the pin, and the running imageID digest against
+    the digests recorded for the pin in scripts/rdc-image-digests.yaml (`digests`, for tests,
+    replaces that file's content): index first, then a per-platform manifest; a recorded
+    attestation digest is refused by name, any other digest as unrecognised. A pin with no
+    recorded version is VOID (see the module docstring). A container whose digest cannot be read
+    is VOID: the binary is unidentified.
+
+    THE REPOSITORY STRING IS NOT THE IDENTITY (#238 item 4). An image pulled through a mirror or
+    pull-through cache has another repository and the same bytes; it is accepted ONLY when its
+    running digest is a recorded digest of the pin, and the line says the repository differed. With
+    an unrecorded digest the repository mismatch is a problem again. Nothing is accepted on name."""
     if pin is None:
         try:
             pin = cc.pinned_oasgen_version()
@@ -652,26 +796,32 @@ def check_image_pin(kube, pin=None, digests=None):
     want_repo = cc.RDC_IMAGE_REPO
     if digests is None:
         digests = load_rdc_digests()
+    if rd_names is None:
+        rd_names = restdefinition_names()
     rec = digests.get(pin)
-    pods = cc.pods_by_image(kube, RDC_NEEDLE)
+    disc = discover_controllers(kube.json("get", "pods", "-A")["items"], rd_names)
+    dline = discovery_line(disc)
     expect = f"pin expected: {pin} ({want_repo}:{pin})"
-    if not pods:
+    if not disc["examined"]:
         raise Void(f"{V_VOID_IMAGE_PIN}: tag found: none; running digest: none -- no pod with a "
-                   f"`{RDC_NEEDLE}` container image was found; {expect}")
-    found, problems, running_set, how = {}, [], set(), {}
+                   f"`{RDC_NEEDLE}` container image and no RestDefinition controller pod was "
+                   f"found; {expect}; {dline}")
+    found, problems, running_set, how, notes = {}, [], set(), {}, []
     if rec is None:
         problems.append(f"no digest is recorded for rest-dynamic-controller {pin}, so the running "
                         f"bytes cannot be verified; record it in "
                         f"{os.path.relpath(DIGESTS_FILE, ROOT)} (provenance commands are in that "
                         f"file's header)")
-    for p in pods:
-        pod = f"{p['metadata'].get('namespace')}/{p['metadata'].get('name')}"
+    for ex in disc["examined"]:
+        p, pod = ex["pod"], ex["full"]
         for c in p["spec"].get("containers", []):
-            img = c.get("image") or ""
-            if RDC_NEEDLE not in img:
+            if c.get("name") not in ex["containers"]:
                 continue
+            img = c.get("image") or ""
             found.setdefault(img, []).append(pod)
             repo, tag, spec_digest = cc.parse_image_ref(img)
+            if ex["by"] == "name":
+                notes.append(f"{pod}: found by Deployment name, not by image ({img or 'empty'})")
             if not img:
                 problems.append("image unreadable (empty)")
             elif tag is None:
@@ -680,23 +830,32 @@ def check_image_pin(kube, pin=None, digests=None):
                 problems.append(f"{img}: tag `{tag}` is not a version")
             elif tag != pin:
                 problems.append(f"{img}: tag `{tag}` is version {tag}, not the pin {pin}")
-            elif repo != want_repo:
-                problems.append(f"{img}: tag matches the pin but the repository is not {want_repo}")
             running = cc.running_digest(p, c.get("name"))
+            accepted = None
             if running is None:
                 problems.append(f"{pod}: no readable imageID digest in containerStatuses, so the "
                                 f"binary is unidentified")
             else:
                 running_set.add(running)
                 if rec is not None:
-                    kind, why = classify_digest(running, rec)
-                    if kind:
-                        how[running] = kind
+                    accepted, why = classify_digest(running, rec)
+                    if accepted:
+                        how[running] = accepted
                     else:
                         problems.append(f"{pod}: {why}")
                 if spec_digest and spec_digest != running:
                     problems.append(f"{pod}: image field names {spec_digest} but the kubelet "
                                     f"reports {running} running")
+            if tag == pin and repo != want_repo:
+                if accepted:
+                    notes.append(f"{img}: repository `{repo}` is not {want_repo}; accepted ONLY "
+                                 f"because the running digest {running} is the recorded {accepted} "
+                                 f"digest -- the digest is the identity, the repository string "
+                                 f"carried no weight")
+                else:
+                    problems.append(f"{img}: tag matches the pin but the repository is not "
+                                    f"{want_repo} and the running digest is not a recorded one, "
+                                    f"so nothing says these are the published bytes")
     if len(running_set) > 1:
         problems.append(f"{len(running_set)} different digests are running under the pin")
     summary = "; ".join(f"{i} x{len(v)}" for i, v in sorted(found.items())) or "none"
@@ -704,22 +863,104 @@ def check_image_pin(kube, pin=None, digests=None):
     dig = ", ".join(sorted(running_set)) or "none"
     if problems or not found:
         raise Void(f"{V_VOID_IMAGE_PIN}: tag(s) found: {tags} [{summary}]; running digest(s): "
-                   f"{dig}; {expect}; {'; '.join(problems) or 'no container image matched'}. "
+                   f"{dig}; {expect}; {'; '.join(problems) or 'no container image matched'}; "
+                   f"{'; '.join(notes) + '; ' if notes else ''}{dline}. "
                    f"Per-kind outcomes for this binary say nothing about the pin and are not "
                    f"produced")
     matched = ", ".join(f"{d} = recorded {k} digest" for d, k in sorted(how.items()))
     return (f"image pin OK: {summary} == pin {pin}; running digest {matched} VERIFIED against "
             f"{os.path.relpath(DIGESTS_FILE, ROOT)} (offline: as trustworthy as the provenance "
-            f"recorded there; the registry was not consulted)")
+            f"recorded there; the registry was not consulted); "
+            f"{'; '.join(notes) + '; ' if notes else ''}{dline}"), disc
 
 
-def live(kube, namespace, since, requested, expected, n_kinds_total, pin=None, digests=None):
-    check_image_pin(kube, pin, digests)      # BEFORE any Event is read or any row produced
+def check_image_pin(kube, pin=None, digests=None, rd_names=None):
+    """The one-line description of what was verified, or Void. See verify_controllers."""
+    return verify_controllers(kube, pin, digests, rd_names)[0]
+
+
+def _iso(t):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+
+
+def check_emission_order(disc, events, now=None, since=3600):
+    """#238 item 3. The guard reads the pods when the capture RUNS; the Events it vouches for were
+    spoken earlier, and Events outlive pods by about an hour. Emission time is not readable
+    afterwards, so this asserts the strongest thing that is: a container cannot have spoken an
+    Event before it started. Returns a one-line statement; raises Void when
+
+      - an in-window UpdateBody* Event is undated (it cannot be ordered), or
+      - an examined container's start time is unreadable (it cannot be shown to precede), or
+      - an examined container started AFTER the earliest in-window Event's FIRST occurrence (a
+        controller was rolled or restarted between the chain and the capture, so the image read
+        now is not shown to be the image that spoke), or
+      - an in-window Event names, as its emitter, a pod that discovery SKIPPED (the evidence came
+        from a binary nothing here examined).
+
+    NOT established: this is one global comparison, not per controller (a restart anywhere voids
+    the run, because attributing an Event to its controller needs an emitter the Event may not
+    carry); startedAt is the kubelet's clock and the Event stamps the controller's or apiserver's,
+    so a skew of a few seconds could misorder an Event spoken at the instant of start; an emitter
+    that names no current pod is counted, not refused (the field is client-asserted and its content
+    for this controller has not been confirmed offline)."""
+    now = time.time() if now is None else now
+    ours = [e for e in events if e["reason"] in REASONS]
+    vouched, _, _ = window_split(ours, now, since)
+    starts = {}
+    for ex in disc["examined"]:
+        statuses = {s.get("name"): s for s in (ex["pod"].get("status") or {}).get("containerStatuses") or []}
+        for cn in ex["containers"]:
+            run = ((statuses.get(cn) or {}).get("state") or {}).get("running") or {}
+            starts[f"{ex['full']}/{cn}"] = cc._parse_ts(run.get("startedAt"))
+    known = [t for t in starts.values() if t is not None]
+    since_txt = (f"; the examined containers have been running since {_iso(max(known))} "
+                 f"(window began {_iso(now - since)})") if known and len(known) == len(starts) else ""
+    if not vouched:
+        return f"emission order: no UpdateBody* Event in the window, so none is vouched for{since_txt}"
+    undated = [e for e in vouched if e.get("first_epoch") is None]
+    if undated:
+        raise Void(f"{V_VOID_IMAGE_PIN}: {len(undated)} in-window UpdateBody* Event(s) carry no "
+                   f"timestamp, so they cannot be shown to postdate the controller they are "
+                   f"attributed to")
+    blind = sorted(k for k, t in starts.items() if t is None)
+    if blind:
+        raise Void(f"{V_VOID_IMAGE_PIN}: the start time of {', '.join(blind)} is unreadable "
+                   f"(not in state running), so it cannot be shown to precede the {len(vouched)} "
+                   f"Event(s) it is vouched for")
+    first = min(e["first_epoch"] for e in vouched)
+    late = sorted((t, k) for k, t in starts.items() if t > first)
+    if late:
+        raise Void(f"{V_VOID_IMAGE_PIN}: {late[-1][1]} started at {_iso(late[-1][0])}, AFTER the "
+                   f"earliest in-window UpdateBody* Event ({_iso(first)}): the controller was "
+                   f"rolled or restarted between the chain and this capture, so the image read now "
+                   f"is not shown to be the one that produced the evidence. Re-run the chain "
+                   f"against the settled controller")
+    skipped = set(d.split("/", 1)[-1] for d in disc["skipped"])
+    examined = {ex["full"].split("/", 1)[-1] for ex in disc["examined"]}
+    named = [e["emitter"] for e in vouched if e.get("emitter")]
+    hit = sorted({n for n in named if n in skipped})
+    if hit:
+        raise Void(f"{V_VOID_IMAGE_PIN}: UpdateBody* Event(s) name pod(s) {', '.join(hit)} as their "
+                   f"emitter, and discovery SKIPPED them: the evidence came from a binary nothing "
+                   f"here examined")
+    ok = sum(1 for n in named if n in examined)
+    return (f"emission order: all {len(starts)} examined container(s) started at or before the "
+            f"earliest in-window UpdateBody* Event ({_iso(first)}, {len(vouched)} Event(s)); "
+            f"emitter stated on {len(named)} ({ok} an examined pod, {len(named) - ok} naming no "
+            f"current pod -- unverified), not stated on {len(vouched) - len(named)}{since_txt}")
+
+
+def live(kube, namespace, since, requested, expected, n_kinds_total, pin=None, digests=None,
+         rd_names=None, now=None):
+    pin_line, disc = verify_controllers(kube, pin, digests, rd_names)   # BEFORE any Event is read
     events, total = collect_events(kube, namespace)
+    order_line = check_emission_order(disc, events, now=now, since=since)
     logs = cc.read_component_logs(kube, since, RDC_NEEDLE)
     cov = logs["coverage"]
-    return analyse(events, total, logs["lines"], bool(cov["pods"]), expected, requested,
-                   n_kinds_total, since=since, rdc_gaps=cov["gaps"])
+    rep = analyse(events, total, logs["lines"], bool(cov["pods"]), expected, requested,
+                  n_kinds_total, now=now, since=since, rdc_gaps=cov["gaps"])
+    rep["controls"]["image_pin"], rep["controls"]["emission_order"] = pin_line, order_line
+    return rep
 
 
 # ------------------------------------------------------------------ Go port (test fixture only)
@@ -999,29 +1240,51 @@ def self_test():
     table = {pin: {"index": DIG_A, "platforms": {"linux/amd64": DIG_AMD, "linux/arm64": DIG_ARM},
                    "attestations": [DIG_ATT1, DIG_ATT2]}}
 
-    def mkpod(img, name="rdc-1", image_id=DIG_A):
-        return {"metadata": {"namespace": "krateo-system", "name": name},
+    START = _iso(now - 1800)     # planted pods have been running for 30 minutes at `now`
+
+    def mkpod(img, name="rdc-1", image_id=DIG_A, started=START, ns="krateo-system"):
+        return {"metadata": {"namespace": ns, "name": name},
                 "spec": {"containers": [{"name": "c", "image": img}]},
                 "status": {"containerStatuses": [dict(
-                    {"name": "c", "restartCount": 0},
+                    {"name": "c", "restartCount": 0,
+                     "state": {"running": {"startedAt": started}} if started else {"waiting": {}}},
                     **({"imageID": image_id} if image_id else {}))]}}
+
+    RD = ["arubacloud-network-vpc", "arubacloud-compute-cloudserver"]   # planted names, not the repo's
+    HAND = "arubacloud-network-vpc-v1-0-controller-5d8c7-abcde"          # a controller pod for OUR kind
+
+    def arm(label, fn):
+        """One arm. An arm that RAISES is a FAILED arm that says so; it must never crash the run
+        (a crash would read as 'caught') nor be skipped."""
+        try:
+            ok, msg = fn()
+        except Exception as e:      # noqa: BLE001 -- deliberate: any exception is a failed arm
+            ok, msg = False, f"ARM RAISED {type(e).__name__}: {e}"
+        print(f"  [{'ok' if ok else 'FAIL'}] {label}\n      -> {msg}")
+        if not ok:
+            fails.append(label)
 
     print(f"self-test: image-pin guard (the pin is derived: {pin}); each VOID message verbatim")
 
-    def pin_arm(label, pods, want_void, must=(), digests=None):
+    def pin_arm(label, pods, want_void, must=(), digests=None, must_not=()):
         digests = table if digests is None else digests
         fk = FakeKube([], pods, [])
         try:
-            msg, void = check_image_pin(fk, pin, digests), False
+            msg, void = check_image_pin(fk, pin, digests, rd_names=RD), False
         except Void as e:
             msg, void = str(e), True
-        ok = (void == want_void) and all(m in msg for m in must)
+        except Exception as e:      # noqa: BLE001 -- an arm that raises FAILS, it does not crash
+            print(f"  [FAIL] {label}\n      -> ARM RAISED {type(e).__name__}: {e}")
+            fails.append(label)
+            return
+        ok = (void == want_void) and all(m in msg for m in must) \
+            and not any(m in msg for m in must_not)
         if not void:    # a pass must name the binary it measured
             ok = ok and "running digest sha256:" in msg and "VERIFIED against" in msg \
                 and "REPORTED" not in msg
         if void:        # the guard sits in front of Event collection: no Event call may precede it
             try:
-                live(fk, None, 3600, ["Backup"], expected, n_total, digests=digests)
+                live(fk, None, 3600, ["Backup"], expected, n_total, digests=digests, rd_names=RD)
                 ok = False
             except Void:
                 ok = ok and not any(c[:2] == ("get", "events") for c in fk.calls)
@@ -1038,8 +1301,9 @@ def self_test():
             must=("110-test", "not a version", pin))
     pin_arm("(d) no controller deployment/pod found -> VOID", [], True,
             must=("none", pin, V_VOID_IMAGE_PIN))
-    pin_arm("(e) pinned tag from another repository (a local retag) -> VOID",
-            [mkpod(f"local/rest-dynamic-controller:{pin}")], True, must=("repository", pin))
+    pin_arm("(e) pinned tag from another repository (a local retag) with UNRECORDED bytes -> VOID",
+            [mkpod(f"local/rest-dynamic-controller:{pin}", image_id=DIG_B)], True,
+            must=("repository", pin, "not a recorded one"))
     pin_arm("(f) mixed fleet, one pod pinned and one 108-live -> VOID",
             [mkpod(pinned_img, "rdc-1"), mkpod(f"{cc.RDC_IMAGE_REPO}:108-live", "rdc-2")], True,
             must=("108-live", pin))
@@ -1165,6 +1429,170 @@ def self_test():
                "must name repository")
     loader_arm("(z4) loader refuses a record with no index",
                hdr + f"    platforms: {{linux/amd64: {DIG_AMD}}}\n", "not a sha256:<64 hex> digest")
+
+    print("self-test: discovery (#238 item 2) -- what is examined, what is skipped, and why")
+    pods_ok = [mkpod(pinned_img, "rdc-ok")]
+    pin_arm("(D1) a hand-built image under ANOTHER name, in a pod named for one of OUR "
+            "RestDefinitions, beside a genuine pinned controller -> VOID naming it (an image-only "
+            "discovery never examined it)",
+            pods_ok + [mkpod(f"corp.example/mything:{pin}", HAND, image_id=DIG_B)], True,
+            must=(HAND, "found by Deployment name", "by RestDefinition controller name 1",
+                  "2 pods listed, 2 examined"))
+    pin_arm("(D2) the same hand-built name but the RECORDED bytes -> proceeds, and says it was "
+            "found by Deployment name (the digest is the identity, in both directions)",
+            pods_ok + [mkpod(f"corp.example/mything:{pin}", HAND, image_id=DIG_A)], False,
+            must=("by RestDefinition controller name 1", "found by Deployment name"))
+    pin_arm("(D3) unrelated pods are SKIPPED and COUNTED: coredns, a composition-dynamic-controller "
+            "whose name ends -controller, and a name that only starts like a RestDefinition's",
+            pods_ok + [mkpod("registry.k8s.io/coredns:v1", "coredns-1", ns="kube-system"),
+                       mkpod("ghcr.io/krateo-platformops/composition-dynamic-controller:1.0.0",
+                             "foo-controller-7c9-xyz"),
+                       mkpod("corp.example/other:1", "arubacloud-network-vpcpeering-v1-0-controller-1-a")],
+            False, must=("4 pods listed, 1 examined", "3 skipped", "first 3:", "coredns-1"))
+    pin_arm("(D4) no controller at all: the VOID states what was looked at (1 listed, 0 examined, "
+            "1 skipped)", [mkpod("registry.k8s.io/coredns:v1", "coredns-1", ns="kube-system")], True,
+            must=("1 pods listed, 0 examined", "1 skipped", V_VOID_IMAGE_PIN))
+    import tempfile
+    real_names = restdefinition_names()
+    n_files = len(glob.glob(os.path.join(ROOT, "restdefinitions", "*", "*.yaml")))
+    d5 = discover_controllers([mkpod("corp.example/x:1", f"{n}-v1-0-controller-aa-bb")
+                               for n in real_names], real_names)
+    arm("(D5) every REAL RestDefinition name is read (one per file, all distinct) and each one "
+        "finds a controller pod by name",
+        lambda: (len(real_names) == n_files and len(set(real_names)) == n_files > 0
+                 and len(d5["examined"]) == n_files and not d5["skipped"],
+                 f"{len(real_names)} names for {n_files} files, {len(set(real_names))} distinct, "
+                 f"{len(d5['examined'])} examined"))
+
+    def names_void(files):
+        with tempfile.TemporaryDirectory() as td:
+            os.makedirs(os.path.join(td, "restdefinitions", "x"))
+            for fn, body in files.items():
+                with open(os.path.join(td, "restdefinitions", "x", fn), "w") as fh:
+                    fh.write(body)
+            try:
+                restdefinition_names(td)
+            except Void as e:
+                return True, str(e)
+        return False, "ACCEPTED (wrong): discovery by name would be silently off"
+    arm("(D6) no RestDefinition files -> VOID, never an empty (silently off) name rule",
+        lambda: names_void({}))
+    arm("(D7) one RestDefinition file with no metadata.name among good ones -> VOID (it must not be "
+        "skipped: its controller would then be undiscoverable by name)", lambda: names_void(
+        {"a.yaml": "kind: RestDefinition\nmetadata: {name: arubacloud-x-y}\n",
+         "b.yaml": "kind: RestDefinition\nmetadata: {}\n"}))
+
+    print("self-test: mirrors (#238 item 4) -- the digest is the identity, the repository string is not")
+    MIRROR = f"mirror.corp:5000/proxy/{cc.RDC_IMAGE_REPO}"
+    pin_arm("(M1) a pull-through mirror (other repository, pinned tag) running the RECORDED index "
+            "digest -> proceeds, says the repository differed and that the digest decided",
+            [mkpod(f"{MIRROR}:{pin}")], False,
+            must=(f"repository `{MIRROR}` is not {cc.RDC_IMAGE_REPO}", "recorded index digest",
+                  "the digest is the identity"))
+    pin_arm("(M2) the same mirror running an UNRECORDED digest -> VOID (never accepted on name)",
+            [mkpod(f"{MIRROR}:{pin}", image_id=DIG_B)], True,
+            must=("not a recorded one", "matches no digest recorded"))
+    pin_arm("(M3) the mirror running a build ATTESTATION digest -> VOID as an attestation",
+            [mkpod(f"{MIRROR}:{pin}", image_id=DIG_ATT1)], True, must=("ATTESTATION",))
+    pin_arm("(M4) the mirror with the right digest but another TAG -> VOID (a tag that contradicts "
+            "the digest is a mirror misconfigured, not the pin)",
+            [mkpod(f"{MIRROR}:{other}")], True, must=(other, "not the pin"))
+    pin_arm("(M5) the mirror running a digest recorded for ANOTHER version -> VOID",
+            [mkpod(f"{MIRROR}:{pin}", image_id=DIG_B)], True, must=("matches no digest recorded",),
+            digests={pin: table[pin], "0.0.1": {"index": DIG_B, "platforms": {}, "attestations": []}})
+
+    print("self-test: emission order (#238 item 3) -- a container cannot have spoken before it started")
+    NOW = now
+
+    def oev(first=None, last=None, reason="UpdateBodyPruned", emitter=None, dated=True):
+        f = NOW - 600 if first is None else first
+        l = f if last is None else last
+        return {"kind": "Kaas", "ns": "ns", "name": "k", "reason": reason, "message": "m",
+                "ts": _iso(l) if dated else None, "first_epoch": f if dated else None,
+                "emitter": emitter}
+
+    def disc_of(*pods, extra_skipped=()):
+        d = discover_controllers(list(pods) + [mkpod("registry.k8s.io/coredns:v1", n)
+                                               for n in extra_skipped], RD)
+        return d
+
+    def order(events, *pods, expect_void=None, must=(), extra_skipped=()):
+        d = disc_of(*pods, extra_skipped=extra_skipped)
+        try:
+            msg, void = check_emission_order(d, events, now=NOW, since=3600), False
+        except Void as e:
+            msg, void = str(e), True
+        return (void == expect_void) and all(m in msg for m in must), msg
+
+    good = mkpod(pinned_img)
+    arm("(O1) the Event is later than the container's start -> ordered, stated",
+        lambda: order([oev()], good, expect_void=False, must=("emission order: all 1 examined",)))
+    arm("(O2) the container started AFTER the earliest in-window Event (a roll between chain and "
+        "capture) -> VOID naming both times",
+        lambda: order([oev(first=NOW - 3000)], good, expect_void=True,
+                      must=("AFTER", _iso(NOW - 1800), _iso(NOW - 3000), "rolled or restarted")))
+    arm("(O3) a REPEATED Event: last seen after the start, FIRST seen before it -> VOID (the "
+        "first occurrence decides, not lastTimestamp)",
+        lambda: order([oev(first=NOW - 3000, last=NOW - 100)], good, expect_void=True,
+                      must=("AFTER",)))
+    arm("(O4) the container's start is unreadable (not running) while an Event is vouched for "
+        "-> VOID", lambda: order([oev()], mkpod(pinned_img, started=None), expect_void=True,
+                                 must=("unreadable",)))
+    arm("(O5) nothing in the window to order -> no VOID even with an unreadable start, and it "
+        "says nothing is vouched for",
+        lambda: order([], mkpod(pinned_img, started=None), expect_void=False,
+                      must=("none is vouched for",)))
+    arm("(O6) an Event OUTSIDE the window is not vouched for, whatever its time",
+        lambda: order([oev(first=NOW - 7200)], good, expect_void=False,
+                      must=("none is vouched for",)))
+    arm("(O7) an undated in-window Event cannot be ordered -> VOID",
+        lambda: order([oev(dated=False)], good, expect_void=True, must=("no timestamp",)))
+    arm("(O8) an Event spoken in the very second the container started is NOT refused",
+        lambda: order([oev(first=NOW - 1800)], good, expect_void=False, must=("emission order",)))
+    arm("(O9) an Event whose emitter is a pod discovery SKIPPED -> VOID naming it",
+        lambda: order([oev(emitter="shadow-ctl-1")], good, expect_void=True, extra_skipped=("shadow-ctl-1",),
+                      must=("shadow-ctl-1", "SKIPPED")))
+    arm("(O10) an emitter that is an examined pod is counted as such; one naming no current pod "
+        "is counted as unverified, not refused",
+        lambda: order([oev(emitter="rdc-1"), oev(emitter="gone-pod-9")], good, expect_void=False,
+                      must=("emitter stated on 2 (1 an examined pod, 1 naming no current pod",)))
+    arm("(O11) a non-UpdateBody Event is not vouched for (a Scheduled Event before the start is "
+        "irrelevant)", lambda: order([oev(first=NOW - 3000, reason="Scheduled")], good,
+                                     expect_void=False, must=("none is vouched for",)))
+
+    def live_roll():
+        t = time.time()
+        iso = lambda x: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(x))
+        raw = [{"involvedObject": {"kind": "Registry", "name": "r", "namespace": "ns"},
+                "reason": "UpdateBodyPruned", "lastTimestamp": iso(t - 600),
+                "message": go_prune_message(expected["Registry"])[1]}]
+        fk2 = FakeKube(raw, [mkpod(pinned_img, started=iso(t - 20))], [])   # rolled 20s ago
+        try:
+            live(fk2, "ns", 3600, ["Registry"], expected, n_total, digests=table, rd_names=RD)
+        except Void as e:
+            read_events = any(c[:2] == ("get", "events") for c in fk2.calls)
+            read_logs = any(c[0] == "logs" for c in fk2.calls)
+            return read_events and not read_logs and "AFTER" in str(e), \
+                f"events read={read_events}, logs read={read_logs}: {str(e)[:150]}"
+        return False, "live() produced a report across a roll"
+    def collect_fields():
+        raw = [{"involvedObject": {"kind": "Kaas", "name": "k"}, "reason": "UpdateBodyPruned",
+                "firstTimestamp": "2026-12-08T09:00:00Z", "lastTimestamp": "2026-12-08T10:00:00Z",
+                "reportingInstance": "rdc-1", "message": "m"},
+               {"involvedObject": {"kind": "Kaas", "name": "k"}, "reason": "UpdateBodyPruned",
+                "eventTime": "2026-12-08T10:30:00Z", "source": {"host": "rdc-2"}, "message": "m"},
+               {"involvedObject": {"kind": "Kaas", "name": "k"}, "reason": "UpdateBodyPruned",
+                "message": "m"}]
+        got, _ = collect_events(FakeKube(raw, [], []), None)
+        f = [(e["first_epoch"], e["emitter"]) for e in got]
+        want = [(cc._parse_ts("2026-12-08T09:00:00Z"), "rdc-1"),
+                (cc._parse_ts("2026-12-08T10:30:00Z"), "rdc-2"), (None, None)]
+        return f == want, f"{f}"
+    arm("(O13) collect_events carries the EARLIEST of firstTimestamp/eventTime/lastTimestamp, and "
+        "the emitter from reportingInstance or source.host, None when absent", collect_fields)
+    arm("(O12) through live(): a controller rolled after the Event -> VOID before any log is read "
+        "and before any verdict row exists", live_roll)
+
     tag_forms = [
         ("repo:tag", "repo:1.8.3", ("repo", "1.8.3", None)),
         ("repo@sha256", f"repo@{DIG_A}", ("repo", None, DIG_A)),
@@ -1194,7 +1622,7 @@ def self_test():
     fails += [] if ok else ["pin unreadable"]
 
     print("self-test: end to end through the reused Kube/read_component_logs path (fake kubectl)")
-    pod = mkpod(pinned_img)
+    pod = mkpod(pinned_img, started='2020-01-01T00:00:00Z')   # real-time arm: a start in the real past
     raw_ev = [{"involvedObject": {"kind": "Kaas", "name": "k"}, "reason": "Scheduled",
                "message": "m", "lastTimestamp": stamp},
               {"involvedObject": {"kind": "Registry", "name": "r", "namespace": "ns"},
@@ -1202,14 +1630,25 @@ def self_test():
                    "%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                "message": go_prune_message(expected["Registry"])[1]}]
     fk = FakeKube(raw_ev, [pod], [refusal_kaas])
-    rep = live(fk, "ns", 3600, ["Kaas", "Registry"], expected, n_total, digests=table)
-    rows = {r["kind"]: r["verdict"] for r in rep["rows"]}
-    ok = rows == {"Kaas": V_VOID_REFUSED, "Registry": V_MATCH} and \
-        rep["controls"]["events_listed"] == 2 and rep["controls"]["rejections"] == 1
-    print(f"  [{'ok' if ok else 'FAIL'}] {rows}, controls events={rep['controls']['events_listed']} "
-          f"rejections={rep['controls']['rejections']}")
-    fails += [] if ok else ["end to end"]
-    print("\n" + render(rep, " (from the OAS-derived total of 36)"))
+    try:
+        rep = live(fk, "ns", 3600, ["Kaas", "Registry"], expected, n_total, digests=table, rd_names=RD)
+    except Exception as e:      # noqa: BLE001 -- the end-to-end arm FAILS, it does not crash the run
+        rep = None
+        print(f"  [FAIL] end to end: ARM RAISED {type(e).__name__}: {e}")
+        fails.append("end to end")
+    if rep is not None:
+        rows = {r["kind"]: r["verdict"] for r in rep["rows"]}
+        text = render(rep, " (from the OAS-derived total of 36)")
+        ok = rows == {"Kaas": V_VOID_REFUSED, "Registry": V_MATCH} and \
+            rep["controls"]["events_listed"] == 2 and rep["controls"]["rejections"] == 1
+        print(f"  [{'ok' if ok else 'FAIL'}] {rows}, controls events={rep['controls']['events_listed']} "
+              f"rejections={rep['controls']['rejections']}")
+        fails += [] if ok else ["end to end"]
+        ok = "image pin OK:" in text and "discovery:" in text and "emission order:" in text
+        print(f"  [{'ok' if ok else 'FAIL'}] the rendered report PRINTS the image-pin line, the "
+              f"discovery counts and the emission-order statement (live() once discarded the first)")
+        fails += [] if ok else ["render omits the guard lines"]
+        print("\n" + text)
     print(f"\nself-test: {'FAILED: ' + ', '.join(fails) if fails else 'all plants detected'}")
     return 1 if fails else 0
 
