@@ -29,6 +29,7 @@ same controller, in the same minute. Per group:
 EMPTY BECAUSE THE STUB DID NOT SEND IT (the control arms) is kept apart from EMPTY BECAUSE THE
 CONTROLLER/CRD CANNOT HOLD IT (EMPTY-STUB-SENT), and a field whose arms did not settle is VOID.
 """
+import contextlib
 import json
 import os
 import re
@@ -44,7 +45,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import yaml  # noqa: E402
-from prune_image import pin  # noqa: E402
+import harness  # noqa: E402
 from waits import wait_until  # noqa: E402
 
 CL = os.environ.get("STATUS_FIELDS_CLUSTER") or "kog-status-fields"
@@ -353,8 +354,7 @@ def kube_json(*a):
 
 
 def up(repo, rows):
-    wf = open(f"{repo}/.github/workflows/validate.yaml").read()
-    oasgen, node = pin(wf, "OASGEN_VERSION"), pin(wf, "KIND_NODE_IMAGE")
+    oasgen, node = harness.read_pins_from_repo(repo)     # VOIDs on a pin it cannot read
     print(f"pins: OASGEN_VERSION={oasgen} KIND_NODE_IMAGE={node}")
     sh("kind", "create", "cluster", "--name", CL, "--image", node, "--wait", "120s")
     for name in ("oasgen-provider-crds", "oasgen-provider"):
@@ -625,11 +625,25 @@ def load_json(p):
     return json.load(open(p))
 
 
+def generation_states(items):
+    """#253: every CR's conditions are read beside metadata.generation / status.observedGeneration. A pair that
+    disagrees VOIDs; an ABSENT observedGeneration (a Create-fails arm never converges) is counted, not an error.
+    Returns the per-state counts plus the limit, so the limit travels with the result."""
+    counts = {harness.GEN_VERIFIED: 0, harness.GEN_UNVERIFIABLE: 0}
+    for cr in items:
+        st, _ = harness.attribute_generation(cr, cr["metadata"]["name"])
+        counts[st] += 1
+    counts["limit"] = harness.GEN_LIMIT
+    return counts
+
+
 def judge(out, repo=ROOT, write=True):
     by, counts = scope(repo)
     rows = load_json(f"{out}/plan.json")
     items = load_json(f"{out}/crs-live.json")["items"]
     crs_by = {i["metadata"]["name"]: i for i in items}
+    gens = generation_states(items)      # VOIDs on a CR whose conditions describe a different spec (#253)
+    print("generation attribution:", {k: v for k, v in gens.items() if k != "limit"}, "|", gens["limit"])
     recs = [json.loads(x) for x in open(f"{out}/requests.jsonl").read().splitlines() if x.strip()]
     results = judge_all(rows, crs_by, by, post_seen_from(recs, rows), load_json(f"{out}/crd-status.json"))
     summary = {"scope_counts": counts, "in_scope": len(results), "rows": results}
@@ -754,6 +768,18 @@ def self_test():
         fill({"k": "REPLACE", "n": "REPLACE", "e": "REPLACE", "z": 0}, {"properties": {"k": {"type": "string"}, "n": {"type": "integer", "minimum": 5},
              "e": {"enum": ["Basic", "Advanced"]}, "z": {"type": "integer", "minimum": 3}, "need": {"type": "boolean"}}, "required": ["need"]}, [])
         == {"k": "stub-k", "n": 5, "e": "Basic", "z": 3, "need": False})
+    # 3b. generation attribution (#253): the judge's input is checked, absence is counted not VOIDed
+    mkc = lambda n, g, o: {"metadata": {"name": n, "generation": g}, "status": ({} if o is None else {"observedGeneration": o})}
+    with open(os.devnull, "w") as dn, contextlib.redirect_stderr(dn):
+        g = generation_states([mkc("a", 2, 2), mkc("b", 1, None)])
+        arm("generation: one verified + one unstamped (create-fails never converges) are COUNTED, and absence does not VOID",
+            g[harness.GEN_VERIFIED] == 1 and g[harness.GEN_UNVERIFIABLE] == 1 and "non-converged" in g["limit"])
+        try:
+            generation_states([mkc("a", 2, 2), mkc("planted", 3, 2)])
+            planted = False
+        except harness.Void:
+            planted = True
+        arm("generation: a planted generation 3 / observedGeneration 2 CR VOIDs the whole judgement", planted)
     # 4. the committed evidence, if present: recompute and compare, then assert the facts the doc relies on
     ev = os.path.join(HERE, EVIDENCE_NAME)
     if os.path.exists(os.path.join(ev, "results.json")):

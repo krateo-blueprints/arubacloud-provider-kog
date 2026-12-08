@@ -140,6 +140,10 @@ def summarise_child(obj):
     return {
         "kind": obj.get("kind"), "name": md.get("name"),
         "ready": cond(obj, "Ready"), "synced": cond(obj, "Synced"),
+        # #253: recorded beside the conditions so a verdict can be attributed to a spec offline.
+        # Only recorded here (a sampler); the VOID lives in the stub-harness readers.
+        "generation": md.get("generation"),
+        "observedGeneration": (obj.get("status") or {}).get("observedGeneration"),
         "resourceVersion": md.get("resourceVersion"),
         # the four create markers, raw, so the SAME predicate the latch check uses can
         # be applied offline

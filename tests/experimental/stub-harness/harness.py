@@ -69,6 +69,41 @@ def read_pins_from_repo(repo):
     return read_pins(wf)
 
 
+# ------------------------------------------------------------------ generation attribution (#253)
+GEN_VERIFIED = "verified"
+GEN_UNVERIFIABLE = "not-converged"
+
+# Stated beside every reading, the way the image-pin guard's success line states that the registry
+# was not consulted. The limit is part of the measurement.
+GEN_LIMIT = ("limit: a status.observedGeneration equal to metadata.generation attributes the conditions of a "
+             "CONVERGED pass to that generation; a non-converged pass carries no stamp by design, so a stale "
+             "non-converged verdict cannot be told from a fresh one; the conditions themselves carry no "
+             "observedGeneration (omitempty, never populated here)")
+
+
+def attribute_generation(cr, label="CR"):
+    """Read metadata.generation and status.observedGeneration beside the conditions. Returns
+    (state, line). THREE states, not two:
+      both present, equal       -> GEN_VERIFIED: conditions attributable to that generation.
+      both present, different   -> VOID: a verdict that cannot be attributed to a known spec is not readable.
+      observedGeneration ABSENT -> GEN_UNVERIFIABLE: the controller withholds the stamp on a pass that has not
+                                   converged, so absence is NOT an error and must not VOID (it would cry wolf on
+                                   every non-converged pass).
+    metadata.generation absent is a VOID: there is nothing to compare against."""
+    gen = (cr.get("metadata") or {}).get("generation")
+    obs = (cr.get("status") or {}).get("observedGeneration")
+    if gen is None:
+        raise Void(f"{label}: metadata.generation is absent, so no condition can be attributed to a spec")
+    if obs is not None and obs != gen:
+        raise Void(f"{label}: metadata.generation={gen} but status.observedGeneration={obs}: the conditions "
+                   f"describe a different spec than the one on the object; not a readable result")
+    if obs is None:
+        return GEN_UNVERIFIABLE, (f"{label}: metadata.generation={gen}, status.observedGeneration=absent: pass NOT "
+                                  f"converged, generation attribution unavailable on this pass; {GEN_LIMIT}")
+    return GEN_VERIFIED, (f"{label}: metadata.generation={gen} == status.observedGeneration={obs}: conditions "
+                          f"verified at generation {gen}; {GEN_LIMIT}")
+
+
 # ------------------------------------------------------------------ cluster name
 _NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
 
@@ -338,6 +373,23 @@ def self_test():
         arm("positive control: the plain `create` the old code used DOES fail on that state", False)
     except SystemExit:
         arm("positive control: the plain `create` the old code used DOES fail on that state", True)
+
+    print("self-test: generation attribution (#253) -- three states, and absence is NOT a VOID")
+    mk = lambda g, o: {"metadata": {"generation": g}, "status": ({} if o is None else {"observedGeneration": o})}
+    with contextlib.redirect_stderr(devnull):
+        st, line = attribute_generation(mk(3, 3), "x")
+        arm("equal -> verified, and the line says verified at generation 3", st == GEN_VERIFIED and "verified at generation 3" in line)
+        arm("the verified line states what it cannot see (non-converged, no per-condition stamp)",
+            "non-converged" in line and "carry no observedGeneration" in line)
+        arm("planted mismatch (generation 3, observed 2) -> VOID", voids(lambda: attribute_generation(mk(3, 2), "x")))
+        try:
+            st, line = attribute_generation(mk(3, None), "x")
+            absent_ok = st == GEN_UNVERIFIABLE and "NOT converged" in line and "verified at" not in line
+        except Void:
+            absent_ok = False       # a VOID here is the cry-wolf defect: an assertion failure, not a dead process
+        arm("observedGeneration ABSENT -> NOT a VOID; reported not-converged, not 'verified'", absent_ok)
+        arm("metadata.generation absent -> VOID", voids(lambda: attribute_generation({"status": {"observedGeneration": 1}}, "x")))
+        arm("observedGeneration 0 vs generation 1 is a disagreement, not an absence", voids(lambda: attribute_generation(mk(1, 0), "x")))
 
     print(f"self-test: {'FAILED ' + str(fails) if fails else 'all arms ok'}")
     return 1 if fails else 0

@@ -170,12 +170,20 @@ spec:
     print("UpdateBody* condition present:", got_cond)
     recs = stub_lines()
     open(f"{out}/requests.jsonl", "w").write("\n".join(json.dumps(r, sort_keys=True) for r in recs) + "\n")
-    open(f"{out}/cr-live.json", "w").write(sh(*K, "get", "images.arubacloud.ogen.krateo.io", "prune-probe", "-o", "json", check=False, quiet=True).stdout)
+    cr_txt = sh(*K, "get", "images.arubacloud.ogen.krateo.io", "prune-probe", "-o", "json", check=False, quiet=True).stdout
+    open(f"{out}/cr-live.json", "w").write(cr_txt)
     open(f"{out}/events.json", "w").write(sh(*K, "get", "events", "-A", "-o", "json", check=False, quiet=True).stdout)
     open(f"{out}/pods.json", "w").write(sh(*K, "-n", "krateo-system", "get", "pods", "-o", "json", check=False, quiet=True).stdout)
     r = sh(*K, "-n", "krateo-system", "logs", ctl, "--tail=-1", check=False, quiet=True)
     open(f"{out}/controller.log", "w").write(r.stdout + r.stderr)
     print(f"saved {len(recs)} stub records; put={got_put} condition={got_cond}")
+    # #253: the conditions above are only a verdict about a known spec if the generations agree. Evidence is
+    # already saved; a mismatch VOIDs the reading, it does not discard the files.
+    try:
+        cr = json.loads(cr_txt)
+    except ValueError:
+        raise harness.Void("cr-live.json is not JSON: the conditions cannot be attributed to a generation")
+    print(harness.attribute_generation(cr, "images/prune-probe")[1])
 
 
 def down():
