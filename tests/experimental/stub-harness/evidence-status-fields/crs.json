@@ -1,0 +1,4704 @@
+{
+ "apiVersion": "v1",
+ "kind": "List",
+ "items": [
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Hpc",
+   "metadata": {
+    "name": "hpc-ok",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "hpc-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "hpc-ok",
+     "tags": []
+    },
+    "properties": {
+     "linkedResources": [],
+     "node": {
+      "sku": "stub-sku",
+      "os": "stub-os",
+      "replicas": 0,
+      "storage": {
+       "size": 0,
+       "replicas": 0
+      },
+      "ram": {
+       "size": 0
+      }
+     },
+     "network": {
+      "publicSize": 0,
+      "bandwidth": "stub-bandwidth",
+      "multiCloudLink": false,
+      "mobileVpnEnabled": false,
+      "loadBalancer": {
+       "sku": "stub-sku",
+       "replicas": 0
+      }
+     },
+     "firewall": {
+      "sku": "stub-sku"
+     },
+     "management": {
+      "notes": "stub-notes",
+      "backup": {
+       "enabled": false,
+       "details": {
+        "licenses": 0,
+        "storages": 0
+       }
+      },
+      "disasterRecovery": {
+       "enabled": false,
+       "details": {
+        "managers": 0
+       }
+      },
+      "premiumAssistance": false
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Hpc",
+   "metadata": {
+    "name": "hpc-failget",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "hpc-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "hpc-failget",
+     "tags": []
+    },
+    "properties": {
+     "linkedResources": [],
+     "node": {
+      "sku": "stub-sku",
+      "os": "stub-os",
+      "replicas": 0,
+      "storage": {
+       "size": 0,
+       "replicas": 0
+      },
+      "ram": {
+       "size": 0
+      }
+     },
+     "network": {
+      "publicSize": 0,
+      "bandwidth": "stub-bandwidth",
+      "multiCloudLink": false,
+      "mobileVpnEnabled": false,
+      "loadBalancer": {
+       "sku": "stub-sku",
+       "replicas": 0
+      }
+     },
+     "firewall": {
+      "sku": "stub-sku"
+     },
+     "management": {
+      "notes": "stub-notes",
+      "backup": {
+       "enabled": false,
+       "details": {
+        "licenses": 0,
+        "storages": 0
+       }
+      },
+      "disasterRecovery": {
+       "enabled": false,
+       "details": {
+        "managers": 0
+       }
+      },
+      "premiumAssistance": false
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Hpc",
+   "metadata": {
+    "name": "hpc-p400",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "hpc-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "hpc-p400",
+     "tags": []
+    },
+    "properties": {
+     "linkedResources": [],
+     "node": {
+      "sku": "stub-sku",
+      "os": "stub-os",
+      "replicas": 0,
+      "storage": {
+       "size": 0,
+       "replicas": 0
+      },
+      "ram": {
+       "size": 0
+      }
+     },
+     "network": {
+      "publicSize": 0,
+      "bandwidth": "stub-bandwidth",
+      "multiCloudLink": false,
+      "mobileVpnEnabled": false,
+      "loadBalancer": {
+       "sku": "stub-sku",
+       "replicas": 0
+      }
+     },
+     "firewall": {
+      "sku": "stub-sku"
+     },
+     "management": {
+      "notes": "stub-notes",
+      "backup": {
+       "enabled": false,
+       "details": {
+        "licenses": 0,
+        "storages": 0
+       }
+      },
+      "disasterRecovery": {
+       "enabled": false,
+       "details": {
+        "managers": 0
+       }
+      },
+      "premiumAssistance": false
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Hpc",
+   "metadata": {
+    "name": "hpc-p500",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "hpc-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "hpc-p500",
+     "tags": []
+    },
+    "properties": {
+     "linkedResources": [],
+     "node": {
+      "sku": "stub-sku",
+      "os": "stub-os",
+      "replicas": 0,
+      "storage": {
+       "size": 0,
+       "replicas": 0
+      },
+      "ram": {
+       "size": 0
+      }
+     },
+     "network": {
+      "publicSize": 0,
+      "bandwidth": "stub-bandwidth",
+      "multiCloudLink": false,
+      "mobileVpnEnabled": false,
+      "loadBalancer": {
+       "sku": "stub-sku",
+       "replicas": 0
+      }
+     },
+     "firewall": {
+      "sku": "stub-sku"
+     },
+     "management": {
+      "notes": "stub-notes",
+      "backup": {
+       "enabled": false,
+       "details": {
+        "licenses": 0,
+        "storages": 0
+       }
+      },
+      "disasterRecovery": {
+       "enabled": false,
+       "details": {
+        "managers": 0
+       }
+      },
+      "premiumAssistance": false
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Hpc",
+   "metadata": {
+    "name": "hpc-p503",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "hpc-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "hpc-p503",
+     "tags": []
+    },
+    "properties": {
+     "linkedResources": [],
+     "node": {
+      "sku": "stub-sku",
+      "os": "stub-os",
+      "replicas": 0,
+      "storage": {
+       "size": 0,
+       "replicas": 0
+      },
+      "ram": {
+       "size": 0
+      }
+     },
+     "network": {
+      "publicSize": 0,
+      "bandwidth": "stub-bandwidth",
+      "multiCloudLink": false,
+      "mobileVpnEnabled": false,
+      "loadBalancer": {
+       "sku": "stub-sku",
+       "replicas": 0
+      }
+     },
+     "firewall": {
+      "sku": "stub-sku"
+     },
+     "management": {
+      "notes": "stub-notes",
+      "backup": {
+       "enabled": false,
+       "details": {
+        "licenses": 0,
+        "storages": 0
+       }
+      },
+      "disasterRecovery": {
+       "enabled": false,
+       "details": {
+        "managers": 0
+       }
+      },
+      "premiumAssistance": false
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "CloudServer",
+   "metadata": {
+    "name": "cloudserver-ok",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "cloudserver-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "cloudserver-ok"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "CloudServer",
+   "metadata": {
+    "name": "cloudserver-failget",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "cloudserver-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "cloudserver-failget"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "CloudServer",
+   "metadata": {
+    "name": "cloudserver-p400",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "cloudserver-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "cloudserver-p400"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "CloudServer",
+   "metadata": {
+    "name": "cloudserver-p500",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "cloudserver-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "cloudserver-p500"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "CloudServer",
+   "metadata": {
+    "name": "cloudserver-p503",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "cloudserver-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "cloudserver-p503"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "CloudServer",
+   "metadata": {
+    "name": "cloudserver-noid",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "cloudserver-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "cloudserver-noid"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "KeyPair",
+   "metadata": {
+    "name": "keypair-ok",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "keypair-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "keypair-ok",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "value": "stub-value"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "KeyPair",
+   "metadata": {
+    "name": "keypair-failget",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "keypair-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "keypair-failget",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "value": "stub-value"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "KeyPair",
+   "metadata": {
+    "name": "keypair-p400",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "keypair-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "keypair-p400",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "value": "stub-value"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "KeyPair",
+   "metadata": {
+    "name": "keypair-p500",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "keypair-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "keypair-p500",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "value": "stub-value"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "KeyPair",
+   "metadata": {
+    "name": "keypair-p503",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "keypair-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "keypair-p503",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "value": "stub-value"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Kaas",
+   "metadata": {
+    "name": "kaas-ok",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "kaas-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "kaas-ok",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "preset": false,
+     "vpc": {
+      "uri": "stub-uri"
+     },
+     "subnet": {
+      "uri": "stub-uri"
+     },
+     "nodeCidr": {
+      "address": "stub-address",
+      "name": "stub-name"
+     },
+     "podCidr": "stub-podCidr",
+     "securityGroup": {
+      "name": "stub-name"
+     },
+     "kubernetesVersion": {
+      "value": "stub-value"
+     },
+     "nodePools": [],
+     "ha": false,
+     "storage": {
+      "maxCumulativeVolumeSize": 0
+     },
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     },
+     "identity": {
+      "clientId": "stub-clientId"
+     },
+     "autoscalerProfile": {},
+     "apiServerAccessProfile": {
+      "authorizedIpRanges": [],
+      "enablePrivateCluster": false
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Kaas",
+   "metadata": {
+    "name": "kaas-failget",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "kaas-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "kaas-failget",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "preset": false,
+     "vpc": {
+      "uri": "stub-uri"
+     },
+     "subnet": {
+      "uri": "stub-uri"
+     },
+     "nodeCidr": {
+      "address": "stub-address",
+      "name": "stub-name"
+     },
+     "podCidr": "stub-podCidr",
+     "securityGroup": {
+      "name": "stub-name"
+     },
+     "kubernetesVersion": {
+      "value": "stub-value"
+     },
+     "nodePools": [],
+     "ha": false,
+     "storage": {
+      "maxCumulativeVolumeSize": 0
+     },
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     },
+     "identity": {
+      "clientId": "stub-clientId"
+     },
+     "autoscalerProfile": {},
+     "apiServerAccessProfile": {
+      "authorizedIpRanges": [],
+      "enablePrivateCluster": false
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Kaas",
+   "metadata": {
+    "name": "kaas-p400",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "kaas-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "kaas-p400",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "preset": false,
+     "vpc": {
+      "uri": "stub-uri"
+     },
+     "subnet": {
+      "uri": "stub-uri"
+     },
+     "nodeCidr": {
+      "address": "stub-address",
+      "name": "stub-name"
+     },
+     "podCidr": "stub-podCidr",
+     "securityGroup": {
+      "name": "stub-name"
+     },
+     "kubernetesVersion": {
+      "value": "stub-value"
+     },
+     "nodePools": [],
+     "ha": false,
+     "storage": {
+      "maxCumulativeVolumeSize": 0
+     },
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     },
+     "identity": {
+      "clientId": "stub-clientId"
+     },
+     "autoscalerProfile": {},
+     "apiServerAccessProfile": {
+      "authorizedIpRanges": [],
+      "enablePrivateCluster": false
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Kaas",
+   "metadata": {
+    "name": "kaas-p500",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "kaas-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "kaas-p500",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "preset": false,
+     "vpc": {
+      "uri": "stub-uri"
+     },
+     "subnet": {
+      "uri": "stub-uri"
+     },
+     "nodeCidr": {
+      "address": "stub-address",
+      "name": "stub-name"
+     },
+     "podCidr": "stub-podCidr",
+     "securityGroup": {
+      "name": "stub-name"
+     },
+     "kubernetesVersion": {
+      "value": "stub-value"
+     },
+     "nodePools": [],
+     "ha": false,
+     "storage": {
+      "maxCumulativeVolumeSize": 0
+     },
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     },
+     "identity": {
+      "clientId": "stub-clientId"
+     },
+     "autoscalerProfile": {},
+     "apiServerAccessProfile": {
+      "authorizedIpRanges": [],
+      "enablePrivateCluster": false
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Kaas",
+   "metadata": {
+    "name": "kaas-p503",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "kaas-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "kaas-p503",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "preset": false,
+     "vpc": {
+      "uri": "stub-uri"
+     },
+     "subnet": {
+      "uri": "stub-uri"
+     },
+     "nodeCidr": {
+      "address": "stub-address",
+      "name": "stub-name"
+     },
+     "podCidr": "stub-podCidr",
+     "securityGroup": {
+      "name": "stub-name"
+     },
+     "kubernetesVersion": {
+      "value": "stub-value"
+     },
+     "nodePools": [],
+     "ha": false,
+     "storage": {
+      "maxCumulativeVolumeSize": 0
+     },
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     },
+     "identity": {
+      "clientId": "stub-clientId"
+     },
+     "autoscalerProfile": {},
+     "apiServerAccessProfile": {
+      "authorizedIpRanges": [],
+      "enablePrivateCluster": false
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Kaas",
+   "metadata": {
+    "name": "kaas-noid",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "kaas-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "kaas-noid",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "preset": false,
+     "vpc": {
+      "uri": "stub-uri"
+     },
+     "subnet": {
+      "uri": "stub-uri"
+     },
+     "nodeCidr": {
+      "address": "stub-address",
+      "name": "stub-name"
+     },
+     "podCidr": "stub-podCidr",
+     "securityGroup": {
+      "name": "stub-name"
+     },
+     "kubernetesVersion": {
+      "value": "stub-value"
+     },
+     "nodePools": [],
+     "ha": false,
+     "storage": {
+      "maxCumulativeVolumeSize": 0
+     },
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     },
+     "identity": {
+      "clientId": "stub-clientId"
+     },
+     "autoscalerProfile": {},
+     "apiServerAccessProfile": {
+      "authorizedIpRanges": [],
+      "enablePrivateCluster": false
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "KaasBackup",
+   "metadata": {
+    "name": "kaasbackup-ok",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "kaasbackup-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "kaasId": "stub-kaasId",
+    "metadata": {
+     "name": "kaasbackup-ok",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "billingPeriod": "stub-billingPeriod",
+     "type": "stub-type",
+     "retentionDays": 0
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "KaasBackup",
+   "metadata": {
+    "name": "kaasbackup-failget",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "kaasbackup-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "kaasId": "stub-kaasId",
+    "metadata": {
+     "name": "kaasbackup-failget",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "billingPeriod": "stub-billingPeriod",
+     "type": "stub-type",
+     "retentionDays": 0
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "KaasBackup",
+   "metadata": {
+    "name": "kaasbackup-p400",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "kaasbackup-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "kaasId": "stub-kaasId",
+    "metadata": {
+     "name": "kaasbackup-p400",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "billingPeriod": "stub-billingPeriod",
+     "type": "stub-type",
+     "retentionDays": 0
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "KaasBackup",
+   "metadata": {
+    "name": "kaasbackup-p500",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "kaasbackup-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "kaasId": "stub-kaasId",
+    "metadata": {
+     "name": "kaasbackup-p500",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "billingPeriod": "stub-billingPeriod",
+     "type": "stub-type",
+     "retentionDays": 0
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "KaasBackup",
+   "metadata": {
+    "name": "kaasbackup-p503",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "kaasbackup-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "kaasId": "stub-kaasId",
+    "metadata": {
+     "name": "kaasbackup-p503",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "billingPeriod": "stub-billingPeriod",
+     "type": "stub-type",
+     "retentionDays": 0
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Registry",
+   "metadata": {
+    "name": "registry-ok",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "registry-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "registry-ok",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "preset": false,
+     "publicIp": {
+      "uri": "stub-uri"
+     },
+     "subnet": {
+      "uri": "stub-uri"
+     },
+     "securityGroup": {
+      "uri": "stub-uri"
+     },
+     "blockStorage": {
+      "uri": "stub-uri"
+     },
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     },
+     "adminUser": {
+      "username": "stub-username"
+     },
+     "size": "stub-size"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Registry",
+   "metadata": {
+    "name": "registry-failget",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "registry-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "registry-failget",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "preset": false,
+     "publicIp": {
+      "uri": "stub-uri"
+     },
+     "subnet": {
+      "uri": "stub-uri"
+     },
+     "securityGroup": {
+      "uri": "stub-uri"
+     },
+     "blockStorage": {
+      "uri": "stub-uri"
+     },
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     },
+     "adminUser": {
+      "username": "stub-username"
+     },
+     "size": "stub-size"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Registry",
+   "metadata": {
+    "name": "registry-p400",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "registry-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "registry-p400",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "preset": false,
+     "publicIp": {
+      "uri": "stub-uri"
+     },
+     "subnet": {
+      "uri": "stub-uri"
+     },
+     "securityGroup": {
+      "uri": "stub-uri"
+     },
+     "blockStorage": {
+      "uri": "stub-uri"
+     },
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     },
+     "adminUser": {
+      "username": "stub-username"
+     },
+     "size": "stub-size"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Registry",
+   "metadata": {
+    "name": "registry-p500",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "registry-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "registry-p500",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "preset": false,
+     "publicIp": {
+      "uri": "stub-uri"
+     },
+     "subnet": {
+      "uri": "stub-uri"
+     },
+     "securityGroup": {
+      "uri": "stub-uri"
+     },
+     "blockStorage": {
+      "uri": "stub-uri"
+     },
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     },
+     "adminUser": {
+      "username": "stub-username"
+     },
+     "size": "stub-size"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Registry",
+   "metadata": {
+    "name": "registry-p503",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "registry-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "registry-p503",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "preset": false,
+     "publicIp": {
+      "uri": "stub-uri"
+     },
+     "subnet": {
+      "uri": "stub-uri"
+     },
+     "securityGroup": {
+      "uri": "stub-uri"
+     },
+     "blockStorage": {
+      "uri": "stub-uri"
+     },
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     },
+     "adminUser": {
+      "username": "stub-username"
+     },
+     "size": "stub-size"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Registry",
+   "metadata": {
+    "name": "registry-noid",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "registry-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "registry-noid",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "preset": false,
+     "publicIp": {
+      "uri": "stub-uri"
+     },
+     "subnet": {
+      "uri": "stub-uri"
+     },
+     "securityGroup": {
+      "uri": "stub-uri"
+     },
+     "blockStorage": {
+      "uri": "stub-uri"
+     },
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     },
+     "adminUser": {
+      "username": "stub-username"
+     },
+     "size": "stub-size"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "DatabaseBackup",
+   "metadata": {
+    "name": "databasebackup-ok",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "databasebackup-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "databasebackup-ok",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "dataCenter": "stub-dataCenter",
+     "dbaas": {
+      "uri": "stub-uri"
+     },
+     "database": {
+      "name": "stub-name"
+     },
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "DatabaseBackup",
+   "metadata": {
+    "name": "databasebackup-failget",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "databasebackup-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "databasebackup-failget",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "dataCenter": "stub-dataCenter",
+     "dbaas": {
+      "uri": "stub-uri"
+     },
+     "database": {
+      "name": "stub-name"
+     },
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "DatabaseBackup",
+   "metadata": {
+    "name": "databasebackup-p400",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "databasebackup-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "databasebackup-p400",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "dataCenter": "stub-dataCenter",
+     "dbaas": {
+      "uri": "stub-uri"
+     },
+     "database": {
+      "name": "stub-name"
+     },
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "DatabaseBackup",
+   "metadata": {
+    "name": "databasebackup-p500",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "databasebackup-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "databasebackup-p500",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "dataCenter": "stub-dataCenter",
+     "dbaas": {
+      "uri": "stub-uri"
+     },
+     "database": {
+      "name": "stub-name"
+     },
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "DatabaseBackup",
+   "metadata": {
+    "name": "databasebackup-p503",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "databasebackup-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "databasebackup-p503",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "dataCenter": "stub-dataCenter",
+     "dbaas": {
+      "uri": "stub-uri"
+     },
+     "database": {
+      "name": "stub-name"
+     },
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "DatabaseBackup",
+   "metadata": {
+    "name": "databasebackup-noid",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "databasebackup-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "databasebackup-noid",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "dataCenter": "stub-dataCenter",
+     "dbaas": {
+      "uri": "stub-uri"
+     },
+     "database": {
+      "name": "stub-name"
+     },
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Dbaas",
+   "metadata": {
+    "name": "dbaas-ok",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "dbaas-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "dbaas-ok",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "engine": {
+      "id": "stub-id"
+     },
+     "dataCenter": "stub-dataCenter",
+     "flavor": {
+      "name": "stub-name"
+     },
+     "storage": {
+      "sizeGb": 0
+     },
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     },
+     "networking": {
+      "vpcUri": "stub-vpcUri",
+      "subnetUri": "stub-subnetUri",
+      "securityGroupUri": "stub-securityGroupUri",
+      "elasticIpUri": "stub-elasticIpUri"
+     },
+     "autoscaling": {
+      "enabled": false,
+      "availableSpace": 0,
+      "stepSize": 0,
+      "ruleId": "stub-ruleId"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Dbaas",
+   "metadata": {
+    "name": "dbaas-failget",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "dbaas-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "dbaas-failget",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "engine": {
+      "id": "stub-id"
+     },
+     "dataCenter": "stub-dataCenter",
+     "flavor": {
+      "name": "stub-name"
+     },
+     "storage": {
+      "sizeGb": 0
+     },
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     },
+     "networking": {
+      "vpcUri": "stub-vpcUri",
+      "subnetUri": "stub-subnetUri",
+      "securityGroupUri": "stub-securityGroupUri",
+      "elasticIpUri": "stub-elasticIpUri"
+     },
+     "autoscaling": {
+      "enabled": false,
+      "availableSpace": 0,
+      "stepSize": 0,
+      "ruleId": "stub-ruleId"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Dbaas",
+   "metadata": {
+    "name": "dbaas-p400",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "dbaas-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "dbaas-p400",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "engine": {
+      "id": "stub-id"
+     },
+     "dataCenter": "stub-dataCenter",
+     "flavor": {
+      "name": "stub-name"
+     },
+     "storage": {
+      "sizeGb": 0
+     },
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     },
+     "networking": {
+      "vpcUri": "stub-vpcUri",
+      "subnetUri": "stub-subnetUri",
+      "securityGroupUri": "stub-securityGroupUri",
+      "elasticIpUri": "stub-elasticIpUri"
+     },
+     "autoscaling": {
+      "enabled": false,
+      "availableSpace": 0,
+      "stepSize": 0,
+      "ruleId": "stub-ruleId"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Dbaas",
+   "metadata": {
+    "name": "dbaas-p500",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "dbaas-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "dbaas-p500",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "engine": {
+      "id": "stub-id"
+     },
+     "dataCenter": "stub-dataCenter",
+     "flavor": {
+      "name": "stub-name"
+     },
+     "storage": {
+      "sizeGb": 0
+     },
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     },
+     "networking": {
+      "vpcUri": "stub-vpcUri",
+      "subnetUri": "stub-subnetUri",
+      "securityGroupUri": "stub-securityGroupUri",
+      "elasticIpUri": "stub-elasticIpUri"
+     },
+     "autoscaling": {
+      "enabled": false,
+      "availableSpace": 0,
+      "stepSize": 0,
+      "ruleId": "stub-ruleId"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Dbaas",
+   "metadata": {
+    "name": "dbaas-p503",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "dbaas-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "dbaas-p503",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "engine": {
+      "id": "stub-id"
+     },
+     "dataCenter": "stub-dataCenter",
+     "flavor": {
+      "name": "stub-name"
+     },
+     "storage": {
+      "sizeGb": 0
+     },
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     },
+     "networking": {
+      "vpcUri": "stub-vpcUri",
+      "subnetUri": "stub-subnetUri",
+      "securityGroupUri": "stub-securityGroupUri",
+      "elasticIpUri": "stub-elasticIpUri"
+     },
+     "autoscaling": {
+      "enabled": false,
+      "availableSpace": 0,
+      "stepSize": 0,
+      "ruleId": "stub-ruleId"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Dbaas",
+   "metadata": {
+    "name": "dbaas-noid",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "dbaas-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "dbaas-noid",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "engine": {
+      "id": "stub-id"
+     },
+     "dataCenter": "stub-dataCenter",
+     "flavor": {
+      "name": "stub-name"
+     },
+     "storage": {
+      "sizeGb": 0
+     },
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     },
+     "networking": {
+      "vpcUri": "stub-vpcUri",
+      "subnetUri": "stub-subnetUri",
+      "securityGroupUri": "stub-securityGroupUri",
+      "elasticIpUri": "stub-elasticIpUri"
+     },
+     "autoscaling": {
+      "enabled": false,
+      "availableSpace": 0,
+      "stepSize": 0,
+      "ruleId": "stub-ruleId"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "ElasticIp",
+   "metadata": {
+    "name": "elasticip-ok",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "elasticip-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "elasticip-ok",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "ElasticIp",
+   "metadata": {
+    "name": "elasticip-failget",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "elasticip-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "elasticip-failget",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "ElasticIp",
+   "metadata": {
+    "name": "elasticip-p400",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "elasticip-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "elasticip-p400",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "ElasticIp",
+   "metadata": {
+    "name": "elasticip-p500",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "elasticip-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "elasticip-p500",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "ElasticIp",
+   "metadata": {
+    "name": "elasticip-p503",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "elasticip-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "elasticip-p503",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "LoadBalancer",
+   "metadata": {
+    "name": "loadbalancer-ok",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "loadbalancer-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "loadbalancer-ok"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "LoadBalancer",
+   "metadata": {
+    "name": "loadbalancer-failget",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "loadbalancer-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "loadbalancer-failget"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "LoadBalancer",
+   "metadata": {
+    "name": "loadbalancer-noid",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "loadbalancer-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "loadbalancer-noid"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "SecurityGroup",
+   "metadata": {
+    "name": "securitygroup-ok",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "securitygroup-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "vpcId": "stub-vpcId",
+    "metadata": {
+     "name": "securitygroup-ok",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "default": false,
+     "preset": false
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "SecurityGroup",
+   "metadata": {
+    "name": "securitygroup-failget",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "securitygroup-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "vpcId": "stub-vpcId",
+    "metadata": {
+     "name": "securitygroup-failget",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "default": false,
+     "preset": false
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "SecurityGroup",
+   "metadata": {
+    "name": "securitygroup-p400",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "securitygroup-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "vpcId": "stub-vpcId",
+    "metadata": {
+     "name": "securitygroup-p400",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "default": false,
+     "preset": false
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "SecurityGroup",
+   "metadata": {
+    "name": "securitygroup-p500",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "securitygroup-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "vpcId": "stub-vpcId",
+    "metadata": {
+     "name": "securitygroup-p500",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "default": false,
+     "preset": false
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "SecurityGroup",
+   "metadata": {
+    "name": "securitygroup-p503",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "securitygroup-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "vpcId": "stub-vpcId",
+    "metadata": {
+     "name": "securitygroup-p503",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "default": false,
+     "preset": false
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "SecurityRule",
+   "metadata": {
+    "name": "securityrule-ok",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "securityrule-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "vpcId": "stub-vpcId",
+    "securityGroupId": "stub-securityGroupId",
+    "metadata": {
+     "name": "securityrule-ok",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "direction": "Ingress",
+     "protocol": "stub-protocol",
+     "port": "stub-port",
+     "target": {
+      "kind": "Ip",
+      "value": "stub-value"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "SecurityRule",
+   "metadata": {
+    "name": "securityrule-failget",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "securityrule-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "vpcId": "stub-vpcId",
+    "securityGroupId": "stub-securityGroupId",
+    "metadata": {
+     "name": "securityrule-failget",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "direction": "Ingress",
+     "protocol": "stub-protocol",
+     "port": "stub-port",
+     "target": {
+      "kind": "Ip",
+      "value": "stub-value"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "SecurityRule",
+   "metadata": {
+    "name": "securityrule-p400",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "securityrule-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "vpcId": "stub-vpcId",
+    "securityGroupId": "stub-securityGroupId",
+    "metadata": {
+     "name": "securityrule-p400",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "direction": "Ingress",
+     "protocol": "stub-protocol",
+     "port": "stub-port",
+     "target": {
+      "kind": "Ip",
+      "value": "stub-value"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "SecurityRule",
+   "metadata": {
+    "name": "securityrule-p500",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "securityrule-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "vpcId": "stub-vpcId",
+    "securityGroupId": "stub-securityGroupId",
+    "metadata": {
+     "name": "securityrule-p500",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "direction": "Ingress",
+     "protocol": "stub-protocol",
+     "port": "stub-port",
+     "target": {
+      "kind": "Ip",
+      "value": "stub-value"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "SecurityRule",
+   "metadata": {
+    "name": "securityrule-p503",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "securityrule-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "vpcId": "stub-vpcId",
+    "securityGroupId": "stub-securityGroupId",
+    "metadata": {
+     "name": "securityrule-p503",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "direction": "Ingress",
+     "protocol": "stub-protocol",
+     "port": "stub-port",
+     "target": {
+      "kind": "Ip",
+      "value": "stub-value"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Subnet",
+   "metadata": {
+    "name": "subnet-ok",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "subnet-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "vpcId": "stub-vpcId",
+    "metadata": {
+     "name": "subnet-ok",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "type": "Advanced",
+     "default": false,
+     "network": {
+      "address": "stub-address"
+     },
+     "dhcp": {
+      "enabled": false,
+      "range": {
+       "start": "stub-start",
+       "count": 0
+      },
+      "routes": [],
+      "dns": []
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Subnet",
+   "metadata": {
+    "name": "subnet-failget",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "subnet-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "vpcId": "stub-vpcId",
+    "metadata": {
+     "name": "subnet-failget",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "type": "Advanced",
+     "default": false,
+     "network": {
+      "address": "stub-address"
+     },
+     "dhcp": {
+      "enabled": false,
+      "range": {
+       "start": "stub-start",
+       "count": 0
+      },
+      "routes": [],
+      "dns": []
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Subnet",
+   "metadata": {
+    "name": "subnet-p400",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "subnet-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "vpcId": "stub-vpcId",
+    "metadata": {
+     "name": "subnet-p400",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "type": "Advanced",
+     "default": false,
+     "network": {
+      "address": "stub-address"
+     },
+     "dhcp": {
+      "enabled": false,
+      "range": {
+       "start": "stub-start",
+       "count": 0
+      },
+      "routes": [],
+      "dns": []
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Subnet",
+   "metadata": {
+    "name": "subnet-p500",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "subnet-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "vpcId": "stub-vpcId",
+    "metadata": {
+     "name": "subnet-p500",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "type": "Advanced",
+     "default": false,
+     "network": {
+      "address": "stub-address"
+     },
+     "dhcp": {
+      "enabled": false,
+      "range": {
+       "start": "stub-start",
+       "count": 0
+      },
+      "routes": [],
+      "dns": []
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Subnet",
+   "metadata": {
+    "name": "subnet-p503",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "subnet-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "vpcId": "stub-vpcId",
+    "metadata": {
+     "name": "subnet-p503",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "type": "Advanced",
+     "default": false,
+     "network": {
+      "address": "stub-address"
+     },
+     "dhcp": {
+      "enabled": false,
+      "range": {
+       "start": "stub-start",
+       "count": 0
+      },
+      "routes": [],
+      "dns": []
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Vpc",
+   "metadata": {
+    "name": "vpc-ok",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "vpc-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "vpc-ok",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "default": false,
+     "preset": false
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Vpc",
+   "metadata": {
+    "name": "vpc-failget",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "vpc-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "vpc-failget",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "default": false,
+     "preset": false
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Vpc",
+   "metadata": {
+    "name": "vpc-p400",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "vpc-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "vpc-p400",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "default": false,
+     "preset": false
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Vpc",
+   "metadata": {
+    "name": "vpc-p500",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "vpc-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "vpc-p500",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "default": false,
+     "preset": false
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Vpc",
+   "metadata": {
+    "name": "vpc-p503",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "vpc-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "vpc-p503",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "default": false,
+     "preset": false
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "VpcPeering",
+   "metadata": {
+    "name": "vpcpeering-ok",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "vpcpeering-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "vpcId": "stub-vpcId",
+    "metadata": {
+     "name": "vpcpeering-ok",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "remoteVpc": {
+      "uri": "stub-uri"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "VpcPeering",
+   "metadata": {
+    "name": "vpcpeering-failget",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "vpcpeering-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "vpcId": "stub-vpcId",
+    "metadata": {
+     "name": "vpcpeering-failget",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "remoteVpc": {
+      "uri": "stub-uri"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "VpcPeering",
+   "metadata": {
+    "name": "vpcpeering-p400",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "vpcpeering-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "vpcId": "stub-vpcId",
+    "metadata": {
+     "name": "vpcpeering-p400",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "remoteVpc": {
+      "uri": "stub-uri"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "VpcPeering",
+   "metadata": {
+    "name": "vpcpeering-p500",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "vpcpeering-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "vpcId": "stub-vpcId",
+    "metadata": {
+     "name": "vpcpeering-p500",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "remoteVpc": {
+      "uri": "stub-uri"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "VpcPeering",
+   "metadata": {
+    "name": "vpcpeering-p503",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "vpcpeering-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "vpcId": "stub-vpcId",
+    "metadata": {
+     "name": "vpcpeering-p503",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "remoteVpc": {
+      "uri": "stub-uri"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "VpcPeeringRoute",
+   "metadata": {
+    "name": "vpcpeeringroute-ok",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "vpcpeeringroute-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "vpcId": "stub-vpcId",
+    "vpcPeeringId": "stub-vpcPeeringId",
+    "metadata": {
+     "name": "vpcpeeringroute-ok",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "localNetworkAddress": "stub-localNetworkAddress",
+     "remoteNetworkAddress": "stub-remoteNetworkAddress",
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "VpcPeeringRoute",
+   "metadata": {
+    "name": "vpcpeeringroute-failget",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "vpcpeeringroute-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "vpcId": "stub-vpcId",
+    "vpcPeeringId": "stub-vpcPeeringId",
+    "metadata": {
+     "name": "vpcpeeringroute-failget",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "localNetworkAddress": "stub-localNetworkAddress",
+     "remoteNetworkAddress": "stub-remoteNetworkAddress",
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "VpcPeeringRoute",
+   "metadata": {
+    "name": "vpcpeeringroute-p400",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "vpcpeeringroute-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "vpcId": "stub-vpcId",
+    "vpcPeeringId": "stub-vpcPeeringId",
+    "metadata": {
+     "name": "vpcpeeringroute-p400",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "localNetworkAddress": "stub-localNetworkAddress",
+     "remoteNetworkAddress": "stub-remoteNetworkAddress",
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "VpcPeeringRoute",
+   "metadata": {
+    "name": "vpcpeeringroute-p500",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "vpcpeeringroute-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "vpcId": "stub-vpcId",
+    "vpcPeeringId": "stub-vpcPeeringId",
+    "metadata": {
+     "name": "vpcpeeringroute-p500",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "localNetworkAddress": "stub-localNetworkAddress",
+     "remoteNetworkAddress": "stub-remoteNetworkAddress",
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "VpcPeeringRoute",
+   "metadata": {
+    "name": "vpcpeeringroute-p503",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "vpcpeeringroute-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "vpcId": "stub-vpcId",
+    "vpcPeeringId": "stub-vpcPeeringId",
+    "metadata": {
+     "name": "vpcpeeringroute-p503",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "localNetworkAddress": "stub-localNetworkAddress",
+     "remoteNetworkAddress": "stub-remoteNetworkAddress",
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "VpnRoute",
+   "metadata": {
+    "name": "vpnroute-ok",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "vpnroute-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "vpnTunnelId": "stub-vpnTunnelId",
+    "metadata": {
+     "name": "vpnroute-ok",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "cloudSubnet": "stub-cloudSubnet",
+     "onPremSubnet": "stub-onPremSubnet"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "VpnRoute",
+   "metadata": {
+    "name": "vpnroute-failget",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "vpnroute-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "vpnTunnelId": "stub-vpnTunnelId",
+    "metadata": {
+     "name": "vpnroute-failget",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "cloudSubnet": "stub-cloudSubnet",
+     "onPremSubnet": "stub-onPremSubnet"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "VpnRoute",
+   "metadata": {
+    "name": "vpnroute-p400",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "vpnroute-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "vpnTunnelId": "stub-vpnTunnelId",
+    "metadata": {
+     "name": "vpnroute-p400",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "cloudSubnet": "stub-cloudSubnet",
+     "onPremSubnet": "stub-onPremSubnet"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "VpnRoute",
+   "metadata": {
+    "name": "vpnroute-p500",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "vpnroute-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "vpnTunnelId": "stub-vpnTunnelId",
+    "metadata": {
+     "name": "vpnroute-p500",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "cloudSubnet": "stub-cloudSubnet",
+     "onPremSubnet": "stub-onPremSubnet"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "VpnRoute",
+   "metadata": {
+    "name": "vpnroute-p503",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "vpnroute-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "vpnTunnelId": "stub-vpnTunnelId",
+    "metadata": {
+     "name": "vpnroute-p503",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "cloudSubnet": "stub-cloudSubnet",
+     "onPremSubnet": "stub-onPremSubnet"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "VpnTunnel",
+   "metadata": {
+    "name": "vpntunnel-ok",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "vpntunnel-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "vpntunnel-ok",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "vpnType": "stub-vpnType",
+     "vpnClientProtocol": "stub-vpnClientProtocol",
+     "ipConfigurations": {
+      "vpc": {
+       "uri": "stub-uri"
+      },
+      "subnet": {
+       "cidr": "stub-cidr",
+       "name": "stub-name"
+      },
+      "publicIp": {
+       "uri": "stub-uri"
+      }
+     },
+     "vpnClientSettings": {
+      "ike": {
+       "lifetime": 0,
+       "encryption": "stub-encryption",
+       "hash": "stub-hash",
+       "dhGroup": "stub-dhGroup",
+       "dpdAction": "stub-dpdAction",
+       "dpdInterval": 0,
+       "dpdTimeout": 0
+      },
+      "esp": {
+       "lifetime": 0,
+       "encryption": "stub-encryption",
+       "hash": "stub-hash",
+       "pfs": "stub-pfs"
+      },
+      "psk": {
+       "cloudSite": "stub-cloudSite",
+       "onPremSite": "stub-onPremSite",
+       "secret": "stub-secret"
+      },
+      "peerClientPublicIp": "stub-peerClientPublicIp"
+     },
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "VpnTunnel",
+   "metadata": {
+    "name": "vpntunnel-failget",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "vpntunnel-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "vpntunnel-failget",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "vpnType": "stub-vpnType",
+     "vpnClientProtocol": "stub-vpnClientProtocol",
+     "ipConfigurations": {
+      "vpc": {
+       "uri": "stub-uri"
+      },
+      "subnet": {
+       "cidr": "stub-cidr",
+       "name": "stub-name"
+      },
+      "publicIp": {
+       "uri": "stub-uri"
+      }
+     },
+     "vpnClientSettings": {
+      "ike": {
+       "lifetime": 0,
+       "encryption": "stub-encryption",
+       "hash": "stub-hash",
+       "dhGroup": "stub-dhGroup",
+       "dpdAction": "stub-dpdAction",
+       "dpdInterval": 0,
+       "dpdTimeout": 0
+      },
+      "esp": {
+       "lifetime": 0,
+       "encryption": "stub-encryption",
+       "hash": "stub-hash",
+       "pfs": "stub-pfs"
+      },
+      "psk": {
+       "cloudSite": "stub-cloudSite",
+       "onPremSite": "stub-onPremSite",
+       "secret": "stub-secret"
+      },
+      "peerClientPublicIp": "stub-peerClientPublicIp"
+     },
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "VpnTunnel",
+   "metadata": {
+    "name": "vpntunnel-p400",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "vpntunnel-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "vpntunnel-p400",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "vpnType": "stub-vpnType",
+     "vpnClientProtocol": "stub-vpnClientProtocol",
+     "ipConfigurations": {
+      "vpc": {
+       "uri": "stub-uri"
+      },
+      "subnet": {
+       "cidr": "stub-cidr",
+       "name": "stub-name"
+      },
+      "publicIp": {
+       "uri": "stub-uri"
+      }
+     },
+     "vpnClientSettings": {
+      "ike": {
+       "lifetime": 0,
+       "encryption": "stub-encryption",
+       "hash": "stub-hash",
+       "dhGroup": "stub-dhGroup",
+       "dpdAction": "stub-dpdAction",
+       "dpdInterval": 0,
+       "dpdTimeout": 0
+      },
+      "esp": {
+       "lifetime": 0,
+       "encryption": "stub-encryption",
+       "hash": "stub-hash",
+       "pfs": "stub-pfs"
+      },
+      "psk": {
+       "cloudSite": "stub-cloudSite",
+       "onPremSite": "stub-onPremSite",
+       "secret": "stub-secret"
+      },
+      "peerClientPublicIp": "stub-peerClientPublicIp"
+     },
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "VpnTunnel",
+   "metadata": {
+    "name": "vpntunnel-p500",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "vpntunnel-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "vpntunnel-p500",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "vpnType": "stub-vpnType",
+     "vpnClientProtocol": "stub-vpnClientProtocol",
+     "ipConfigurations": {
+      "vpc": {
+       "uri": "stub-uri"
+      },
+      "subnet": {
+       "cidr": "stub-cidr",
+       "name": "stub-name"
+      },
+      "publicIp": {
+       "uri": "stub-uri"
+      }
+     },
+     "vpnClientSettings": {
+      "ike": {
+       "lifetime": 0,
+       "encryption": "stub-encryption",
+       "hash": "stub-hash",
+       "dhGroup": "stub-dhGroup",
+       "dpdAction": "stub-dpdAction",
+       "dpdInterval": 0,
+       "dpdTimeout": 0
+      },
+      "esp": {
+       "lifetime": 0,
+       "encryption": "stub-encryption",
+       "hash": "stub-hash",
+       "pfs": "stub-pfs"
+      },
+      "psk": {
+       "cloudSite": "stub-cloudSite",
+       "onPremSite": "stub-onPremSite",
+       "secret": "stub-secret"
+      },
+      "peerClientPublicIp": "stub-peerClientPublicIp"
+     },
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "VpnTunnel",
+   "metadata": {
+    "name": "vpntunnel-p503",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "vpntunnel-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "vpntunnel-p503",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "vpnType": "stub-vpnType",
+     "vpnClientProtocol": "stub-vpnClientProtocol",
+     "ipConfigurations": {
+      "vpc": {
+       "uri": "stub-uri"
+      },
+      "subnet": {
+       "cidr": "stub-cidr",
+       "name": "stub-name"
+      },
+      "publicIp": {
+       "uri": "stub-uri"
+      }
+     },
+     "vpnClientSettings": {
+      "ike": {
+       "lifetime": 0,
+       "encryption": "stub-encryption",
+       "hash": "stub-hash",
+       "dhGroup": "stub-dhGroup",
+       "dpdAction": "stub-dpdAction",
+       "dpdInterval": 0,
+       "dpdTimeout": 0
+      },
+      "esp": {
+       "lifetime": 0,
+       "encryption": "stub-encryption",
+       "hash": "stub-hash",
+       "pfs": "stub-pfs"
+      },
+      "psk": {
+       "cloudSite": "stub-cloudSite",
+       "onPremSite": "stub-onPremSite",
+       "secret": "stub-secret"
+      },
+      "peerClientPublicIp": "stub-peerClientPublicIp"
+     },
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "VpnTunnel",
+   "metadata": {
+    "name": "vpntunnel-noid",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "vpntunnel-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "vpntunnel-noid",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "vpnType": "stub-vpnType",
+     "vpnClientProtocol": "stub-vpnClientProtocol",
+     "ipConfigurations": {
+      "vpc": {
+       "uri": "stub-uri"
+      },
+      "subnet": {
+       "cidr": "stub-cidr",
+       "name": "stub-name"
+      },
+      "publicIp": {
+       "uri": "stub-uri"
+      }
+     },
+     "vpnClientSettings": {
+      "ike": {
+       "lifetime": 0,
+       "encryption": "stub-encryption",
+       "hash": "stub-hash",
+       "dhGroup": "stub-dhGroup",
+       "dpdAction": "stub-dpdAction",
+       "dpdInterval": 0,
+       "dpdTimeout": 0
+      },
+      "esp": {
+       "lifetime": 0,
+       "encryption": "stub-encryption",
+       "hash": "stub-hash",
+       "pfs": "stub-pfs"
+      },
+      "psk": {
+       "cloudSite": "stub-cloudSite",
+       "onPremSite": "stub-onPremSite",
+       "secret": "stub-secret"
+      },
+      "peerClientPublicIp": "stub-peerClientPublicIp"
+     },
+     "billingPlan": {
+      "billingPeriod": "stub-billingPeriod"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "AiKey",
+   "metadata": {
+    "name": "aikey-ok",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "aikey-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "aikey-ok"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "AiKey",
+   "metadata": {
+    "name": "aikey-failget",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "aikey-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "aikey-failget"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "AiKey",
+   "metadata": {
+    "name": "aikey-noid",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "aikey-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "aikey-noid"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "BackupPolicy",
+   "metadata": {
+    "name": "backuppolicy-ok",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "backuppolicy-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "backuppolicy-ok",
+     "tags": []
+    },
+    "properties": {
+     "resourceType": "stub-resourceType",
+     "schedules": []
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "BackupPolicy",
+   "metadata": {
+    "name": "backuppolicy-failget",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "backuppolicy-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "backuppolicy-failget",
+     "tags": []
+    },
+    "properties": {
+     "resourceType": "stub-resourceType",
+     "schedules": []
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "BackupPolicy",
+   "metadata": {
+    "name": "backuppolicy-p400",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "backuppolicy-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "backuppolicy-p400",
+     "tags": []
+    },
+    "properties": {
+     "resourceType": "stub-resourceType",
+     "schedules": []
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "BackupPolicy",
+   "metadata": {
+    "name": "backuppolicy-p500",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "backuppolicy-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "backuppolicy-p500",
+     "tags": []
+    },
+    "properties": {
+     "resourceType": "stub-resourceType",
+     "schedules": []
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "BackupPolicy",
+   "metadata": {
+    "name": "backuppolicy-p503",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "backuppolicy-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "backuppolicy-p503",
+     "tags": []
+    },
+    "properties": {
+     "resourceType": "stub-resourceType",
+     "schedules": []
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "BackupPolicyAssignment",
+   "metadata": {
+    "name": "backuppolicyassignment-ok",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "backuppolicyassignment-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "backuppolicyassignment-ok",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "resource": {
+      "uri": "stub-uri"
+     },
+     "backupPolicy": {
+      "uri": "stub-uri"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "BackupPolicyAssignment",
+   "metadata": {
+    "name": "backuppolicyassignment-failget",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "backuppolicyassignment-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "backuppolicyassignment-failget",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "resource": {
+      "uri": "stub-uri"
+     },
+     "backupPolicy": {
+      "uri": "stub-uri"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "BackupPolicyAssignment",
+   "metadata": {
+    "name": "backuppolicyassignment-p400",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "backuppolicyassignment-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "backuppolicyassignment-p400",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "resource": {
+      "uri": "stub-uri"
+     },
+     "backupPolicy": {
+      "uri": "stub-uri"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "BackupPolicyAssignment",
+   "metadata": {
+    "name": "backuppolicyassignment-p500",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "backuppolicyassignment-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "backuppolicyassignment-p500",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "resource": {
+      "uri": "stub-uri"
+     },
+     "backupPolicy": {
+      "uri": "stub-uri"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "BackupPolicyAssignment",
+   "metadata": {
+    "name": "backuppolicyassignment-p503",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "backuppolicyassignment-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "backuppolicyassignment-p503",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "resource": {
+      "uri": "stub-uri"
+     },
+     "backupPolicy": {
+      "uri": "stub-uri"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "ScheduledJob",
+   "metadata": {
+    "name": "scheduledjob-ok",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "scheduledjob-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "scheduledjob-ok",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "enabled": false,
+     "scheduleJobType": "OneShot",
+     "scheduleAt": "stub-scheduleAt",
+     "executeUntil": "stub-executeUntil",
+     "cron": "stub-cron",
+     "steps": []
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "ScheduledJob",
+   "metadata": {
+    "name": "scheduledjob-failget",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "scheduledjob-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "scheduledjob-failget",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "enabled": false,
+     "scheduleJobType": "OneShot",
+     "scheduleAt": "stub-scheduleAt",
+     "executeUntil": "stub-executeUntil",
+     "cron": "stub-cron",
+     "steps": []
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "ScheduledJob",
+   "metadata": {
+    "name": "scheduledjob-p400",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "scheduledjob-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "scheduledjob-p400",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "enabled": false,
+     "scheduleJobType": "OneShot",
+     "scheduleAt": "stub-scheduleAt",
+     "executeUntil": "stub-executeUntil",
+     "cron": "stub-cron",
+     "steps": []
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "ScheduledJob",
+   "metadata": {
+    "name": "scheduledjob-p500",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "scheduledjob-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "scheduledjob-p500",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "enabled": false,
+     "scheduleJobType": "OneShot",
+     "scheduleAt": "stub-scheduleAt",
+     "executeUntil": "stub-executeUntil",
+     "cron": "stub-cron",
+     "steps": []
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "ScheduledJob",
+   "metadata": {
+    "name": "scheduledjob-p503",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "scheduledjob-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "scheduledjob-p503",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "enabled": false,
+     "scheduleJobType": "OneShot",
+     "scheduleAt": "stub-scheduleAt",
+     "executeUntil": "stub-executeUntil",
+     "cron": "stub-cron",
+     "steps": []
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "ScheduledJob",
+   "metadata": {
+    "name": "scheduledjob-noid",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "scheduledjob-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "scheduledjob-noid",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "enabled": false,
+     "scheduleJobType": "OneShot",
+     "scheduleAt": "stub-scheduleAt",
+     "executeUntil": "stub-executeUntil",
+     "cron": "stub-cron",
+     "steps": []
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Kms",
+   "metadata": {
+    "name": "kms-ok",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "kms-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "kms-ok",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "billingPeriod": "stub-billingPeriod"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Kms",
+   "metadata": {
+    "name": "kms-failget",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "kms-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "kms-failget",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "billingPeriod": "stub-billingPeriod"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Kms",
+   "metadata": {
+    "name": "kms-p400",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "kms-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "kms-p400",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "billingPeriod": "stub-billingPeriod"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Kms",
+   "metadata": {
+    "name": "kms-p500",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "kms-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "kms-p500",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "billingPeriod": "stub-billingPeriod"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Kms",
+   "metadata": {
+    "name": "kms-p503",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "kms-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "kms-p503",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "billingPeriod": "stub-billingPeriod"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Backup",
+   "metadata": {
+    "name": "backup-ok",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "backup-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "backup-ok",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "type": "stub-type",
+     "sourceVolume": {
+      "uri": "stub-uri"
+     },
+     "retentionDays": 0,
+     "billingPeriod": "stub-billingPeriod"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Backup",
+   "metadata": {
+    "name": "backup-failget",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "backup-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "backup-failget",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "type": "stub-type",
+     "sourceVolume": {
+      "uri": "stub-uri"
+     },
+     "retentionDays": 0,
+     "billingPeriod": "stub-billingPeriod"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Backup",
+   "metadata": {
+    "name": "backup-p400",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "backup-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "backup-p400",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "type": "stub-type",
+     "sourceVolume": {
+      "uri": "stub-uri"
+     },
+     "retentionDays": 0,
+     "billingPeriod": "stub-billingPeriod"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Backup",
+   "metadata": {
+    "name": "backup-p500",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "backup-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "backup-p500",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "type": "stub-type",
+     "sourceVolume": {
+      "uri": "stub-uri"
+     },
+     "retentionDays": 0,
+     "billingPeriod": "stub-billingPeriod"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Backup",
+   "metadata": {
+    "name": "backup-p503",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "backup-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "backup-p503",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "type": "stub-type",
+     "sourceVolume": {
+      "uri": "stub-uri"
+     },
+     "retentionDays": 0,
+     "billingPeriod": "stub-billingPeriod"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "BlockStorage",
+   "metadata": {
+    "name": "blockstorage-ok",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "blockstorage-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "blockstorage-ok",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "sizeGb": 0,
+     "billingPeriod": "stub-billingPeriod",
+     "dataCenter": "stub-dataCenter",
+     "type": "stub-type",
+     "snapshot": {
+      "uri": "stub-uri"
+     },
+     "backup": {
+      "uri": "stub-uri"
+     },
+     "bootable": false,
+     "image": "stub-image"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "BlockStorage",
+   "metadata": {
+    "name": "blockstorage-failget",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "blockstorage-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "blockstorage-failget",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "sizeGb": 0,
+     "billingPeriod": "stub-billingPeriod",
+     "dataCenter": "stub-dataCenter",
+     "type": "stub-type",
+     "snapshot": {
+      "uri": "stub-uri"
+     },
+     "backup": {
+      "uri": "stub-uri"
+     },
+     "bootable": false,
+     "image": "stub-image"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "BlockStorage",
+   "metadata": {
+    "name": "blockstorage-p400",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "blockstorage-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "blockstorage-p400",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "sizeGb": 0,
+     "billingPeriod": "stub-billingPeriod",
+     "dataCenter": "stub-dataCenter",
+     "type": "stub-type",
+     "snapshot": {
+      "uri": "stub-uri"
+     },
+     "backup": {
+      "uri": "stub-uri"
+     },
+     "bootable": false,
+     "image": "stub-image"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "BlockStorage",
+   "metadata": {
+    "name": "blockstorage-p500",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "blockstorage-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "blockstorage-p500",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "sizeGb": 0,
+     "billingPeriod": "stub-billingPeriod",
+     "dataCenter": "stub-dataCenter",
+     "type": "stub-type",
+     "snapshot": {
+      "uri": "stub-uri"
+     },
+     "backup": {
+      "uri": "stub-uri"
+     },
+     "bootable": false,
+     "image": "stub-image"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "BlockStorage",
+   "metadata": {
+    "name": "blockstorage-p503",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "blockstorage-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "blockstorage-p503",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "sizeGb": 0,
+     "billingPeriod": "stub-billingPeriod",
+     "dataCenter": "stub-dataCenter",
+     "type": "stub-type",
+     "snapshot": {
+      "uri": "stub-uri"
+     },
+     "backup": {
+      "uri": "stub-uri"
+     },
+     "bootable": false,
+     "image": "stub-image"
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Image",
+   "metadata": {
+    "name": "image-ok",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "image-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "image-ok",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "description": "stub-description",
+     "bootable": false,
+     "isDefault": false,
+     "icon": "stub-icon",
+     "iconType": "stub-iconType",
+     "iconName": "stub-iconName",
+     "iconSize": 0,
+     "os": {
+      "type": "stub-type",
+      "username": "stub-username",
+      "version": "stub-version"
+     },
+     "allowsCustomScript": false,
+     "sha": "stub-sha",
+     "source": {
+      "type": "Volume",
+      "value": "stub-value"
+     },
+     "cpu": {
+      "min": 0,
+      "max": 0
+     },
+     "ram": {
+      "min": 0,
+      "max": 0
+     },
+     "hd": {
+      "min": 0,
+      "max": 0
+     },
+     "users": []
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Image",
+   "metadata": {
+    "name": "image-failget",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "image-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "image-failget",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "description": "stub-description",
+     "bootable": false,
+     "isDefault": false,
+     "icon": "stub-icon",
+     "iconType": "stub-iconType",
+     "iconName": "stub-iconName",
+     "iconSize": 0,
+     "os": {
+      "type": "stub-type",
+      "username": "stub-username",
+      "version": "stub-version"
+     },
+     "allowsCustomScript": false,
+     "sha": "stub-sha",
+     "source": {
+      "type": "Volume",
+      "value": "stub-value"
+     },
+     "cpu": {
+      "min": 0,
+      "max": 0
+     },
+     "ram": {
+      "min": 0,
+      "max": 0
+     },
+     "hd": {
+      "min": 0,
+      "max": 0
+     },
+     "users": []
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Image",
+   "metadata": {
+    "name": "image-p400",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "image-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "image-p400",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "description": "stub-description",
+     "bootable": false,
+     "isDefault": false,
+     "icon": "stub-icon",
+     "iconType": "stub-iconType",
+     "iconName": "stub-iconName",
+     "iconSize": 0,
+     "os": {
+      "type": "stub-type",
+      "username": "stub-username",
+      "version": "stub-version"
+     },
+     "allowsCustomScript": false,
+     "sha": "stub-sha",
+     "source": {
+      "type": "Volume",
+      "value": "stub-value"
+     },
+     "cpu": {
+      "min": 0,
+      "max": 0
+     },
+     "ram": {
+      "min": 0,
+      "max": 0
+     },
+     "hd": {
+      "min": 0,
+      "max": 0
+     },
+     "users": []
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Image",
+   "metadata": {
+    "name": "image-p500",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "image-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "image-p500",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "description": "stub-description",
+     "bootable": false,
+     "isDefault": false,
+     "icon": "stub-icon",
+     "iconType": "stub-iconType",
+     "iconName": "stub-iconName",
+     "iconSize": 0,
+     "os": {
+      "type": "stub-type",
+      "username": "stub-username",
+      "version": "stub-version"
+     },
+     "allowsCustomScript": false,
+     "sha": "stub-sha",
+     "source": {
+      "type": "Volume",
+      "value": "stub-value"
+     },
+     "cpu": {
+      "min": 0,
+      "max": 0
+     },
+     "ram": {
+      "min": 0,
+      "max": 0
+     },
+     "hd": {
+      "min": 0,
+      "max": 0
+     },
+     "users": []
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Image",
+   "metadata": {
+    "name": "image-p503",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "image-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "image-p503",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "description": "stub-description",
+     "bootable": false,
+     "isDefault": false,
+     "icon": "stub-icon",
+     "iconType": "stub-iconType",
+     "iconName": "stub-iconName",
+     "iconSize": 0,
+     "os": {
+      "type": "stub-type",
+      "username": "stub-username",
+      "version": "stub-version"
+     },
+     "allowsCustomScript": false,
+     "sha": "stub-sha",
+     "source": {
+      "type": "Volume",
+      "value": "stub-value"
+     },
+     "cpu": {
+      "min": 0,
+      "max": 0
+     },
+     "ram": {
+      "min": 0,
+      "max": 0
+     },
+     "hd": {
+      "min": 0,
+      "max": 0
+     },
+     "users": []
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Restore",
+   "metadata": {
+    "name": "restore-ok",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "restore-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "backupId": "stub-backupId",
+    "metadata": {
+     "name": "restore-ok",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "destinationVolume": {
+      "uri": "stub-uri"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Restore",
+   "metadata": {
+    "name": "restore-failget",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "restore-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "backupId": "stub-backupId",
+    "metadata": {
+     "name": "restore-failget",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "destinationVolume": {
+      "uri": "stub-uri"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Restore",
+   "metadata": {
+    "name": "restore-p400",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "restore-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "backupId": "stub-backupId",
+    "metadata": {
+     "name": "restore-p400",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "destinationVolume": {
+      "uri": "stub-uri"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Restore",
+   "metadata": {
+    "name": "restore-p500",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "restore-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "backupId": "stub-backupId",
+    "metadata": {
+     "name": "restore-p500",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "destinationVolume": {
+      "uri": "stub-uri"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Restore",
+   "metadata": {
+    "name": "restore-p503",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "restore-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "backupId": "stub-backupId",
+    "metadata": {
+     "name": "restore-p503",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "destinationVolume": {
+      "uri": "stub-uri"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Snapshot",
+   "metadata": {
+    "name": "snapshot-ok",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "snapshot-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "snapshot-ok",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "billingPeriod": "stub-billingPeriod",
+     "volume": {
+      "uri": "stub-uri"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Snapshot",
+   "metadata": {
+    "name": "snapshot-failget",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "snapshot-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "snapshot-failget",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "billingPeriod": "stub-billingPeriod",
+     "volume": {
+      "uri": "stub-uri"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Snapshot",
+   "metadata": {
+    "name": "snapshot-p400",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "snapshot-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "snapshot-p400",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "billingPeriod": "stub-billingPeriod",
+     "volume": {
+      "uri": "stub-uri"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Snapshot",
+   "metadata": {
+    "name": "snapshot-p500",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "snapshot-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "snapshot-p500",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "billingPeriod": "stub-billingPeriod",
+     "volume": {
+      "uri": "stub-uri"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+   "kind": "Snapshot",
+   "metadata": {
+    "name": "snapshot-p503",
+    "namespace": "default"
+   },
+   "spec": {
+    "configurationRef": {
+     "name": "snapshot-config",
+     "namespace": "default"
+    },
+    "projectId": "stub-project",
+    "metadata": {
+     "name": "snapshot-p503",
+     "location": {},
+     "tags": []
+    },
+    "properties": {
+     "billingPeriod": "stub-billingPeriod",
+     "volume": {
+      "uri": "stub-uri"
+     }
+    }
+   }
+  }
+ ]
+}

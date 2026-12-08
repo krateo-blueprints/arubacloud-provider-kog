@@ -1,0 +1,1 @@
+clusters now: ['aruba-110', 'helm-test', 'ironic-kog', 'ironic-prov-158', 'nova-observe'] | context kind-kog-status-fields present: False | containers named kog-status-fields*: []

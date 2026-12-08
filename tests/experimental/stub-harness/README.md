@@ -155,3 +155,19 @@ explicit pin (a VOID stops the run), and tears down with verification. `compare`
   version: the stub answers their PUT with 200 and the controller reports `unexpected status: 200` (identical at both
   versions), so no condition was written. `Restore`'s condition is therefore unobserved. The Event is read from ONE
   stub GET shape (`id/project/uri` present); the real vendor was not consulted.
+
+
+## Controller half of #198's status fields (`status_fields.py`, `status_stub.py`)
+
+`heavy.sh python3 status_fields.py all REPO OUTDIR [--keep]` brings up ONE kind cluster with 28 kinds and a
+stub whose behaviour per CR is chosen by the CR-name suffix (`-ok`, `-failget`, `-p400`, `-p500`, `-p503`,
+`-noid`), so each kind carries its positive and negative arm on one controller. `finish` / `redo` are kubectl-only
+follow-ups; `down OUTDIR` tears down and writes `teardown.txt`. Evidence: `evidence-status-fields/` (the stub log
+is reduced to its POST records, 1870 of 8672; the CRs, the CRD status schemas, the plan and the verdicts are whole),
+re-read by `python3 status_fields.py --self-test`.
+
+Result: 63 of 64 declarations POPULATED with their control arm clean, 1 VOID (`DatabaseBackup metadata.id`). A failed
+create (400 / 500 / 503, including a body carrying the declared paths) populated nothing on any kind.
+
+**This is controller-half evidence only.** It shows the controller lifts a declared field from a response that
+contains it. It does not show Aruba sends it, and it does NOT meet #198's acceptance: #198 stays open.

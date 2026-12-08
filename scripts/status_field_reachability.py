@@ -13,8 +13,14 @@
               declarations, a document that would not resolve, an empty schema walk, or a control
               that did not fire. NOT a pass.
 
-OFFLINE. Reads restdefinitions/, configmaps/ (the documents the runtime loads) and tests/ga/chains/.
-No cluster, no credential, no network.
+OFFLINE. Reads restdefinitions/, configmaps/ (the documents the runtime loads) and tests/ga/chains/, plus the
+committed CONTROLLER-HALF result file (tests/experimental/stub-harness/evidence-status-fields/results.json, written
+by status_fields.py). No cluster, no credential, no network.
+
+THE CONTROLLER-HALF COLUMN is evidence that the controller lifts a declared field out of a response that CONTAINS
+it (a stub served it), and leaves it empty when the stub omitted it. It is NOT evidence that Aruba sends the field,
+and it does not meet #198's acceptance. The result file must cover EXACTLY the 64 in-scope declarations (the
+failure-only 55 and the 9 unread-kind identifiers) or the run is VOID.
 
 WHAT IT SEPARATES (the two groups have different dispositions):
   UNREACHABLE BY DECLARATION  the path is in no response schema of the get/findby verb. A declaration
@@ -69,6 +75,13 @@ RECORDED_UNREAD = {
     "AlertRule": ("recorded", "the collection GET answers 404 on every project (Arubacloud/api#24); a vendor question, see docs/aruba-api-blockers.md"),
     "Hpc": ("recorded", "the collection GET answers 404 on every project (Arubacloud/api#24); a vendor question, see docs/aruba-api-blockers.md"),
 }
+
+
+# CONTROLLER-HALF evidence (#198, part of): the verdict per in-scope declaration from the stub-harness run
+# tests/experimental/stub-harness/status_fields.py. It proves "the controller populates a declared field GIVEN A
+# RESPONSE THAT CONTAINS IT", never that Aruba sends it, and it does not meet #198's acceptance.
+RESULTS = os.path.join(ROOT, "tests", "experimental", "stub-harness", "evidence-status-fields", "results.json")
+CTL_GROUPS = ("FAILURE", "UNREAD")          # the groups the stub run exercises (the 64); PARENT and VENDOR are out of scope
 
 
 # Kinds whose collection GET answers 404 on every project (docs/aruba-api-blockers.md, Arubacloud/api#24):
@@ -154,6 +167,22 @@ def measure(root=ROOT, extra_field=None):
     return dict(kinds=kinds, billable=_billable_kinds(root))
 
 
+def load_ctl(rows, path=RESULTS):
+    """{(kind, field): result row} from the committed controller-half evidence. VOID, not 'none', when the file is
+    missing or unreadable, and VOID when its keys are not exactly the in-scope declarations computed here: a
+    declaration added or removed since the run would otherwise show a stale verdict or none."""
+    try:
+        d = json.load(open(path, encoding="utf-8"))
+        ctl = {(r["kind"], r["field"]): r for r in d["rows"]}
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        raise Void("the controller-half evidence %s cannot be read (%s)" % (os.path.relpath(path, ROOT), e))
+    want = {(k, f) for k, f, g, _ in rows if g in CTL_GROUPS}
+    if set(ctl) != want:
+        raise Void("the controller-half evidence covers %d declarations and the definitions have %d in scope; differing: %s"
+                   % (len(ctl), len(want), sorted(set(ctl) ^ want)[:6]))
+    return ctl
+
+
 def classify(m):
     """Per-declaration rows: (kind, field, group, fact). group in OBSERVED-IDENT / FAILURE / UNREAD / PARENT / UNREACHABLE."""
     rows = []
@@ -224,20 +253,25 @@ def counts(m, rows):
     return c
 
 
-def markdown(m, rows):
+def markdown(m, rows, ctl):
     out = [BEGIN, "",
-           "| Kind | Field path | Group | Declaration fact |", "|---|---|---|---|"]
+           "| Kind | Field path | Group | Declaration fact | Controller half (stub; NOT Aruba) |", "|---|---|---|---|---|"]
     label = {"FAILURE": "reachable; failure-only", "UNREAD": "reachable; needs a live resource", "VENDOR": "declared and unserved: vendor 404",
              "PARENT": "reachable; needs a live parent and child", "UNREACHABLE": "UNREACHABLE BY DECLARATION"}
     for kind, fld, g, fact in rows:
         if g == "OBSERVED":
             continue
-        out.append("| `%s` | `%s` | %s | %s |" % (kind, fld, label[g], fact))
+        if g in CTL_GROUPS:
+            r = ctl[(kind, fld)]
+            half = "%s (`%s` vs `%s`)" % (r["verdict"], r["positive_arm"], r["negative_arm"])
+        else:
+            half = "not exercised (%s)" % ("parent-scoped" if g == "PARENT" else "vendor 404" if g == "VENDOR" else "unreachable")
+        out.append("| `%s` | `%s` | %s | %s | %s |" % (kind, fld, label[g], fact, half))
     out += ["", END]
     return "\n".join(out) + "\n"
 
 
-def summary(m, rows):
+def summary(m, rows, ctl=None):
     c = counts(m, rows)
     lines = [
         "kinds examined: %(kinds)d; declarations examined: %(decls)d on %(kinds_with_fields)d kinds; distinct names: %(names)d" % c,
@@ -248,17 +282,25 @@ def summary(m, rows):
         "unread-kind identifier %(UNREAD)d, vendor-404 identifier %(VENDOR)d, parent-scoped identifier %(PARENT)d, UNREACHABLE BY DECLARATION %(UNREACHABLE)d" % c,
         "controls: positive (Vpc metadata.id resolves) and negative (an invented field is reported unreachable) both held",
     ]
+    if ctl is not None:
+        tally = {}
+        for r in ctl.values():
+            tally[r["verdict"]] = tally.get(r["verdict"], 0) + 1
+        lines.append("controller half (stub, %d of the 76 unobserved declarations): %s -- proves the controller lifts a field from a response "
+                     "that contains it; does NOT prove Aruba sends it, and #198's acceptance is NOT met"
+                     % (len(ctl), ", ".join("%s %d" % kv for kv in sorted(tally.items()))))
     return c, "\n".join(lines)
 
 
-def run(check_doc=None, md=False):
+def run(check_doc=None, md=False, results=RESULTS):
     m = measure()
     check_consistency(m)
     controls(m)
     rows = classify(m)
-    c, text = summary(m, rows)
+    ctl = load_ctl(rows, results)
+    c, text = summary(m, rows, ctl)
     if md:
-        sys.stdout.write(markdown(m, rows))
+        sys.stdout.write(markdown(m, rows, ctl))
         return 0
     print(text)
     rc = 0
@@ -271,7 +313,7 @@ def run(check_doc=None, md=False):
         if BEGIN not in body or END not in body:
             raise Void("%s has no generated table markers" % check_doc)
         have = body[body.index(BEGIN):body.index(END) + len(END)] + "\n"
-        if have != markdown(m, rows):
+        if have != markdown(m, rows, ctl):
             print("FINDING: the table in %s differs from the computed one; regenerate with --markdown" % check_doc)
             rc = 1
         else:
@@ -301,18 +343,44 @@ def self_test():
             pass
         else:
             raise AssertionError("an empty tree did not VOID")
-        # 4. the doc check passes on the generated table and fails on an edited one.
+        # 4. the controller-half loader: exact key set, else VOID (a stale or partial result file is not a pass).
+        inscope = [(k, f) for k, f, g, _ in rows if g in CTL_GROUPS]
+        mk = lambda keys: {"rows": [{"kind": k, "field": f, "verdict": "POPULATED", "positive_arm": "p", "negative_arm": "n"} for k, f in keys]}
+        res = os.path.join(tmp, "results.json")
+        for label, keys, want in (("complete", inscope, True), ("one row short", inscope[1:], False), ("one row extra", inscope + [("Vpc", "planted")], False)):
+            json.dump(mk(keys), open(res, "w"))
+            try:
+                load_ctl(rows, res)
+                got = True
+            except Void:
+                got = False
+            assert got == want, "controller-half loader: %s results gave %s" % (label, got)
+        os.remove(res)
+        try:
+            load_ctl(rows, res)
+        except Void:
+            pass
+        else:
+            raise AssertionError("a missing results file did not VOID")
+        assert len(inscope) == 64, "in-scope declarations are %d, not 64" % len(inscope)
+        # 5. the doc check passes on the generated table and fails on an edited one.
         import io, contextlib
+        json.dump(mk(inscope), open(res, "w"))
+        ctl = load_ctl(rows, res)
         doc = os.path.join(tmp, "doc.md")
-        md = markdown(m, rows)
+        md = markdown(m, rows, ctl)
+        assert md.count("not exercised (") == 12 and md.count("POPULATED (") == 64, "controller-half column miscounted"
         open(doc, "w").write("# t\n\n" + md)
         with contextlib.redirect_stdout(io.StringIO()):
-            assert run(doc) == 0, "doc check failed on the generated table"
+            assert run(doc, results=res) == 0, "doc check failed on the generated table"
             open(doc, "w").write("# t\n\n" + md.replace("failure-only", "failure-onlyX", 1))
-            assert run(doc) == 1, "doc check did not catch an edited table"
+            assert run(doc, results=res) == 1, "doc check did not catch an edited table"
+            open(doc, "w").write("# t\n\n" + md.replace("POPULATED (", "EMPTY (", 1))
+            assert run(doc, results=res) == 1, "doc check did not catch an edited controller-half cell"
     finally:
         shutil.rmtree(tmp)
-    print("self-test OK: baseline %d declarations / %d unreachable, planted field caught, empty tree VOID" % (c["decls"], c["UNREACHABLE"]))
+    print("self-test OK: baseline %d declarations / %d unreachable, planted field caught, empty tree VOID, "
+          "controller-half results must cover exactly the 64 in-scope declarations (short/extra/missing VOID), edited cell caught" % (c["decls"], c["UNREACHABLE"]))
     return 0
 
 

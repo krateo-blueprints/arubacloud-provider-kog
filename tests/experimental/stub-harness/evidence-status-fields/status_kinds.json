@@ -1,0 +1,150 @@
+[
+ {
+  "kind": "Hpc",
+  "coll": "/projects/{projectId}/providers/Aruba.Baremetal/hpcs",
+  "preseed": []
+ },
+ {
+  "kind": "CloudServer",
+  "coll": "/projects/{projectId}/providers/Aruba.Compute/cloudServers",
+  "preseed": []
+ },
+ {
+  "kind": "KeyPair",
+  "coll": "/projects/{projectId}/providers/Aruba.Compute/keyPairs",
+  "preseed": []
+ },
+ {
+  "kind": "Kaas",
+  "coll": "/projects/{projectId}/providers/Aruba.Container/kaas",
+  "preseed": []
+ },
+ {
+  "kind": "KaasBackup",
+  "coll": "/projects/{projectId}/providers/Aruba.Container/kaas/{kaasId}/backups",
+  "preseed": []
+ },
+ {
+  "kind": "Registry",
+  "coll": "/projects/{projectId}/providers/Aruba.Container/registries",
+  "preseed": []
+ },
+ {
+  "kind": "DatabaseBackup",
+  "coll": "/projects/{projectId}/providers/Aruba.Database/backups",
+  "preseed": []
+ },
+ {
+  "kind": "Dbaas",
+  "coll": "/projects/{projectId}/providers/Aruba.Database/dbaas",
+  "preseed": []
+ },
+ {
+  "kind": "ElasticIp",
+  "coll": "/projects/{projectId}/providers/Aruba.Network/elasticIps",
+  "preseed": []
+ },
+ {
+  "kind": "LoadBalancer",
+  "coll": "/projects/{projectId}/providers/Aruba.Network/loadBalancers",
+  "preseed": [
+   "loadbalancer-ok",
+   "loadbalancer-failget",
+   "loadbalancer-noid"
+  ]
+ },
+ {
+  "kind": "SecurityGroup",
+  "coll": "/projects/{projectId}/providers/Aruba.Network/vpcs/{vpcId}/securityGroups",
+  "preseed": []
+ },
+ {
+  "kind": "SecurityRule",
+  "coll": "/projects/{projectId}/providers/Aruba.Network/vpcs/{vpcId}/securityGroups/{securityGroupId}/securityRules",
+  "preseed": []
+ },
+ {
+  "kind": "Subnet",
+  "coll": "/projects/{projectId}/providers/Aruba.Network/vpcs/{vpcId}/subnets",
+  "preseed": []
+ },
+ {
+  "kind": "Vpc",
+  "coll": "/projects/{projectId}/providers/Aruba.Network/vpcs",
+  "preseed": []
+ },
+ {
+  "kind": "VpcPeering",
+  "coll": "/projects/{projectId}/providers/Aruba.Network/vpcs/{vpcId}/vpcPeerings",
+  "preseed": []
+ },
+ {
+  "kind": "VpcPeeringRoute",
+  "coll": "/projects/{projectId}/providers/Aruba.Network/vpcs/{vpcId}/vpcPeerings/{vpcPeeringId}/vpcPeeringRoutes",
+  "preseed": []
+ },
+ {
+  "kind": "VpnRoute",
+  "coll": "/projects/{projectId}/providers/Aruba.Network/vpnTunnels/{vpnTunnelId}/vpnRoutes",
+  "preseed": []
+ },
+ {
+  "kind": "VpnTunnel",
+  "coll": "/projects/{projectId}/providers/Aruba.Network/vpnTunnels",
+  "preseed": []
+ },
+ {
+  "kind": "AiKey",
+  "coll": "/projects/{projectId}/providers/Aruba.Profile/aiKeys",
+  "preseed": [
+   "aikey-ok",
+   "aikey-failget",
+   "aikey-noid"
+  ]
+ },
+ {
+  "kind": "BackupPolicy",
+  "coll": "/projects/{projectId}/providers/Aruba.Schedule/backupPolicies",
+  "preseed": []
+ },
+ {
+  "kind": "BackupPolicyAssignment",
+  "coll": "/projects/{projectId}/providers/Aruba.Schedule/backupPolicyAssignments",
+  "preseed": []
+ },
+ {
+  "kind": "ScheduledJob",
+  "coll": "/projects/{projectId}/providers/Aruba.Schedule/jobs",
+  "preseed": []
+ },
+ {
+  "kind": "Kms",
+  "coll": "/projects/{projectId}/providers/Aruba.Security/kms",
+  "preseed": []
+ },
+ {
+  "kind": "Backup",
+  "coll": "/projects/{projectId}/providers/Aruba.Storage/backups",
+  "preseed": []
+ },
+ {
+  "kind": "BlockStorage",
+  "coll": "/projects/{projectId}/providers/Aruba.Storage/blockStorages",
+  "preseed": []
+ },
+ {
+  "kind": "Image",
+  "coll": "/projects/{projectId}/providers/Aruba.Storage/images",
+  "preseed": []
+ },
+ {
+  "kind": "Restore",
+  "coll": "/projects/{projectId}/providers/Aruba.Storage/backups/{backupId}/restores",
+  "preseed": []
+ },
+ {
+  "kind": "Snapshot",
+  "coll": "/projects/{projectId}/providers/Aruba.Storage/snapshots",
+  "preseed": []
+ }
+]

@@ -1,0 +1,703 @@
+[
+ {
+  "kind": "Hpc",
+  "prov": "baremetal",
+  "rd": "hpc",
+  "rdname": "arubacloud-baremetal-hpc",
+  "coll": "/projects/{projectId}/providers/Aruba.Baremetal/hpcs",
+  "has_create": true,
+  "failure_fields": [
+   "status.error",
+   "status.failureReason"
+  ],
+  "identifier_fields": [],
+  "arms": [
+   "ok",
+   "failget",
+   "p400",
+   "p500",
+   "p503"
+  ],
+  "configmaps": [
+   "arubacloud-baremetal-openapi"
+  ],
+  "preseed": []
+ },
+ {
+  "kind": "CloudServer",
+  "prov": "compute",
+  "rd": "cloudserver",
+  "rdname": "arubacloud-compute-cloudserver",
+  "coll": "/projects/{projectId}/providers/Aruba.Compute/cloudServers",
+  "has_create": true,
+  "failure_fields": [
+   "status.error",
+   "status.failureReason"
+  ],
+  "identifier_fields": [
+   "metadata.id"
+  ],
+  "arms": [
+   "ok",
+   "failget",
+   "p400",
+   "p500",
+   "p503",
+   "noid"
+  ],
+  "configmaps": [
+   "arubacloud-compute-openapi",
+   "arubacloud-compute11-openapi"
+  ],
+  "preseed": []
+ },
+ {
+  "kind": "KeyPair",
+  "prov": "compute",
+  "rd": "keypair",
+  "rdname": "arubacloud-compute-keypair",
+  "coll": "/projects/{projectId}/providers/Aruba.Compute/keyPairs",
+  "has_create": true,
+  "failure_fields": [
+   "status.error",
+   "status.failureReason"
+  ],
+  "identifier_fields": [],
+  "arms": [
+   "ok",
+   "failget",
+   "p400",
+   "p500",
+   "p503"
+  ],
+  "configmaps": [
+   "arubacloud-compute-openapi"
+  ],
+  "preseed": []
+ },
+ {
+  "kind": "Kaas",
+  "prov": "container",
+  "rd": "kaas",
+  "rdname": "arubacloud-container-kaas",
+  "coll": "/projects/{projectId}/providers/Aruba.Container/kaas",
+  "has_create": true,
+  "failure_fields": [
+   "status.error",
+   "status.failureReason"
+  ],
+  "identifier_fields": [
+   "metadata.id"
+  ],
+  "arms": [
+   "ok",
+   "failget",
+   "p400",
+   "p500",
+   "p503",
+   "noid"
+  ],
+  "configmaps": [
+   "arubacloud-container-openapi"
+  ],
+  "preseed": []
+ },
+ {
+  "kind": "KaasBackup",
+  "prov": "container",
+  "rd": "kaasbackup",
+  "rdname": "arubacloud-container-kaasbackup",
+  "coll": "/projects/{projectId}/providers/Aruba.Container/kaas/{kaasId}/backups",
+  "has_create": true,
+  "failure_fields": [
+   "status.error",
+   "status.failureReason"
+  ],
+  "identifier_fields": [],
+  "arms": [
+   "ok",
+   "failget",
+   "p400",
+   "p500",
+   "p503"
+  ],
+  "configmaps": [
+   "arubacloud-container-openapi"
+  ],
+  "preseed": []
+ },
+ {
+  "kind": "Registry",
+  "prov": "container",
+  "rd": "registry",
+  "rdname": "arubacloud-container-registry",
+  "coll": "/projects/{projectId}/providers/Aruba.Container/registries",
+  "has_create": true,
+  "failure_fields": [
+   "status.error",
+   "status.failureReason"
+  ],
+  "identifier_fields": [
+   "metadata.id"
+  ],
+  "arms": [
+   "ok",
+   "failget",
+   "p400",
+   "p500",
+   "p503",
+   "noid"
+  ],
+  "configmaps": [
+   "arubacloud-container-openapi"
+  ],
+  "preseed": []
+ },
+ {
+  "kind": "DatabaseBackup",
+  "prov": "database",
+  "rd": "databasebackup",
+  "rdname": "arubacloud-database-databasebackup",
+  "coll": "/projects/{projectId}/providers/Aruba.Database/backups",
+  "has_create": true,
+  "failure_fields": [
+   "status.error",
+   "status.failureReason"
+  ],
+  "identifier_fields": [
+   "metadata.id"
+  ],
+  "arms": [
+   "ok",
+   "failget",
+   "p400",
+   "p500",
+   "p503",
+   "noid"
+  ],
+  "configmaps": [
+   "arubacloud-database-openapi"
+  ],
+  "preseed": []
+ },
+ {
+  "kind": "Dbaas",
+  "prov": "database",
+  "rd": "dbaas",
+  "rdname": "arubacloud-database-dbaas",
+  "coll": "/projects/{projectId}/providers/Aruba.Database/dbaas",
+  "has_create": true,
+  "failure_fields": [
+   "status.error",
+   "status.failureReason"
+  ],
+  "identifier_fields": [
+   "metadata.id"
+  ],
+  "arms": [
+   "ok",
+   "failget",
+   "p400",
+   "p500",
+   "p503",
+   "noid"
+  ],
+  "configmaps": [
+   "arubacloud-database-openapi"
+  ],
+  "preseed": []
+ },
+ {
+  "kind": "ElasticIp",
+  "prov": "network",
+  "rd": "elasticip",
+  "rdname": "arubacloud-network-elasticip",
+  "coll": "/projects/{projectId}/providers/Aruba.Network/elasticIps",
+  "has_create": true,
+  "failure_fields": [
+   "status.error",
+   "status.failureReason"
+  ],
+  "identifier_fields": [],
+  "arms": [
+   "ok",
+   "failget",
+   "p400",
+   "p500",
+   "p503"
+  ],
+  "configmaps": [
+   "arubacloud-network-openapi"
+  ],
+  "preseed": []
+ },
+ {
+  "kind": "LoadBalancer",
+  "prov": "network",
+  "rd": "loadbalancer",
+  "rdname": "arubacloud-network-loadbalancer",
+  "coll": "/projects/{projectId}/providers/Aruba.Network/loadBalancers",
+  "has_create": false,
+  "failure_fields": [
+   "status.error",
+   "status.failureReason"
+  ],
+  "identifier_fields": [
+   "metadata.id"
+  ],
+  "arms": [
+   "ok",
+   "failget",
+   "noid"
+  ],
+  "configmaps": [
+   "arubacloud-network-openapi"
+  ],
+  "preseed": [
+   "loadbalancer-ok",
+   "loadbalancer-failget",
+   "loadbalancer-noid"
+  ]
+ },
+ {
+  "kind": "SecurityGroup",
+  "prov": "network",
+  "rd": "securitygroup",
+  "rdname": "arubacloud-network-securitygroup",
+  "coll": "/projects/{projectId}/providers/Aruba.Network/vpcs/{vpcId}/securityGroups",
+  "has_create": true,
+  "failure_fields": [
+   "status.error",
+   "status.failureReason"
+  ],
+  "identifier_fields": [],
+  "arms": [
+   "ok",
+   "failget",
+   "p400",
+   "p500",
+   "p503"
+  ],
+  "configmaps": [
+   "arubacloud-network-openapi"
+  ],
+  "preseed": []
+ },
+ {
+  "kind": "SecurityRule",
+  "prov": "network",
+  "rd": "securityrule",
+  "rdname": "arubacloud-network-securityrule",
+  "coll": "/projects/{projectId}/providers/Aruba.Network/vpcs/{vpcId}/securityGroups/{securityGroupId}/securityRules",
+  "has_create": true,
+  "failure_fields": [
+   "status.error",
+   "status.failureReason"
+  ],
+  "identifier_fields": [],
+  "arms": [
+   "ok",
+   "failget",
+   "p400",
+   "p500",
+   "p503"
+  ],
+  "configmaps": [
+   "arubacloud-network-openapi"
+  ],
+  "preseed": []
+ },
+ {
+  "kind": "Subnet",
+  "prov": "network",
+  "rd": "subnet",
+  "rdname": "arubacloud-network-subnet",
+  "coll": "/projects/{projectId}/providers/Aruba.Network/vpcs/{vpcId}/subnets",
+  "has_create": true,
+  "failure_fields": [
+   "status.error",
+   "status.failureReason"
+  ],
+  "identifier_fields": [],
+  "arms": [
+   "ok",
+   "failget",
+   "p400",
+   "p500",
+   "p503"
+  ],
+  "configmaps": [
+   "arubacloud-network-openapi"
+  ],
+  "preseed": []
+ },
+ {
+  "kind": "Vpc",
+  "prov": "network",
+  "rd": "vpc",
+  "rdname": "arubacloud-network-vpc",
+  "coll": "/projects/{projectId}/providers/Aruba.Network/vpcs",
+  "has_create": true,
+  "failure_fields": [
+   "status.error",
+   "status.failureReason"
+  ],
+  "identifier_fields": [],
+  "arms": [
+   "ok",
+   "failget",
+   "p400",
+   "p500",
+   "p503"
+  ],
+  "configmaps": [
+   "arubacloud-network-openapi"
+  ],
+  "preseed": []
+ },
+ {
+  "kind": "VpcPeering",
+  "prov": "network",
+  "rd": "vpcpeering",
+  "rdname": "arubacloud-network-vpcpeering",
+  "coll": "/projects/{projectId}/providers/Aruba.Network/vpcs/{vpcId}/vpcPeerings",
+  "has_create": true,
+  "failure_fields": [
+   "status.error",
+   "status.failureReason"
+  ],
+  "identifier_fields": [],
+  "arms": [
+   "ok",
+   "failget",
+   "p400",
+   "p500",
+   "p503"
+  ],
+  "configmaps": [
+   "arubacloud-network-openapi"
+  ],
+  "preseed": []
+ },
+ {
+  "kind": "VpcPeeringRoute",
+  "prov": "network",
+  "rd": "vpcpeeringroute",
+  "rdname": "arubacloud-network-vpcpeeringroute",
+  "coll": "/projects/{projectId}/providers/Aruba.Network/vpcs/{vpcId}/vpcPeerings/{vpcPeeringId}/vpcPeeringRoutes",
+  "has_create": true,
+  "failure_fields": [
+   "status.error",
+   "status.failureReason"
+  ],
+  "identifier_fields": [],
+  "arms": [
+   "ok",
+   "failget",
+   "p400",
+   "p500",
+   "p503"
+  ],
+  "configmaps": [
+   "arubacloud-network-openapi"
+  ],
+  "preseed": []
+ },
+ {
+  "kind": "VpnRoute",
+  "prov": "network",
+  "rd": "vpnroute",
+  "rdname": "arubacloud-network-vpnroute",
+  "coll": "/projects/{projectId}/providers/Aruba.Network/vpnTunnels/{vpnTunnelId}/vpnRoutes",
+  "has_create": true,
+  "failure_fields": [
+   "status.error",
+   "status.failureReason"
+  ],
+  "identifier_fields": [],
+  "arms": [
+   "ok",
+   "failget",
+   "p400",
+   "p500",
+   "p503"
+  ],
+  "configmaps": [
+   "arubacloud-network-openapi"
+  ],
+  "preseed": []
+ },
+ {
+  "kind": "VpnTunnel",
+  "prov": "network",
+  "rd": "vpntunnel",
+  "rdname": "arubacloud-network-vpntunnel",
+  "coll": "/projects/{projectId}/providers/Aruba.Network/vpnTunnels",
+  "has_create": true,
+  "failure_fields": [
+   "status.error",
+   "status.failureReason"
+  ],
+  "identifier_fields": [
+   "metadata.id"
+  ],
+  "arms": [
+   "ok",
+   "failget",
+   "p400",
+   "p500",
+   "p503",
+   "noid"
+  ],
+  "configmaps": [
+   "arubacloud-network-openapi"
+  ],
+  "preseed": []
+ },
+ {
+  "kind": "AiKey",
+  "prov": "profile",
+  "rd": "aikey",
+  "rdname": "arubacloud-profile-aikey",
+  "coll": "/projects/{projectId}/providers/Aruba.Profile/aiKeys",
+  "has_create": false,
+  "failure_fields": [
+   "status.error",
+   "status.failureReason"
+  ],
+  "identifier_fields": [
+   "metadata.id"
+  ],
+  "arms": [
+   "ok",
+   "failget",
+   "noid"
+  ],
+  "configmaps": [
+   "arubacloud-profile-openapi"
+  ],
+  "preseed": [
+   "aikey-ok",
+   "aikey-failget",
+   "aikey-noid"
+  ]
+ },
+ {
+  "kind": "BackupPolicy",
+  "prov": "schedule",
+  "rd": "backuppolicy",
+  "rdname": "arubacloud-schedule-backuppolicy",
+  "coll": "/projects/{projectId}/providers/Aruba.Schedule/backupPolicies",
+  "has_create": true,
+  "failure_fields": [
+   "status.error",
+   "status.failureReason"
+  ],
+  "identifier_fields": [],
+  "arms": [
+   "ok",
+   "failget",
+   "p400",
+   "p500",
+   "p503"
+  ],
+  "configmaps": [
+   "arubacloud-schedule-openapi"
+  ],
+  "preseed": []
+ },
+ {
+  "kind": "BackupPolicyAssignment",
+  "prov": "schedule",
+  "rd": "backuppolicyassignment",
+  "rdname": "arubacloud-schedule-backuppolicyassignment",
+  "coll": "/projects/{projectId}/providers/Aruba.Schedule/backupPolicyAssignments",
+  "has_create": true,
+  "failure_fields": [
+   "status.error",
+   "status.failureReason"
+  ],
+  "identifier_fields": [],
+  "arms": [
+   "ok",
+   "failget",
+   "p400",
+   "p500",
+   "p503"
+  ],
+  "configmaps": [
+   "arubacloud-schedule-openapi"
+  ],
+  "preseed": []
+ },
+ {
+  "kind": "ScheduledJob",
+  "prov": "schedule",
+  "rd": "scheduledjob",
+  "rdname": "arubacloud-schedule-scheduledjob",
+  "coll": "/projects/{projectId}/providers/Aruba.Schedule/jobs",
+  "has_create": true,
+  "failure_fields": [
+   "status.error",
+   "status.failureReason"
+  ],
+  "identifier_fields": [
+   "metadata.id"
+  ],
+  "arms": [
+   "ok",
+   "failget",
+   "p400",
+   "p500",
+   "p503",
+   "noid"
+  ],
+  "configmaps": [
+   "arubacloud-schedule-openapi"
+  ],
+  "preseed": []
+ },
+ {
+  "kind": "Kms",
+  "prov": "security",
+  "rd": "kms",
+  "rdname": "arubacloud-security-kms",
+  "coll": "/projects/{projectId}/providers/Aruba.Security/kms",
+  "has_create": true,
+  "failure_fields": [
+   "status.failureReason"
+  ],
+  "identifier_fields": [],
+  "arms": [
+   "ok",
+   "failget",
+   "p400",
+   "p500",
+   "p503"
+  ],
+  "configmaps": [
+   "arubacloud-security-openapi"
+  ],
+  "preseed": []
+ },
+ {
+  "kind": "Backup",
+  "prov": "storage",
+  "rd": "backup",
+  "rdname": "arubacloud-storage-backup",
+  "coll": "/projects/{projectId}/providers/Aruba.Storage/backups",
+  "has_create": true,
+  "failure_fields": [
+   "status.error",
+   "status.failureReason"
+  ],
+  "identifier_fields": [],
+  "arms": [
+   "ok",
+   "failget",
+   "p400",
+   "p500",
+   "p503"
+  ],
+  "configmaps": [
+   "arubacloud-storage-openapi"
+  ],
+  "preseed": []
+ },
+ {
+  "kind": "BlockStorage",
+  "prov": "storage",
+  "rd": "blockstorage",
+  "rdname": "arubacloud-storage-blockstorage",
+  "coll": "/projects/{projectId}/providers/Aruba.Storage/blockStorages",
+  "has_create": true,
+  "failure_fields": [
+   "status.error",
+   "status.failureReason"
+  ],
+  "identifier_fields": [],
+  "arms": [
+   "ok",
+   "failget",
+   "p400",
+   "p500",
+   "p503"
+  ],
+  "configmaps": [
+   "arubacloud-storage-openapi"
+  ],
+  "preseed": []
+ },
+ {
+  "kind": "Image",
+  "prov": "storage",
+  "rd": "image",
+  "rdname": "arubacloud-storage-image",
+  "coll": "/projects/{projectId}/providers/Aruba.Storage/images",
+  "has_create": true,
+  "failure_fields": [
+   "status.error",
+   "status.failureReason"
+  ],
+  "identifier_fields": [],
+  "arms": [
+   "ok",
+   "failget",
+   "p400",
+   "p500",
+   "p503"
+  ],
+  "configmaps": [
+   "arubacloud-storage-openapi"
+  ],
+  "preseed": []
+ },
+ {
+  "kind": "Restore",
+  "prov": "storage",
+  "rd": "restore",
+  "rdname": "arubacloud-storage-restore",
+  "coll": "/projects/{projectId}/providers/Aruba.Storage/backups/{backupId}/restores",
+  "has_create": true,
+  "failure_fields": [
+   "status.error",
+   "status.failureReason"
+  ],
+  "identifier_fields": [],
+  "arms": [
+   "ok",
+   "failget",
+   "p400",
+   "p500",
+   "p503"
+  ],
+  "configmaps": [
+   "arubacloud-storage-openapi"
+  ],
+  "preseed": []
+ },
+ {
+  "kind": "Snapshot",
+  "prov": "storage",
+  "rd": "snapshot",
+  "rdname": "arubacloud-storage-snapshot",
+  "coll": "/projects/{projectId}/providers/Aruba.Storage/snapshots",
+  "has_create": true,
+  "failure_fields": [
+   "status.error",
+   "status.failureReason"
+  ],
+  "identifier_fields": [],
+  "arms": [
+   "ok",
+   "failget",
+   "p400",
+   "p500",
+   "p503"
+  ],
+  "configmaps": [
+   "arubacloud-storage-openapi"
+  ],
+  "preseed": []
+ }
+]

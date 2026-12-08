@@ -1,0 +1,2268 @@
+{
+ "Hpc": {
+  "properties": {
+   "conditions": {
+    "description": "Conditions of the resource.",
+    "items": {
+     "properties": {
+      "lastTransitionTime": {
+       "description": "LastTransitionTime is the last time this condition transitioned from one status to another.",
+       "format": "date-time",
+       "type": "string"
+      },
+      "message": {
+       "description": "A Message containing details about this condition's last transition from one status to another, if any.",
+       "type": "string"
+      },
+      "reason": {
+       "description": "A Reason for this condition's last transition from one status to another.",
+       "type": "string"
+      },
+      "status": {
+       "description": "Status of this condition; is it currently True, False, or Unknown?",
+       "type": "string"
+      },
+      "type": {
+       "description": "Type of this condition. At most one of each condition type may apply to a resource at any point in time.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "lastTransitionTime",
+      "reason",
+      "status",
+      "type"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "metadata": {
+    "properties": {
+     "id": {
+      "nullable": true,
+      "type": "string"
+     },
+     "name": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "observedGeneration": {
+    "description": "ObservedGeneration is the metadata.generation the controller last reconciled.",
+    "format": "int64",
+    "type": "integer"
+   },
+   "status": {
+    "properties": {
+     "error": {
+      "properties": {
+       "message": {
+        "nullable": true,
+        "type": "string"
+       },
+       "reason": {
+        "nullable": true,
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "failureReason": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  "type": "object"
+ },
+ "CloudServer": {
+  "properties": {
+   "conditions": {
+    "description": "Conditions of the resource.",
+    "items": {
+     "properties": {
+      "lastTransitionTime": {
+       "description": "LastTransitionTime is the last time this condition transitioned from one status to another.",
+       "format": "date-time",
+       "type": "string"
+      },
+      "message": {
+       "description": "A Message containing details about this condition's last transition from one status to another, if any.",
+       "type": "string"
+      },
+      "reason": {
+       "description": "A Reason for this condition's last transition from one status to another.",
+       "type": "string"
+      },
+      "status": {
+       "description": "Status of this condition; is it currently True, False, or Unknown?",
+       "type": "string"
+      },
+      "type": {
+       "description": "Type of this condition. At most one of each condition type may apply to a resource at any point in time.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "lastTransitionTime",
+      "reason",
+      "status",
+      "type"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "metadata": {
+    "properties": {
+     "id": {
+      "nullable": true,
+      "type": "string"
+     },
+     "name": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "observedGeneration": {
+    "description": "ObservedGeneration is the metadata.generation the controller last reconciled.",
+    "format": "int64",
+    "type": "integer"
+   },
+   "status": {
+    "properties": {
+     "error": {
+      "properties": {
+       "message": {
+        "nullable": true,
+        "type": "string"
+       },
+       "reason": {
+        "nullable": true,
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "failureReason": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  "type": "object"
+ },
+ "KeyPair": {
+  "properties": {
+   "conditions": {
+    "description": "Conditions of the resource.",
+    "items": {
+     "properties": {
+      "lastTransitionTime": {
+       "description": "LastTransitionTime is the last time this condition transitioned from one status to another.",
+       "format": "date-time",
+       "type": "string"
+      },
+      "message": {
+       "description": "A Message containing details about this condition's last transition from one status to another, if any.",
+       "type": "string"
+      },
+      "reason": {
+       "description": "A Reason for this condition's last transition from one status to another.",
+       "type": "string"
+      },
+      "status": {
+       "description": "Status of this condition; is it currently True, False, or Unknown?",
+       "type": "string"
+      },
+      "type": {
+       "description": "Type of this condition. At most one of each condition type may apply to a resource at any point in time.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "lastTransitionTime",
+      "reason",
+      "status",
+      "type"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "metadata": {
+    "properties": {
+     "id": {
+      "nullable": true,
+      "type": "string"
+     },
+     "name": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "observedGeneration": {
+    "description": "ObservedGeneration is the metadata.generation the controller last reconciled.",
+    "format": "int64",
+    "type": "integer"
+   },
+   "status": {
+    "properties": {
+     "error": {
+      "properties": {
+       "message": {
+        "nullable": true,
+        "type": "string"
+       },
+       "reason": {
+        "nullable": true,
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "failureReason": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  "type": "object"
+ },
+ "Kaas": {
+  "properties": {
+   "conditions": {
+    "description": "Conditions of the resource.",
+    "items": {
+     "properties": {
+      "lastTransitionTime": {
+       "description": "LastTransitionTime is the last time this condition transitioned from one status to another.",
+       "format": "date-time",
+       "type": "string"
+      },
+      "message": {
+       "description": "A Message containing details about this condition's last transition from one status to another, if any.",
+       "type": "string"
+      },
+      "reason": {
+       "description": "A Reason for this condition's last transition from one status to another.",
+       "type": "string"
+      },
+      "status": {
+       "description": "Status of this condition; is it currently True, False, or Unknown?",
+       "type": "string"
+      },
+      "type": {
+       "description": "Type of this condition. At most one of each condition type may apply to a resource at any point in time.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "lastTransitionTime",
+      "reason",
+      "status",
+      "type"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "metadata": {
+    "properties": {
+     "id": {
+      "nullable": true,
+      "type": "string"
+     },
+     "name": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "observedGeneration": {
+    "description": "ObservedGeneration is the metadata.generation the controller last reconciled.",
+    "format": "int64",
+    "type": "integer"
+   },
+   "status": {
+    "properties": {
+     "error": {
+      "properties": {
+       "message": {
+        "nullable": true,
+        "type": "string"
+       },
+       "reason": {
+        "nullable": true,
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "failureReason": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  "type": "object"
+ },
+ "KaasBackup": {
+  "properties": {
+   "conditions": {
+    "description": "Conditions of the resource.",
+    "items": {
+     "properties": {
+      "lastTransitionTime": {
+       "description": "LastTransitionTime is the last time this condition transitioned from one status to another.",
+       "format": "date-time",
+       "type": "string"
+      },
+      "message": {
+       "description": "A Message containing details about this condition's last transition from one status to another, if any.",
+       "type": "string"
+      },
+      "reason": {
+       "description": "A Reason for this condition's last transition from one status to another.",
+       "type": "string"
+      },
+      "status": {
+       "description": "Status of this condition; is it currently True, False, or Unknown?",
+       "type": "string"
+      },
+      "type": {
+       "description": "Type of this condition. At most one of each condition type may apply to a resource at any point in time.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "lastTransitionTime",
+      "reason",
+      "status",
+      "type"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "metadata": {
+    "properties": {
+     "id": {
+      "nullable": true,
+      "type": "string"
+     },
+     "name": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "observedGeneration": {
+    "description": "ObservedGeneration is the metadata.generation the controller last reconciled.",
+    "format": "int64",
+    "type": "integer"
+   },
+   "status": {
+    "properties": {
+     "error": {
+      "properties": {
+       "message": {
+        "nullable": true,
+        "type": "string"
+       },
+       "reason": {
+        "nullable": true,
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "failureReason": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  "type": "object"
+ },
+ "Registry": {
+  "properties": {
+   "conditions": {
+    "description": "Conditions of the resource.",
+    "items": {
+     "properties": {
+      "lastTransitionTime": {
+       "description": "LastTransitionTime is the last time this condition transitioned from one status to another.",
+       "format": "date-time",
+       "type": "string"
+      },
+      "message": {
+       "description": "A Message containing details about this condition's last transition from one status to another, if any.",
+       "type": "string"
+      },
+      "reason": {
+       "description": "A Reason for this condition's last transition from one status to another.",
+       "type": "string"
+      },
+      "status": {
+       "description": "Status of this condition; is it currently True, False, or Unknown?",
+       "type": "string"
+      },
+      "type": {
+       "description": "Type of this condition. At most one of each condition type may apply to a resource at any point in time.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "lastTransitionTime",
+      "reason",
+      "status",
+      "type"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "metadata": {
+    "properties": {
+     "id": {
+      "nullable": true,
+      "type": "string"
+     },
+     "name": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "observedGeneration": {
+    "description": "ObservedGeneration is the metadata.generation the controller last reconciled.",
+    "format": "int64",
+    "type": "integer"
+   },
+   "status": {
+    "properties": {
+     "error": {
+      "properties": {
+       "message": {
+        "nullable": true,
+        "type": "string"
+       },
+       "reason": {
+        "nullable": true,
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "failureReason": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  "type": "object"
+ },
+ "DatabaseBackup": {
+  "properties": {
+   "conditions": {
+    "description": "Conditions of the resource.",
+    "items": {
+     "properties": {
+      "lastTransitionTime": {
+       "description": "LastTransitionTime is the last time this condition transitioned from one status to another.",
+       "format": "date-time",
+       "type": "string"
+      },
+      "message": {
+       "description": "A Message containing details about this condition's last transition from one status to another, if any.",
+       "type": "string"
+      },
+      "reason": {
+       "description": "A Reason for this condition's last transition from one status to another.",
+       "type": "string"
+      },
+      "status": {
+       "description": "Status of this condition; is it currently True, False, or Unknown?",
+       "type": "string"
+      },
+      "type": {
+       "description": "Type of this condition. At most one of each condition type may apply to a resource at any point in time.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "lastTransitionTime",
+      "reason",
+      "status",
+      "type"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "metadata": {
+    "properties": {
+     "id": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "observedGeneration": {
+    "description": "ObservedGeneration is the metadata.generation the controller last reconciled.",
+    "format": "int64",
+    "type": "integer"
+   },
+   "status": {
+    "properties": {
+     "error": {
+      "properties": {
+       "message": {
+        "nullable": true,
+        "type": "string"
+       },
+       "reason": {
+        "nullable": true,
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "failureReason": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  "type": "object"
+ },
+ "Dbaas": {
+  "properties": {
+   "conditions": {
+    "description": "Conditions of the resource.",
+    "items": {
+     "properties": {
+      "lastTransitionTime": {
+       "description": "LastTransitionTime is the last time this condition transitioned from one status to another.",
+       "format": "date-time",
+       "type": "string"
+      },
+      "message": {
+       "description": "A Message containing details about this condition's last transition from one status to another, if any.",
+       "type": "string"
+      },
+      "reason": {
+       "description": "A Reason for this condition's last transition from one status to another.",
+       "type": "string"
+      },
+      "status": {
+       "description": "Status of this condition; is it currently True, False, or Unknown?",
+       "type": "string"
+      },
+      "type": {
+       "description": "Type of this condition. At most one of each condition type may apply to a resource at any point in time.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "lastTransitionTime",
+      "reason",
+      "status",
+      "type"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "metadata": {
+    "properties": {
+     "id": {
+      "nullable": true,
+      "type": "string"
+     },
+     "name": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "observedGeneration": {
+    "description": "ObservedGeneration is the metadata.generation the controller last reconciled.",
+    "format": "int64",
+    "type": "integer"
+   },
+   "status": {
+    "properties": {
+     "error": {
+      "properties": {
+       "message": {
+        "nullable": true,
+        "type": "string"
+       },
+       "reason": {
+        "nullable": true,
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "failureReason": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  "type": "object"
+ },
+ "ElasticIp": {
+  "properties": {
+   "conditions": {
+    "description": "Conditions of the resource.",
+    "items": {
+     "properties": {
+      "lastTransitionTime": {
+       "description": "LastTransitionTime is the last time this condition transitioned from one status to another.",
+       "format": "date-time",
+       "type": "string"
+      },
+      "message": {
+       "description": "A Message containing details about this condition's last transition from one status to another, if any.",
+       "type": "string"
+      },
+      "reason": {
+       "description": "A Reason for this condition's last transition from one status to another.",
+       "type": "string"
+      },
+      "status": {
+       "description": "Status of this condition; is it currently True, False, or Unknown?",
+       "type": "string"
+      },
+      "type": {
+       "description": "Type of this condition. At most one of each condition type may apply to a resource at any point in time.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "lastTransitionTime",
+      "reason",
+      "status",
+      "type"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "metadata": {
+    "properties": {
+     "id": {
+      "nullable": true,
+      "type": "string"
+     },
+     "name": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "observedGeneration": {
+    "description": "ObservedGeneration is the metadata.generation the controller last reconciled.",
+    "format": "int64",
+    "type": "integer"
+   },
+   "status": {
+    "properties": {
+     "error": {
+      "nullable": true,
+      "properties": {
+       "message": {
+        "nullable": true,
+        "type": "string"
+       },
+       "reason": {
+        "nullable": true,
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "failureReason": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  "type": "object"
+ },
+ "LoadBalancer": {
+  "properties": {
+   "conditions": {
+    "description": "Conditions of the resource.",
+    "items": {
+     "properties": {
+      "lastTransitionTime": {
+       "description": "LastTransitionTime is the last time this condition transitioned from one status to another.",
+       "format": "date-time",
+       "type": "string"
+      },
+      "message": {
+       "description": "A Message containing details about this condition's last transition from one status to another, if any.",
+       "type": "string"
+      },
+      "reason": {
+       "description": "A Reason for this condition's last transition from one status to another.",
+       "type": "string"
+      },
+      "status": {
+       "description": "Status of this condition; is it currently True, False, or Unknown?",
+       "type": "string"
+      },
+      "type": {
+       "description": "Type of this condition. At most one of each condition type may apply to a resource at any point in time.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "lastTransitionTime",
+      "reason",
+      "status",
+      "type"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "metadata": {
+    "properties": {
+     "id": {
+      "nullable": true,
+      "type": "string"
+     },
+     "name": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "observedGeneration": {
+    "description": "ObservedGeneration is the metadata.generation the controller last reconciled.",
+    "format": "int64",
+    "type": "integer"
+   },
+   "status": {
+    "properties": {
+     "error": {
+      "nullable": true,
+      "properties": {
+       "message": {
+        "nullable": true,
+        "type": "string"
+       },
+       "reason": {
+        "nullable": true,
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "failureReason": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  "type": "object"
+ },
+ "SecurityGroup": {
+  "properties": {
+   "conditions": {
+    "description": "Conditions of the resource.",
+    "items": {
+     "properties": {
+      "lastTransitionTime": {
+       "description": "LastTransitionTime is the last time this condition transitioned from one status to another.",
+       "format": "date-time",
+       "type": "string"
+      },
+      "message": {
+       "description": "A Message containing details about this condition's last transition from one status to another, if any.",
+       "type": "string"
+      },
+      "reason": {
+       "description": "A Reason for this condition's last transition from one status to another.",
+       "type": "string"
+      },
+      "status": {
+       "description": "Status of this condition; is it currently True, False, or Unknown?",
+       "type": "string"
+      },
+      "type": {
+       "description": "Type of this condition. At most one of each condition type may apply to a resource at any point in time.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "lastTransitionTime",
+      "reason",
+      "status",
+      "type"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "metadata": {
+    "properties": {
+     "id": {
+      "nullable": true,
+      "type": "string"
+     },
+     "name": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "observedGeneration": {
+    "description": "ObservedGeneration is the metadata.generation the controller last reconciled.",
+    "format": "int64",
+    "type": "integer"
+   },
+   "status": {
+    "properties": {
+     "error": {
+      "nullable": true,
+      "properties": {
+       "message": {
+        "nullable": true,
+        "type": "string"
+       },
+       "reason": {
+        "nullable": true,
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "failureReason": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  "type": "object"
+ },
+ "SecurityRule": {
+  "properties": {
+   "conditions": {
+    "description": "Conditions of the resource.",
+    "items": {
+     "properties": {
+      "lastTransitionTime": {
+       "description": "LastTransitionTime is the last time this condition transitioned from one status to another.",
+       "format": "date-time",
+       "type": "string"
+      },
+      "message": {
+       "description": "A Message containing details about this condition's last transition from one status to another, if any.",
+       "type": "string"
+      },
+      "reason": {
+       "description": "A Reason for this condition's last transition from one status to another.",
+       "type": "string"
+      },
+      "status": {
+       "description": "Status of this condition; is it currently True, False, or Unknown?",
+       "type": "string"
+      },
+      "type": {
+       "description": "Type of this condition. At most one of each condition type may apply to a resource at any point in time.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "lastTransitionTime",
+      "reason",
+      "status",
+      "type"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "metadata": {
+    "properties": {
+     "id": {
+      "nullable": true,
+      "type": "string"
+     },
+     "name": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "observedGeneration": {
+    "description": "ObservedGeneration is the metadata.generation the controller last reconciled.",
+    "format": "int64",
+    "type": "integer"
+   },
+   "status": {
+    "properties": {
+     "error": {
+      "nullable": true,
+      "properties": {
+       "message": {
+        "nullable": true,
+        "type": "string"
+       },
+       "reason": {
+        "nullable": true,
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "failureReason": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  "type": "object"
+ },
+ "Subnet": {
+  "properties": {
+   "conditions": {
+    "description": "Conditions of the resource.",
+    "items": {
+     "properties": {
+      "lastTransitionTime": {
+       "description": "LastTransitionTime is the last time this condition transitioned from one status to another.",
+       "format": "date-time",
+       "type": "string"
+      },
+      "message": {
+       "description": "A Message containing details about this condition's last transition from one status to another, if any.",
+       "type": "string"
+      },
+      "reason": {
+       "description": "A Reason for this condition's last transition from one status to another.",
+       "type": "string"
+      },
+      "status": {
+       "description": "Status of this condition; is it currently True, False, or Unknown?",
+       "type": "string"
+      },
+      "type": {
+       "description": "Type of this condition. At most one of each condition type may apply to a resource at any point in time.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "lastTransitionTime",
+      "reason",
+      "status",
+      "type"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "metadata": {
+    "properties": {
+     "id": {
+      "nullable": true,
+      "type": "string"
+     },
+     "name": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "observedGeneration": {
+    "description": "ObservedGeneration is the metadata.generation the controller last reconciled.",
+    "format": "int64",
+    "type": "integer"
+   },
+   "status": {
+    "properties": {
+     "error": {
+      "nullable": true,
+      "properties": {
+       "message": {
+        "nullable": true,
+        "type": "string"
+       },
+       "reason": {
+        "nullable": true,
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "failureReason": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  "type": "object"
+ },
+ "Vpc": {
+  "properties": {
+   "conditions": {
+    "description": "Conditions of the resource.",
+    "items": {
+     "properties": {
+      "lastTransitionTime": {
+       "description": "LastTransitionTime is the last time this condition transitioned from one status to another.",
+       "format": "date-time",
+       "type": "string"
+      },
+      "message": {
+       "description": "A Message containing details about this condition's last transition from one status to another, if any.",
+       "type": "string"
+      },
+      "reason": {
+       "description": "A Reason for this condition's last transition from one status to another.",
+       "type": "string"
+      },
+      "status": {
+       "description": "Status of this condition; is it currently True, False, or Unknown?",
+       "type": "string"
+      },
+      "type": {
+       "description": "Type of this condition. At most one of each condition type may apply to a resource at any point in time.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "lastTransitionTime",
+      "reason",
+      "status",
+      "type"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "metadata": {
+    "properties": {
+     "id": {
+      "nullable": true,
+      "type": "string"
+     },
+     "name": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "observedGeneration": {
+    "description": "ObservedGeneration is the metadata.generation the controller last reconciled.",
+    "format": "int64",
+    "type": "integer"
+   },
+   "status": {
+    "properties": {
+     "error": {
+      "nullable": true,
+      "properties": {
+       "message": {
+        "nullable": true,
+        "type": "string"
+       },
+       "reason": {
+        "nullable": true,
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "failureReason": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  "type": "object"
+ },
+ "VpcPeering": {
+  "properties": {
+   "conditions": {
+    "description": "Conditions of the resource.",
+    "items": {
+     "properties": {
+      "lastTransitionTime": {
+       "description": "LastTransitionTime is the last time this condition transitioned from one status to another.",
+       "format": "date-time",
+       "type": "string"
+      },
+      "message": {
+       "description": "A Message containing details about this condition's last transition from one status to another, if any.",
+       "type": "string"
+      },
+      "reason": {
+       "description": "A Reason for this condition's last transition from one status to another.",
+       "type": "string"
+      },
+      "status": {
+       "description": "Status of this condition; is it currently True, False, or Unknown?",
+       "type": "string"
+      },
+      "type": {
+       "description": "Type of this condition. At most one of each condition type may apply to a resource at any point in time.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "lastTransitionTime",
+      "reason",
+      "status",
+      "type"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "metadata": {
+    "properties": {
+     "id": {
+      "nullable": true,
+      "type": "string"
+     },
+     "name": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "observedGeneration": {
+    "description": "ObservedGeneration is the metadata.generation the controller last reconciled.",
+    "format": "int64",
+    "type": "integer"
+   },
+   "status": {
+    "properties": {
+     "error": {
+      "nullable": true,
+      "properties": {
+       "message": {
+        "nullable": true,
+        "type": "string"
+       },
+       "reason": {
+        "nullable": true,
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "failureReason": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  "type": "object"
+ },
+ "VpcPeeringRoute": {
+  "properties": {
+   "conditions": {
+    "description": "Conditions of the resource.",
+    "items": {
+     "properties": {
+      "lastTransitionTime": {
+       "description": "LastTransitionTime is the last time this condition transitioned from one status to another.",
+       "format": "date-time",
+       "type": "string"
+      },
+      "message": {
+       "description": "A Message containing details about this condition's last transition from one status to another, if any.",
+       "type": "string"
+      },
+      "reason": {
+       "description": "A Reason for this condition's last transition from one status to another.",
+       "type": "string"
+      },
+      "status": {
+       "description": "Status of this condition; is it currently True, False, or Unknown?",
+       "type": "string"
+      },
+      "type": {
+       "description": "Type of this condition. At most one of each condition type may apply to a resource at any point in time.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "lastTransitionTime",
+      "reason",
+      "status",
+      "type"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "metadata": {
+    "properties": {
+     "id": {
+      "nullable": true,
+      "type": "string"
+     },
+     "name": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "observedGeneration": {
+    "description": "ObservedGeneration is the metadata.generation the controller last reconciled.",
+    "format": "int64",
+    "type": "integer"
+   },
+   "status": {
+    "properties": {
+     "error": {
+      "nullable": true,
+      "properties": {
+       "message": {
+        "nullable": true,
+        "type": "string"
+       },
+       "reason": {
+        "nullable": true,
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "failureReason": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  "type": "object"
+ },
+ "VpnRoute": {
+  "properties": {
+   "conditions": {
+    "description": "Conditions of the resource.",
+    "items": {
+     "properties": {
+      "lastTransitionTime": {
+       "description": "LastTransitionTime is the last time this condition transitioned from one status to another.",
+       "format": "date-time",
+       "type": "string"
+      },
+      "message": {
+       "description": "A Message containing details about this condition's last transition from one status to another, if any.",
+       "type": "string"
+      },
+      "reason": {
+       "description": "A Reason for this condition's last transition from one status to another.",
+       "type": "string"
+      },
+      "status": {
+       "description": "Status of this condition; is it currently True, False, or Unknown?",
+       "type": "string"
+      },
+      "type": {
+       "description": "Type of this condition. At most one of each condition type may apply to a resource at any point in time.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "lastTransitionTime",
+      "reason",
+      "status",
+      "type"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "metadata": {
+    "properties": {
+     "id": {
+      "nullable": true,
+      "type": "string"
+     },
+     "name": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "observedGeneration": {
+    "description": "ObservedGeneration is the metadata.generation the controller last reconciled.",
+    "format": "int64",
+    "type": "integer"
+   },
+   "status": {
+    "properties": {
+     "error": {
+      "nullable": true,
+      "properties": {
+       "message": {
+        "nullable": true,
+        "type": "string"
+       },
+       "reason": {
+        "nullable": true,
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "failureReason": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  "type": "object"
+ },
+ "VpnTunnel": {
+  "properties": {
+   "conditions": {
+    "description": "Conditions of the resource.",
+    "items": {
+     "properties": {
+      "lastTransitionTime": {
+       "description": "LastTransitionTime is the last time this condition transitioned from one status to another.",
+       "format": "date-time",
+       "type": "string"
+      },
+      "message": {
+       "description": "A Message containing details about this condition's last transition from one status to another, if any.",
+       "type": "string"
+      },
+      "reason": {
+       "description": "A Reason for this condition's last transition from one status to another.",
+       "type": "string"
+      },
+      "status": {
+       "description": "Status of this condition; is it currently True, False, or Unknown?",
+       "type": "string"
+      },
+      "type": {
+       "description": "Type of this condition. At most one of each condition type may apply to a resource at any point in time.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "lastTransitionTime",
+      "reason",
+      "status",
+      "type"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "metadata": {
+    "properties": {
+     "id": {
+      "nullable": true,
+      "type": "string"
+     },
+     "name": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "observedGeneration": {
+    "description": "ObservedGeneration is the metadata.generation the controller last reconciled.",
+    "format": "int64",
+    "type": "integer"
+   },
+   "status": {
+    "properties": {
+     "error": {
+      "nullable": true,
+      "properties": {
+       "message": {
+        "nullable": true,
+        "type": "string"
+       },
+       "reason": {
+        "nullable": true,
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "failureReason": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  "type": "object"
+ },
+ "AiKey": {
+  "properties": {
+   "conditions": {
+    "description": "Conditions of the resource.",
+    "items": {
+     "properties": {
+      "lastTransitionTime": {
+       "description": "LastTransitionTime is the last time this condition transitioned from one status to another.",
+       "format": "date-time",
+       "type": "string"
+      },
+      "message": {
+       "description": "A Message containing details about this condition's last transition from one status to another, if any.",
+       "type": "string"
+      },
+      "reason": {
+       "description": "A Reason for this condition's last transition from one status to another.",
+       "type": "string"
+      },
+      "status": {
+       "description": "Status of this condition; is it currently True, False, or Unknown?",
+       "type": "string"
+      },
+      "type": {
+       "description": "Type of this condition. At most one of each condition type may apply to a resource at any point in time.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "lastTransitionTime",
+      "reason",
+      "status",
+      "type"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "metadata": {
+    "properties": {
+     "id": {
+      "nullable": true,
+      "type": "string"
+     },
+     "name": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "observedGeneration": {
+    "description": "ObservedGeneration is the metadata.generation the controller last reconciled.",
+    "format": "int64",
+    "type": "integer"
+   },
+   "status": {
+    "properties": {
+     "error": {
+      "properties": {
+       "message": {
+        "nullable": true,
+        "type": "string"
+       },
+       "reason": {
+        "nullable": true,
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "failureReason": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  "type": "object"
+ },
+ "BackupPolicy": {
+  "properties": {
+   "conditions": {
+    "description": "Conditions of the resource.",
+    "items": {
+     "properties": {
+      "lastTransitionTime": {
+       "description": "LastTransitionTime is the last time this condition transitioned from one status to another.",
+       "format": "date-time",
+       "type": "string"
+      },
+      "message": {
+       "description": "A Message containing details about this condition's last transition from one status to another, if any.",
+       "type": "string"
+      },
+      "reason": {
+       "description": "A Reason for this condition's last transition from one status to another.",
+       "type": "string"
+      },
+      "status": {
+       "description": "Status of this condition; is it currently True, False, or Unknown?",
+       "type": "string"
+      },
+      "type": {
+       "description": "Type of this condition. At most one of each condition type may apply to a resource at any point in time.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "lastTransitionTime",
+      "reason",
+      "status",
+      "type"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "metadata": {
+    "properties": {
+     "id": {
+      "nullable": true,
+      "type": "string"
+     },
+     "name": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "observedGeneration": {
+    "description": "ObservedGeneration is the metadata.generation the controller last reconciled.",
+    "format": "int64",
+    "type": "integer"
+   },
+   "status": {
+    "properties": {
+     "error": {
+      "properties": {
+       "message": {
+        "nullable": true,
+        "type": "string"
+       },
+       "reason": {
+        "nullable": true,
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "failureReason": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  "type": "object"
+ },
+ "BackupPolicyAssignment": {
+  "properties": {
+   "conditions": {
+    "description": "Conditions of the resource.",
+    "items": {
+     "properties": {
+      "lastTransitionTime": {
+       "description": "LastTransitionTime is the last time this condition transitioned from one status to another.",
+       "format": "date-time",
+       "type": "string"
+      },
+      "message": {
+       "description": "A Message containing details about this condition's last transition from one status to another, if any.",
+       "type": "string"
+      },
+      "reason": {
+       "description": "A Reason for this condition's last transition from one status to another.",
+       "type": "string"
+      },
+      "status": {
+       "description": "Status of this condition; is it currently True, False, or Unknown?",
+       "type": "string"
+      },
+      "type": {
+       "description": "Type of this condition. At most one of each condition type may apply to a resource at any point in time.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "lastTransitionTime",
+      "reason",
+      "status",
+      "type"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "metadata": {
+    "properties": {
+     "id": {
+      "nullable": true,
+      "type": "string"
+     },
+     "name": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "observedGeneration": {
+    "description": "ObservedGeneration is the metadata.generation the controller last reconciled.",
+    "format": "int64",
+    "type": "integer"
+   },
+   "status": {
+    "properties": {
+     "error": {
+      "properties": {
+       "message": {
+        "nullable": true,
+        "type": "string"
+       },
+       "reason": {
+        "nullable": true,
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "failureReason": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  "type": "object"
+ },
+ "ScheduledJob": {
+  "properties": {
+   "conditions": {
+    "description": "Conditions of the resource.",
+    "items": {
+     "properties": {
+      "lastTransitionTime": {
+       "description": "LastTransitionTime is the last time this condition transitioned from one status to another.",
+       "format": "date-time",
+       "type": "string"
+      },
+      "message": {
+       "description": "A Message containing details about this condition's last transition from one status to another, if any.",
+       "type": "string"
+      },
+      "reason": {
+       "description": "A Reason for this condition's last transition from one status to another.",
+       "type": "string"
+      },
+      "status": {
+       "description": "Status of this condition; is it currently True, False, or Unknown?",
+       "type": "string"
+      },
+      "type": {
+       "description": "Type of this condition. At most one of each condition type may apply to a resource at any point in time.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "lastTransitionTime",
+      "reason",
+      "status",
+      "type"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "metadata": {
+    "properties": {
+     "id": {
+      "nullable": true,
+      "type": "string"
+     },
+     "name": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "observedGeneration": {
+    "description": "ObservedGeneration is the metadata.generation the controller last reconciled.",
+    "format": "int64",
+    "type": "integer"
+   },
+   "status": {
+    "properties": {
+     "error": {
+      "properties": {
+       "message": {
+        "nullable": true,
+        "type": "string"
+       },
+       "reason": {
+        "nullable": true,
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "failureReason": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  "type": "object"
+ },
+ "Kms": {
+  "properties": {
+   "conditions": {
+    "description": "Conditions of the resource.",
+    "items": {
+     "properties": {
+      "lastTransitionTime": {
+       "description": "LastTransitionTime is the last time this condition transitioned from one status to another.",
+       "format": "date-time",
+       "type": "string"
+      },
+      "message": {
+       "description": "A Message containing details about this condition's last transition from one status to another, if any.",
+       "type": "string"
+      },
+      "reason": {
+       "description": "A Reason for this condition's last transition from one status to another.",
+       "type": "string"
+      },
+      "status": {
+       "description": "Status of this condition; is it currently True, False, or Unknown?",
+       "type": "string"
+      },
+      "type": {
+       "description": "Type of this condition. At most one of each condition type may apply to a resource at any point in time.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "lastTransitionTime",
+      "reason",
+      "status",
+      "type"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "metadata": {
+    "properties": {
+     "id": {
+      "nullable": true,
+      "type": "string"
+     },
+     "name": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "observedGeneration": {
+    "description": "ObservedGeneration is the metadata.generation the controller last reconciled.",
+    "format": "int64",
+    "type": "integer"
+   },
+   "status": {
+    "properties": {
+     "failureReason": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  "type": "object"
+ },
+ "Backup": {
+  "properties": {
+   "conditions": {
+    "description": "Conditions of the resource.",
+    "items": {
+     "properties": {
+      "lastTransitionTime": {
+       "description": "LastTransitionTime is the last time this condition transitioned from one status to another.",
+       "format": "date-time",
+       "type": "string"
+      },
+      "message": {
+       "description": "A Message containing details about this condition's last transition from one status to another, if any.",
+       "type": "string"
+      },
+      "reason": {
+       "description": "A Reason for this condition's last transition from one status to another.",
+       "type": "string"
+      },
+      "status": {
+       "description": "Status of this condition; is it currently True, False, or Unknown?",
+       "type": "string"
+      },
+      "type": {
+       "description": "Type of this condition. At most one of each condition type may apply to a resource at any point in time.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "lastTransitionTime",
+      "reason",
+      "status",
+      "type"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "metadata": {
+    "properties": {
+     "id": {
+      "nullable": true,
+      "type": "string"
+     },
+     "name": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "observedGeneration": {
+    "description": "ObservedGeneration is the metadata.generation the controller last reconciled.",
+    "format": "int64",
+    "type": "integer"
+   },
+   "status": {
+    "properties": {
+     "error": {
+      "nullable": true,
+      "properties": {
+       "message": {
+        "nullable": true,
+        "type": "string"
+       },
+       "reason": {
+        "nullable": true,
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "failureReason": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  "type": "object"
+ },
+ "BlockStorage": {
+  "properties": {
+   "conditions": {
+    "description": "Conditions of the resource.",
+    "items": {
+     "properties": {
+      "lastTransitionTime": {
+       "description": "LastTransitionTime is the last time this condition transitioned from one status to another.",
+       "format": "date-time",
+       "type": "string"
+      },
+      "message": {
+       "description": "A Message containing details about this condition's last transition from one status to another, if any.",
+       "type": "string"
+      },
+      "reason": {
+       "description": "A Reason for this condition's last transition from one status to another.",
+       "type": "string"
+      },
+      "status": {
+       "description": "Status of this condition; is it currently True, False, or Unknown?",
+       "type": "string"
+      },
+      "type": {
+       "description": "Type of this condition. At most one of each condition type may apply to a resource at any point in time.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "lastTransitionTime",
+      "reason",
+      "status",
+      "type"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "metadata": {
+    "properties": {
+     "id": {
+      "nullable": true,
+      "type": "string"
+     },
+     "name": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "observedGeneration": {
+    "description": "ObservedGeneration is the metadata.generation the controller last reconciled.",
+    "format": "int64",
+    "type": "integer"
+   },
+   "status": {
+    "properties": {
+     "error": {
+      "nullable": true,
+      "properties": {
+       "message": {
+        "nullable": true,
+        "type": "string"
+       },
+       "reason": {
+        "nullable": true,
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "failureReason": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  "type": "object"
+ },
+ "Image": {
+  "properties": {
+   "conditions": {
+    "description": "Conditions of the resource.",
+    "items": {
+     "properties": {
+      "lastTransitionTime": {
+       "description": "LastTransitionTime is the last time this condition transitioned from one status to another.",
+       "format": "date-time",
+       "type": "string"
+      },
+      "message": {
+       "description": "A Message containing details about this condition's last transition from one status to another, if any.",
+       "type": "string"
+      },
+      "reason": {
+       "description": "A Reason for this condition's last transition from one status to another.",
+       "type": "string"
+      },
+      "status": {
+       "description": "Status of this condition; is it currently True, False, or Unknown?",
+       "type": "string"
+      },
+      "type": {
+       "description": "Type of this condition. At most one of each condition type may apply to a resource at any point in time.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "lastTransitionTime",
+      "reason",
+      "status",
+      "type"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "metadata": {
+    "properties": {
+     "id": {
+      "nullable": true,
+      "type": "string"
+     },
+     "name": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "observedGeneration": {
+    "description": "ObservedGeneration is the metadata.generation the controller last reconciled.",
+    "format": "int64",
+    "type": "integer"
+   },
+   "status": {
+    "properties": {
+     "error": {
+      "nullable": true,
+      "properties": {
+       "message": {
+        "nullable": true,
+        "type": "string"
+       },
+       "reason": {
+        "nullable": true,
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "failureReason": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  "type": "object"
+ },
+ "Restore": {
+  "properties": {
+   "conditions": {
+    "description": "Conditions of the resource.",
+    "items": {
+     "properties": {
+      "lastTransitionTime": {
+       "description": "LastTransitionTime is the last time this condition transitioned from one status to another.",
+       "format": "date-time",
+       "type": "string"
+      },
+      "message": {
+       "description": "A Message containing details about this condition's last transition from one status to another, if any.",
+       "type": "string"
+      },
+      "reason": {
+       "description": "A Reason for this condition's last transition from one status to another.",
+       "type": "string"
+      },
+      "status": {
+       "description": "Status of this condition; is it currently True, False, or Unknown?",
+       "type": "string"
+      },
+      "type": {
+       "description": "Type of this condition. At most one of each condition type may apply to a resource at any point in time.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "lastTransitionTime",
+      "reason",
+      "status",
+      "type"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "metadata": {
+    "properties": {
+     "id": {
+      "nullable": true,
+      "type": "string"
+     },
+     "name": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "observedGeneration": {
+    "description": "ObservedGeneration is the metadata.generation the controller last reconciled.",
+    "format": "int64",
+    "type": "integer"
+   },
+   "status": {
+    "properties": {
+     "error": {
+      "nullable": true,
+      "properties": {
+       "message": {
+        "nullable": true,
+        "type": "string"
+       },
+       "reason": {
+        "nullable": true,
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "failureReason": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  "type": "object"
+ },
+ "Snapshot": {
+  "properties": {
+   "conditions": {
+    "description": "Conditions of the resource.",
+    "items": {
+     "properties": {
+      "lastTransitionTime": {
+       "description": "LastTransitionTime is the last time this condition transitioned from one status to another.",
+       "format": "date-time",
+       "type": "string"
+      },
+      "message": {
+       "description": "A Message containing details about this condition's last transition from one status to another, if any.",
+       "type": "string"
+      },
+      "reason": {
+       "description": "A Reason for this condition's last transition from one status to another.",
+       "type": "string"
+      },
+      "status": {
+       "description": "Status of this condition; is it currently True, False, or Unknown?",
+       "type": "string"
+      },
+      "type": {
+       "description": "Type of this condition. At most one of each condition type may apply to a resource at any point in time.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "lastTransitionTime",
+      "reason",
+      "status",
+      "type"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "metadata": {
+    "properties": {
+     "id": {
+      "nullable": true,
+      "type": "string"
+     },
+     "name": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "observedGeneration": {
+    "description": "ObservedGeneration is the metadata.generation the controller last reconciled.",
+    "format": "int64",
+    "type": "integer"
+   },
+   "status": {
+    "properties": {
+     "error": {
+      "nullable": true,
+      "properties": {
+       "message": {
+        "nullable": true,
+        "type": "string"
+       },
+       "reason": {
+        "nullable": true,
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "failureReason": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  "type": "object"
+ }
+}
