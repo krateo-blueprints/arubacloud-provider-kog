@@ -982,6 +982,20 @@ class RdcRejections(unittest.TestCase):
         self.assertIn(">= 2.13.160", self._note_for({"version": "v2.14.0"}))
         self.assertIn("< 2.13.160", self._note_for({"version": "v2.13.135"}))
         self.assertIn("UNKNOWN", self._note_for({}))
+
+    def test_cap_note_does_not_call_rdc_exposed_to_length_cause(self):
+        # rdc's event_clamp.go (oasgen-provider >= 1.4.0; every image in rdc-image-digests.yaml
+        # is newer) truncates its own notes, so the note must say rdc is NOT exposed. The
+        # earlier text said the opposite, naming a version that was never an rdc version.
+        for cp in ({"version": "2.13.159"}, {"version": "2.13.160"}, {"version": None}):
+            n = self._note_for(cp)
+            self.assertIn("clamp their own notes", n)
+            self.assertIn("NOT expected from them", n)
+            self.assertIn("rdc-image-digests.yaml", n)
+            self.assertIn("another cause", n)
+            self.assertNotIn("is exposed to the length cause", n)
+            self.assertNotIn("no clamp", n)
+            self.assertNotIn("0.84.0", n)
     def test_child_summary_records_both_generations(self):
         # #253: the sampler records metadata.generation and status.observedGeneration beside the
         # conditions, including observedGeneration being ABSENT (recorded as None, not invented).

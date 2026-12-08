@@ -573,9 +573,10 @@ def capture_events(kube, comps):
     `kubectl get events` and `kubectl describe` never show it. The limit is applied only to
     Events that carry EventTime, i.e. those written through client-go's events/v1 recorder,
     which is what rest-dynamic-controller uses; a legacy core/v1 Event has no EventTime and
-    its message is not validated. It does not depend on the oasgen-provider pin. The long
-    notes, which are the ones on stuck or errored resources, are exactly what is missing. A missing event is therefore NOT evidence that
-    nothing happened. No verdict reads this list; event_rejections() counts the rejections
+    its message is not validated. It does not depend on the oasgen-provider pin. An emitter
+    that does not clamp its own notes loses its long ones, which are the ones on stuck or
+    errored resources. rest-dynamic-controller does clamp (event_clamp.go), so what is lost
+    is another emitter's. A missing event is therefore NOT evidence that nothing happened. No verdict reads this list; event_rejections() counts the rejections
     in the captured controller log so the hole is reported, not silent.
     """
     ev = []
@@ -648,8 +649,12 @@ def cdc_cap_state(rec):
 
 def cdc_cap_note(rec):
     st, v = cdc_cap_state(rec)
-    tail = ("; the patterns match a refusal from ANY cause, and the rest-dynamic-controller "
-            "pin (0.84.0, no clamp) is exposed to the length cause")
+    tail = ("; the patterns match a refusal from ANY cause. The rest-dynamic-controller "
+            "images this repo records (scripts/rdc-image-digests.yaml) clamp their own "
+            "notes (event_clamp.go), so a length refusal is NOT expected from them: an rdc "
+            "zero is not explained by an unguarded length cause, and a nonzero rdc count "
+            "points at another cause. This note says nothing about whether the running rdc "
+            "image is one of those recorded")
     if st == "capped":
         return (f"deployed core-provider {v} >= 2.13.160, whose composition-dynamic-controller "
                 "caps notes client-side: a cdc zero for the 1024-byte NOTE-LENGTH cause is "
@@ -1278,8 +1283,8 @@ def render(rec, rep):
                  "rejected event (will not retry!)' and lost permanently. This applies to "
                  "Events carrying EventTime (the events/v1 recorder rest-dynamic-controller "
                  "uses) and is independent of the oasgen-provider pin, so the LONG notes "
-                 "(stuck/errored resources) are the ones missing. `kubectl describe` will "
-                 "not show them.")
+                 "(stuck/errored resources) of an emitter that does not clamp are the ones "
+                 "missing. `kubectl describe` will not show them.")
         for sm in er["samples"]:
             o.append(f"    rejected: involvedObject={sm['involved_object'] or 'not in line'}"
                      f"{'' if sm['exact'] else ' (looser match)'}: {sm['line']}")
