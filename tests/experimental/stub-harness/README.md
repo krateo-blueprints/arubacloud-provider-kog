@@ -25,7 +25,7 @@ is needed.
 |---|---|
 | `up.py` | stage 1, **heavy**: kind + oasgen-provider at `OASGEN_VERSION` / `KIND_NODE_IMAGE` read from `.github/workflows/validate.yaml`, then the metering ConfigMap and the `AlertRule` RestDefinition |
 | `stub.py` | the fake vendor: answers `alertRules` routes from memory, logs each request, redacts credentials |
-| `run.py` | stage 2, **heavy**: deploy the stub, patch `spec.serverURL`, apply a fake token and one CR carrying sentinels, dump the stub log and controller log |
+| `run.py` | stage 2, **heavy**: deploy the stub, patch `spec.serverURL`, apply a fake token and one CR carrying sentinels, dump the stub log, the controller log and the saved CR. Waits on a CONDITION over decoded request records (findby GET then create POST) and on Deployment `availableReplicas`; a timeout or an `observedGeneration` mismatch exits 2 (VOID), an absent `observedGeneration` does not. `--self-test` is offline |
 | `control.py` | positive controls on the live harness: change the Configuration's `findby`, apply a new CR, diff the findby query |
 | `harness.py` | shared: strict pin reader (VOIDs), `--cluster`, create/teardown guard, idempotent create; `--self-test` is offline |
 | `capture.py` | offline: read a request log, `--find VALUE`, and `--self-test` |

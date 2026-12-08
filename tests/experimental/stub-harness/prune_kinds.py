@@ -236,6 +236,26 @@ def apply_and_collect(repo, out, ALL):
         r = sh(*K, "-n", "krateo-system", "logs", f"deploy/{rd_name(t)}-controller", "--tail=-1", check=False, quiet=True)
         open(f"{out}/controller-logs/{t['kind']}.log", "w").write(r.stdout + r.stderr)
     print(f"saved {len(recs)} stub records; all_updated={met}")
+    # #253: a verdict is only about a known spec if the generations agree. Evidence is saved above; a mismatch
+    # (or an empty/unparseable CR file) VOIDs the reading, it does not discard the files.
+    for line in attribute_saved_crs(out, ALL):
+        print(line)
+
+
+def attribute_saved_crs(out, rows):
+    """Attribute every saved cr-live/<Kind>.json to a generation (#253). Returns one line per kind plus a
+    count summary; VOIDs (after looking at ALL of them) if any is a mismatch or unreadable. A missing file is
+    a VOID too: a kind whose CR was never saved has no attributable verdict. Separate from apply_and_collect
+    so an offline arm can feed it saved CRs."""
+    items = []
+    for t in rows:
+        p = f"{out}/cr-live/{t['kind']}.json"
+        items.append((t["kind"], open(p).read() if os.path.exists(p) else ""))
+    res = harness.attribute_many(items)
+    n_ver = sum(1 for _, st, _ in res if st == harness.GEN_VERIFIED)
+    return [line for _, _, line in res] + [
+        f"generation attribution: {n_ver} verified, {len(res) - n_ver} not-converged (no stamp, by design), "
+        f"0 mismatched, of {len(res)}"]
 
 
 def down():
@@ -246,6 +266,105 @@ def down():
     if CL in left or CTX in ctxs:
         raise SystemExit("TEARDOWN INCOMPLETE")
     print("teardown verified: cluster and context are gone")
+
+
+# ------------------------------------------------------------------ self-test
+def self_test():
+    """Offline. apply_and_collect() is called with `sh` and the waits faked, so its last step attributes SAVED
+    CRs (real ones from evidence-prune-kinds, plus planted mismatch / empty / missing) instead of live ones."""
+    import contextlib
+    import io
+    import shutil
+    import tempfile
+    fails = []
+
+    def arm(name, ok, detail=""):
+        print(f"  [{'ok' if ok else 'FAIL'}] {name}{': ' + detail if detail else ''}")
+        if not ok:
+            fails.append(name)
+    ev = os.path.join(HERE, "evidence-prune-kinds", "cr-live")
+    base = {t["kind"]: open(os.path.join(ev, t["kind"] + ".json")).read() for t in ALL
+            if os.path.exists(os.path.join(ev, t["kind"] + ".json"))}
+    gens = {k: (json.loads(v)["metadata"].get("generation"), json.loads(v).get("status", {}).get("observedGeneration"))
+            for k, v in base.items()}
+    verified = sorted(k for k, (g, o) in gens.items() if o is not None and o == g)
+    absent = sorted(k for k, (g, o) in gens.items() if o is None)
+    arm("fixture sanity: the saved evidence holds both equal and absent stamps, and no mismatch",
+        len(verified) >= 5 and len(absent) >= 1 and all(o is None or o == g for g, o in gens.values()),
+        f"{len(verified)} equal, {len(absent)} absent")
+    rows = [t for t in ALL if t["kind"] in base]
+
+    class R:
+        def __init__(self, stdout=""):
+            self.stdout, self.stderr, self.returncode = stdout, "", 0
+    g = globals()
+    saved = {k: g[k] for k in ("sh", "wait_until")}
+
+    def drive(live):
+        """apply_and_collect with kubectl faked: `get <kind>.arubacloud.ogen.krateo.io <name> -o json` returns live[kind]."""
+        byname = {t["spec"]["metadata"]["name"]: t["kind"] for t in rows}
+
+        def fake_sh(*a, inp=None, check=True, quiet=False):
+            if "get" in a and any(x.endswith(".arubacloud.ogen.krateo.io") for x in a):
+                return R(live.get(byname.get(a[a.index("-o") - 1], ""), ""))
+            return R("")
+        out = tempfile.mkdtemp(prefix="prune-kinds-selftest-")
+        g["sh"], g["wait_until"] = fake_sh, lambda fetch, pred, **kw: (fetch(), True)
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+                try:
+                    apply_and_collect(os.path.join(HERE, "..", "..", ".."), out, rows)
+                    return "returned", buf.getvalue(), out
+                except harness.Void:
+                    return "void", buf.getvalue(), out
+                except SystemExit as e:
+                    return f"exit {e.code}", buf.getvalue(), out
+        finally:
+            g.update(saved)
+
+    def mutate(kind, **status):
+        cr = json.loads(base[kind])
+        cr.setdefault("status", {}).update(status)
+        return json.dumps(cr)
+    try:
+        r_ok = drive(base)
+        arm("real saved CRs (equal and absent mixed) -> apply_and_collect returns, does not VOID", r_ok[0] == "returned", r_ok[0])
+        want = f"generation attribution: {len(verified)} verified, {len(absent)} not-converged"
+        arm("... and the summary counts the three states from the files it wrote", want in r_ok[1], want)
+        arm("... an ABSENT kind is reported 'NOT converged', never 'verified'",
+            f"{absent[0]}: metadata.generation=" in r_ok[1] and "NOT converged" in r_ok[1])
+        k = verified[0]
+        r_mm = drive({**base, k: mutate(k, observedGeneration=gens[k][0] + 1)})
+        arm("ONE kind with observedGeneration != generation -> VOID", r_mm[0] == "void", r_mm[0])
+        arm("... the mismatching CR was saved before the VOID", json.loads(open(os.path.join(r_mm[2], "cr-live", f"{k}.json")).read())
+            ["status"]["observedGeneration"] == gens[k][0] + 1)
+        r_empty = drive({**base, k: ""})
+        arm("a kind whose CR came back EMPTY -> VOID (not skipped)", r_empty[0] == "void", r_empty[0])
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            try:
+                attribute_saved_crs(r_mm[2], rows)
+            except harness.Void:
+                pass
+        arm("the VOID text names the mismatching kind and counts 1 of N", f"1 of {len(rows)}" in err.getvalue()
+            and f"{k}: metadata.generation" in err.getvalue())
+        d = tempfile.mkdtemp(prefix="prune-kinds-selftest-")
+        os.makedirs(os.path.join(d, "cr-live"))
+        with contextlib.redirect_stderr(io.StringIO()):
+            try:
+                attribute_saved_crs(d, rows)
+                missing = False
+            except harness.Void:
+                missing = True
+        arm("a MISSING cr-live file -> VOID", missing)
+        for r in (r_ok, r_mm, r_empty):
+            shutil.rmtree(r[2], ignore_errors=True)
+        shutil.rmtree(d, ignore_errors=True)
+    finally:
+        g.update(saved)
+    print(f"self-test: {'FAILED ' + str(fails) if fails else 'all arms ok'}")
+    return 1 if fails else 0
 
 
 if __name__ == "__main__":
@@ -260,5 +379,7 @@ if __name__ == "__main__":
         add(a[1], a[2])
     elif a == ["down"]:
         down()
+    elif a == ["--self-test"]:
+        sys.exit(self_test())
     else:
         sys.exit(__doc__)

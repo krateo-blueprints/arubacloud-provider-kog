@@ -33,6 +33,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import harness  # noqa: E402
 
 UNMODELLED = "UnmodelledKeysPresent"
 CLAIM_RE = re.compile(r"sends each of these fields WHOLE -- (.*?)\. Whether", re.S)
@@ -81,11 +82,21 @@ def judge_run(out):
     expected = pc.derive_expected()
     ev = json.load(open(os.path.join(out, "events.json")))
     events = ev.get("items", ev) if isinstance(ev, dict) else ev
-    res = {}
+    res, gen_void = {}, []
     for t in ALL:
         p = os.path.join(out, "cr-live", t["kind"] + ".json")
         live = json.load(open(p)) if os.path.exists(p) and os.path.getsize(p) else None
+        # #253: the conditions in a saved CR are a verdict about a known spec only if the generations agree.
+        # A mismatch VOIDs the run (a run is not comparable if a CR's verdict is about another spec); an
+        # absent observedGeneration is NOT an error (the stamp is withheld on a non-converged pass).
+        gstate = None
+        if live is not None:
+            try:
+                gstate = harness.attribute_generation(live, f"{os.path.basename(out.rstrip('/'))}/{t['kind']}")[0]
+            except harness.Void as e:
+                gen_void.append(str(e))
         v = pkc.judge(t["kind"], t, recs, expected, live, events)
+        v["generation"] = gstate
         if v["verdict"] not in ("VOID", "NOT_APPLICABLE"):
             name = t["spec"]["metadata"]["name"]
             pat = pkc.coll_re(t["coll"])
@@ -101,7 +112,10 @@ def judge_run(out):
             v["claim_vs_any_put"] = [
                 None if c is None else {k: any(dig(r["body"], k) for r in puts) for k in c} for c in claims]
         res[t["kind"]] = v
-    code = 2 if any(v["verdict"] == "VOID" for v in res.values()) else 0
+    if gen_void:
+        print(f"VOID: {len(gen_void)} CR(s) whose conditions describe a different spec than the one on the object: "
+              + " | ".join(gen_void))
+    code = 2 if gen_void or any(v["verdict"] == "VOID" for v in res.values()) else 0
     return code, res
 
 
@@ -156,6 +170,11 @@ def show(a, b, rows, label_a, label_b):
     same = [k for k in a if k in b and a[k].get("unmodelled_texts") and
             a[k]["unmodelled_texts"] == b[k].get("unmodelled_texts")]
     print(f"{UNMODELLED} text byte-identical across the two versions on {len(same)} kind(s): {same}")
+    for lab, run_ in ((label_a, a), (label_b, b)):
+        gs = [v.get("generation") for v in run_.values()]
+        print(f"[{lab}] generation attribution: {gs.count(harness.GEN_VERIFIED)} verified, "
+              f"{gs.count(harness.GEN_UNVERIFIABLE)} not-converged (no stamp, by design), "
+              f"{gs.count(None)} without a saved CR, of {len(gs)}; {harness.GEN_LIMIT}")
     for lab, run_ in ((label_a, a), (label_b, b)):
         fires = [k for k, v in run_.items() if v.get("unmodelled_texts")]
         mis = [k for k, v in run_.items() for f in v.get("claim_vs_first_put", []) if f and not any(f.values())]
@@ -214,8 +233,8 @@ def drive(repo, outroot, versions):
 def self_test():
     fails = []
 
-    def arm(name, ok):
-        print(f"  [{'ok' if ok else 'FAIL'}] {name}")
+    def arm(name, ok, detail=""):
+        print(f"  [{'ok' if ok else 'FAIL'}] {name}{': ' + detail if detail else ''}")
         if not ok:
             fails.append(name)
     msg = ("the vendor holds keys this CR does not express. An update sends each of these fields WHOLE -- "
@@ -252,6 +271,41 @@ def self_test():
         arm("evidence-v1110: the pruned set is identical on all 15 kinds, and so is the `properties`-key bit",
             all(not r["only_old"] and not r["only_new"] and r["properties_key"][0] == r["properties_key"][1]
                 for r in diff_runs(a, b)))
+        arm("evidence-v1110: every judged kind carries a generation state; both 'verified' and 'not-converged' occur",
+            all(v["generation"] in (harness.GEN_VERIFIED, harness.GEN_UNVERIFIABLE) for v in a.values())
+            and {v["generation"] for v in a.values()} == {harness.GEN_VERIFIED, harness.GEN_UNVERIFIABLE})
+        import shutil
+        import tempfile
+        tmp = tempfile.mkdtemp(prefix="v1110-selftest-")
+        try:
+            mm = os.path.join(tmp, "mm")
+            shutil.copytree(pair[0], mm)
+            p_img = os.path.join(mm, "cr-live", "Image.json")
+            cr = json.load(open(p_img))
+            cr["status"]["observedGeneration"] = cr["metadata"]["generation"] + 1
+            json.dump(cr, open(p_img, "w"))
+            err = io.StringIO()
+            with contextlib.redirect_stdout(err), contextlib.redirect_stderr(io.StringIO()):
+                cm, _ = judge_run(mm)
+                cmp_code = compare(mm, pair[1])
+            arm("planted mismatch on ONE kind (Image: generation 1, observed 2) -> judge_run is VOID (2), and so is compare",
+                cm == 2 and cmp_code == 2, f"judge_run={cm} compare={cmp_code}")
+            arm("... the VOID names that CR, and only that one",
+                "Image: metadata.generation=1 but status.observedGeneration=2" in err.getvalue()
+                and err.getvalue().count("metadata.generation=1 but") == 2)    # judge_run's, then compare()'s
+            ab = os.path.join(tmp, "ab")
+            shutil.copytree(pair[0], ab)
+            for k in a:
+                p_k = os.path.join(ab, "cr-live", k + ".json")
+                c = json.load(open(p_k))
+                c.get("status", {}).pop("observedGeneration", None)
+                json.dump(c, open(p_k, "w"))
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                ca2, a2 = judge_run(ab)
+            arm("observedGeneration ABSENT on every CR -> NOT a VOID; every kind reads not-converged",
+                ca2 == 0 and {v["generation"] for v in a2.values()} == {harness.GEN_UNVERIFIABLE}, f"code={ca2}")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
         import prune_capture as pc
         import prune_kinds_compare as pkc
         arm("evidence-v1110: at BOTH versions every kind's PUT lost exactly the wire-anchored census paths (typed in prune_capture.CENSUS) and nothing else",

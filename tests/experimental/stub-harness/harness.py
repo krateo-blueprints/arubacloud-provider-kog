@@ -17,6 +17,8 @@ Four things the scripts used to each do by hand, wrongly or not at all:
                 `kubectl create` that survives a re-run (dry-run to YAML, then apply).
 """
 import contextlib
+import io
+import json
 import os
 import re
 import signal
@@ -102,6 +104,35 @@ def attribute_generation(cr, label="CR"):
                                   f"converged, generation attribution unavailable on this pass; {GEN_LIMIT}")
     return GEN_VERIFIED, (f"{label}: metadata.generation={gen} == status.observedGeneration={obs}: conditions "
                           f"verified at generation {gen}; {GEN_LIMIT}")
+
+
+def attribute_saved(cr_txt, label="CR"):
+    """attribute_generation for a CR as SAVED by a driver (the text of `kubectl get -o json`). A saved CR
+    that is empty, not JSON, or not an object is a VOID (`{}` VOIDs in attribute_generation): the conditions cannot be attributed to anything,
+    and an empty file must not read as 'nothing to attribute'. Returns (state, line)."""
+    try:
+        cr = json.loads(cr_txt)
+    except (ValueError, TypeError):
+        raise Void(f"{label}: the saved CR is not JSON ({len(cr_txt or '')} bytes): "
+                   f"its conditions cannot be attributed to a generation")
+    if not isinstance(cr, dict):
+        raise Void(f"{label}: the saved CR is not a JSON object: nothing to attribute")
+    return attribute_generation(cr, label)
+
+
+def attribute_many(items):
+    """items: [(label, saved_cr_text)]. Attributes EVERY one before deciding, so a single mismatch does not
+    hide the others, then VOIDs once if any was unreadable. Returns [(label, state, line)] when none was."""
+    ok, bad = [], []
+    for label, txt in items:
+        try:
+            st, line = attribute_saved(txt, label)
+            ok.append((label, st, line))
+        except Void as e:
+            bad.append(str(e))
+    if bad:
+        raise Void(f"{len(bad)} of {len(items)} saved CR(s) cannot be attributed to a generation: " + " | ".join(bad))
+    return ok
 
 
 # ------------------------------------------------------------------ cluster name
@@ -390,6 +421,33 @@ def self_test():
         arm("observedGeneration ABSENT -> NOT a VOID; reported not-converged, not 'verified'", absent_ok)
         arm("metadata.generation absent -> VOID", voids(lambda: attribute_generation({"status": {"observedGeneration": 1}}, "x")))
         arm("observedGeneration 0 vs generation 1 is a disagreement, not an absence", voids(lambda: attribute_generation(mk(1, 0), "x")))
+
+    def _void_or_false(fn):
+        """voids(), but any OTHER exception is a failed arm, not a dead process."""
+        try:
+            return voids(fn)
+        except Exception:
+            return False
+    print("self-test: saved CRs (#253) -- a file is read, an empty file is not 'nothing to attribute'")
+    with contextlib.redirect_stderr(devnull):
+        arm("saved JSON, equal -> verified", attribute_saved(json.dumps(mk(2, 2)), "x")[0] == GEN_VERIFIED)
+        arm("saved JSON, absent stamp -> not-converged, not a VOID", attribute_saved(json.dumps(mk(2, None)), "x")[0] == GEN_UNVERIFIABLE)
+        arm("saved JSON, mismatch -> VOID", voids(lambda: attribute_saved(json.dumps(mk(2, 1)), "x")))
+        arm("an EMPTY saved CR -> VOID", voids(lambda: attribute_saved("", "x")))
+        arm("a saved `{}` -> VOID (via the absent metadata.generation; there is no separate emptiness check to mutate)",
+            voids(lambda: attribute_saved("{}", "x")))
+        arm("saved text that is not JSON -> VOID", voids(lambda: attribute_saved("Error from server (NotFound)", "x")))
+        arm("saved JSON that is not an object (`null`, `[]`) -> VOID",
+            all(_void_or_false(lambda t=t: attribute_saved(t, "x")) for t in ("null", "[]")))
+        arm("attribute_many: all readable -> one result per item, states preserved",
+            [r[1] for r in attribute_many([("a", json.dumps(mk(1, 1))), ("b", json.dumps(mk(1, None)))])]
+            == [GEN_VERIFIED, GEN_UNVERIFIABLE])
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            arm("attribute_many: ONE mismatch among three -> VOID",
+                voids(lambda: attribute_many([("a", json.dumps(mk(1, 1))), ("bad", json.dumps(mk(3, 2))), ("c", "")])))
+        arm("... the VOID counts 2 of 3 and names BOTH unreadable ones (the first did not hide the second)",
+            "2 of 3" in err.getvalue() and "bad: metadata.generation=3" in err.getvalue() and "c: the saved CR is not JSON" in err.getvalue())
 
     print(f"self-test: {'FAILED ' + str(fails) if fails else 'all arms ok'}")
     return 1 if fails else 0
