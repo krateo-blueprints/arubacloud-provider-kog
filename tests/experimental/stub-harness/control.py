@@ -1,17 +1,26 @@
 #!/usr/bin/env python3
-"""Positive controls on the live harness. usage: control.py <outdir>
+"""Positive controls on the live harness. usage: control.py <outdir> [--cluster NAME]
 
 Step A: Configuration findby api-version '1.0' -> '9.9' and findby.serviceTypology -> CONFIG-TYPOLOGY-C1.
         Read the Configuration back (does the API server keep the field?), then apply a NEW CR
         (new CR => immediate findby) and diff the findby query.
 Step B: a CR whose spec serviceTypology differs again (SPEC-TYPOLOGY-B2), to show the spec value is not
         what moves the query.
+
+Every step is JUDGED (#241): the control exits 0 only if each assertion in `judge_step` holds, 1 if any
+fails, 2 (VOID) if a step's wait timed out, because an incomplete capture proves nothing either way.
+`python3 -I control.py --self-test` is offline and proves the judge can fail. Default cluster:
+kog-stub-harness.
 """
-import json, os, subprocess, sys
+import copy, json, os, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import harness
 from waits import is_request, wait_until
-OUT = sys.argv[1]
-K = ["kubectl", "--context", "kind-kog-stub-harness"]
+SELF_TEST = sys.argv[1:] == ["--self-test"]
+CL, _argv = harness.take_cluster([] if SELF_TEST else sys.argv[1:], "kog-stub-harness")
+OUT = _argv[0] if _argv else None
+K = ["kubectl", "--context", f"kind-{CL}"]
+LIST = "/alertRules"
 
 
 def run(*a, inp=None):
@@ -33,18 +42,18 @@ def new_cr(name, typ):
 
 
 def wait_for(name, before, query_has):
-    """Return when the controller's findby GET (exact list path, carrying `query_has`) has been
-    followed by its create POST, or when the timeout fires. Both are real conditions; the old
+    """Return (records, met) when the controller's findby GET (exact list path, carrying `query_has`)
+    has been followed by its create POST, or when the timeout fires. Both are real conditions; the old
     version returned after the first GET plus a fixed sleep (#241)."""
     def pred(recs):
         new = recs[before:]
-        g = [i for i, r in enumerate(new) if is_request(r, "GET", "/alertRules", query_has)]
-        return bool(g) and any(is_request(r, "POST", "/alertRules") for r in new[g[0]:])
+        g = [i for i, r in enumerate(new) if is_request(r, "GET", LIST, query_has)]
+        return bool(g) and any(is_request(r, "POST", LIST) for r in new[g[0]:])
     recs, met = wait_until(stub_lines, pred, timeout=120, step=4)
     if not met:
         print(f"WARNING {name}: condition not met in 120s (findby GET with {query_has!r} then POST); "
               f"what follows is INCOMPLETE, not 'not sent'")
-    return recs[before:]
+    return recs[before:], met
 
 
 def show(tag, recs):
@@ -53,24 +62,106 @@ def show(tag, recs):
         print(f'  {r["method"]} {r["path"]}?{r["raw_query"]}  -> {r["status"]}')
 
 
-# Step A
-cfg = json.loads(run("get", "alertruleconfiguration", "alertrule-config", "-o", "json"))
-cfg["spec"]["configuration"]["query"]["findby"] = {"api-version": "9.9", "serviceTypology": "CONFIG-TYPOLOGY-C1"}
-for k in ("resourceVersion", "uid", "creationTimestamp", "generation", "managedFields"):
-    cfg["metadata"].pop(k, None)
-print(run("apply", "-f", "-", inp=json.dumps(cfg)))
-back = json.loads(run("get", "alertruleconfiguration", "alertrule-config", "-o", "json"))
-print("Configuration stored findby =", json.dumps(back["spec"]["configuration"]["query"].get("findby")))
-n0 = len(stub_lines())
-print(run("apply", "-f", "-", inp=new_cr("control-a", "SPEC-TYPOLOGY-A1")))
-ra = wait_for("control-a", n0, "api-version=9.9")
-show("A: Configuration findby={api-version:9.9, serviceTypology:CONFIG-TYPOLOGY-C1}, spec typology SPEC-TYPOLOGY-A1", ra)
+def judge_step(recs, query_has, query_absent, post_has):
+    """[(assertion, ok)] for one control window. The first and last assertions require the findby GET and
+    the POST to EXIST, so a window without them cannot pass on its 'absent' assertions alone."""
+    gets = [r for r in recs if is_request(r, "GET", LIST)]
+    out = [("a findby GET carrying " + " and ".join(query_has) + " was sent",
+            any(all(is_request(r, "GET", LIST, q) for q in query_has) for r in gets))]
+    for q in query_absent:
+        out.append((f"{q!r} is ABSENT from every findby GET query",
+                    all(q not in (r.get("raw_query") or "") for r in gets)))
+    out.append((f"{post_has!r} reached a create POST body (the channel is live, so the absence above is real)",
+                any(is_request(r, "POST", LIST) and post_has in json.dumps(r.get("body")) for r in recs)))
+    return out
 
-# Step B: restore config findby to the sample's, new CR with different spec value
-cfg["spec"]["configuration"]["query"]["findby"] = {"api-version": "1.0"}
-print(run("apply", "-f", "-", inp=json.dumps(cfg)))
-n1 = len(stub_lines())
-print(run("apply", "-f", "-", inp=new_cr("control-b", "SPEC-TYPOLOGY-B2")))
-rb = wait_for("control-b", n1, "api-version=1.0")
-show("B: Configuration as sample, spec typology SPEC-TYPOLOGY-B2", rb)
-json.dump(stub_lines(), open(f"{OUT}/requests-all.json", "w"), indent=1)
+
+STEP_A = (["api-version=9.9", "serviceTypology=CONFIG-TYPOLOGY-C1"], ["SPEC-TYPOLOGY-A1"], "SPEC-TYPOLOGY-A1")
+STEP_B = (["api-version=1.0"], ["CONFIG-TYPOLOGY-C1", "SPEC-TYPOLOGY-B2"], "SPEC-TYPOLOGY-B2")
+
+
+def report(tag, results):
+    for n, ok in results:
+        print(f"  [{'ok' if ok else 'FAIL'}] {tag}: {n}")
+    return [n for n, ok in results if not ok]
+
+
+def main():
+    # Step A
+    cfg = json.loads(run("get", "alertruleconfiguration", "alertrule-config", "-o", "json"))
+    applied = {"api-version": "9.9", "serviceTypology": "CONFIG-TYPOLOGY-C1"}
+    cfg["spec"]["configuration"]["query"]["findby"] = applied
+    for k in ("resourceVersion", "uid", "creationTimestamp", "generation", "managedFields"):
+        cfg["metadata"].pop(k, None)
+    print(run("apply", "-f", "-", inp=json.dumps(cfg)))
+    back = json.loads(run("get", "alertruleconfiguration", "alertrule-config", "-o", "json"))
+    stored = back["spec"]["configuration"]["query"].get("findby")
+    print("Configuration stored findby =", json.dumps(stored))
+    failed = report("A", [("the API server kept the findby we applied (readback equals applied)", stored == applied)])
+    n0 = len(stub_lines())
+    print(run("apply", "-f", "-", inp=new_cr("control-a", "SPEC-TYPOLOGY-A1")))
+    ra, met_a = wait_for("control-a", n0, "api-version=9.9")
+    show("A: Configuration findby={api-version:9.9, serviceTypology:CONFIG-TYPOLOGY-C1}, spec typology SPEC-TYPOLOGY-A1", ra)
+
+    # Step B: restore config findby to the sample's, new CR with different spec value
+    cfg["spec"]["configuration"]["query"]["findby"] = {"api-version": "1.0"}
+    print(run("apply", "-f", "-", inp=json.dumps(cfg)))
+    n1 = len(stub_lines())
+    print(run("apply", "-f", "-", inp=new_cr("control-b", "SPEC-TYPOLOGY-B2")))
+    rb, met_b = wait_for("control-b", n1, "api-version=1.0")
+    show("B: Configuration as sample, spec typology SPEC-TYPOLOGY-B2", rb)
+    json.dump(stub_lines(), open(f"{OUT}/requests-all.json", "w"), indent=1)
+
+    if not (met_a and met_b):
+        print("VOID: a wait timed out; the capture is incomplete, so nothing is concluded")
+        return 2
+    failed += report("A", judge_step(ra, *STEP_A)) + report("B", judge_step(rb, *STEP_B))
+    print("control:", f"FAILED {failed}" if failed else "every assertion held")
+    return 1 if failed else 0
+
+
+def self_test():
+    fails = []
+
+    def arm(name, ok):
+        print(f"  [{'ok' if ok else 'FAIL'}] {name}")
+        if not ok:
+            fails.append(name)
+    ev = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "evidence", "requests-all.json")))
+    ia = next(i for i, r in enumerate(ev) if is_request(r, "GET", LIST, "api-version=9.9"))
+    A, B = ev[ia:ia + 2], ev[ia + 2:ia + 4]
+    holds = lambda recs, spec: all(o for _, o in judge_step(recs, *spec))
+    print("self-test: the judge on the committed evidence (the real run)")
+    arm("step A holds on the evidence", holds(A, STEP_A))
+    arm("step B holds on the evidence", holds(B, STEP_B))
+    print("self-test: the judge must be ABLE TO FAIL (planted breakage)")
+    m = copy.deepcopy(A)
+    m[0]["raw_query"] = "api-version=1.0&serviceName=&serviceTypology="
+    arm("planted: the Configuration value did NOT reach the query -> step A FAILS", not holds(m, STEP_A))
+    m = copy.deepcopy(A)
+    m[0]["raw_query"] += "&x=SPEC-TYPOLOGY-A1"
+    arm("planted: the SPEC value leaked into the findby query -> step A FAILS", not holds(m, STEP_A))
+    m = copy.deepcopy(A)
+    m[1]["body"] = {"metadata": {}}
+    arm("planted: the POST lacks the spec value (channel dead) -> step A FAILS, absence is not trusted",
+        not holds(m, STEP_A))
+    arm("planted: an EMPTY window FAILS (absence assertions must not pass vacuously)", not holds([], STEP_B))
+    arm("planted: a window with the POST but NO findby GET FAILS (the GET-exists assertion is what stops it)",
+        not holds([B[1]], STEP_B) and not all(o for _, o in judge_step([B[1]], *STEP_B)[:1]))
+    m = copy.deepcopy(B)
+    m[0]["raw_query"] += "&serviceTypology=CONFIG-TYPOLOGY-C1"
+    arm("planted: step B still carries step A's Configuration value (restore failed) -> step B FAILS",
+        not holds(m, STEP_B))
+    m = copy.deepcopy(B)
+    m[0]["path"] += "/abc"
+    arm("planted: the only GET is on a sub-path, not the list -> step B FAILS", not holds(m, STEP_B))
+    print(f"self-test: {'FAILED ' + str(fails) if fails else 'all arms ok'}")
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    if SELF_TEST:
+        sys.exit(self_test())
+    if not OUT:
+        sys.exit(__doc__)
+    sys.exit(main())

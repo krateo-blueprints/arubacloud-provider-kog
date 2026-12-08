@@ -4,6 +4,7 @@
     heavy.sh python3 prune_image.py up   REPO
     heavy.sh python3 prune_image.py run  REPO OUTDIR
     python3 prune_image.py down              # delete the cluster and verify it is gone
+Any form takes `--cluster NAME` (default kog-prune-offline). A failed `up` deletes its own cluster.
 
 `up`  : kind (KIND_NODE_IMAGE) + oasgen-provider(+crds) at OASGEN_VERSION, both read from
         .github/workflows/validate.yaml (a missing pin raises, it does not default), then the
@@ -17,7 +18,6 @@ Nothing under openapi/ or restdefinitions/ is touched: serverURL is patched on t
 """
 import json
 import os
-import re
 import subprocess
 import sys
 import time
@@ -25,8 +25,9 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from waits import is_request, wait_until  # noqa: E402
+import harness  # noqa: E402
 
-CL = "kog-prune-offline"
+CL, _ARGV = harness.take_cluster(sys.argv[1:], "kog-prune-offline")
 CTX = f"kind-{CL}"
 K = ["kubectl", "--context", CTX]
 RD = "arubacloud-storage-image"
@@ -53,13 +54,6 @@ SPEC = {
 }
 
 
-def pin(wf, key):
-    m = re.search(rf'^\s*{key}:\s*"?([^"\n#]+?)"?\s*(?:#.*)?$', wf, re.M)
-    if not m:
-        raise SystemExit(f"no {key} in validate.yaml: refusing to guess a pin")
-    return m.group(1).strip()
-
-
 def sh(*a, inp=None, check=True, quiet=False):
     if not quiet:
         print("+", " ".join(a)[:200], flush=True)
@@ -73,16 +67,16 @@ def sh(*a, inp=None, check=True, quiet=False):
 
 
 def up(repo):
-    wf = open(f"{repo}/.github/workflows/validate.yaml").read()
-    oasgen, node = pin(wf, "OASGEN_VERSION"), pin(wf, "KIND_NODE_IMAGE")
-    print(f"pins: OASGEN_VERSION={oasgen} KIND_NODE_IMAGE={node}")
-    sh("kind", "create", "cluster", "--name", CL, "--image", node, "--wait", "120s")
-    for name, chart in (("oasgen-provider-crds", "oasgen-provider-crds"), ("oasgen-provider", "oasgen-provider")):
-        sh("helm", "--kube-context", CTX, "install", name, f"oci://ghcr.io/krateo-platformops/charts/{chart}",
-           "--version", oasgen, "--namespace", "krateo-system", "--create-namespace", "--wait", "--timeout", "5m")
-    # 133 KB: over the client-side-apply annotation comfort zone, so server-side
-    sh(*K, "apply", "--server-side", "-n", "krateo-system", "-f", f"{repo}/configmaps/storage-openapi.yaml")
-    sh(*K, "apply", "-n", "krateo-system", "-f", f"{repo}/restdefinitions/storage/image.yaml")
+    oasgen, node = harness.read_pins_from_repo(repo)     # VOIDs on a pin it cannot read
+    print(f"pins: OASGEN_VERSION={oasgen} KIND_NODE_IMAGE={node} cluster={CL}")
+    harness.create_cluster(CL, node)                     # refuses a name that is taken
+    with harness.teardown_guard(CL):                     # a failed `up` deletes the cluster it made
+        for name, chart in (("oasgen-provider-crds", "oasgen-provider-crds"), ("oasgen-provider", "oasgen-provider")):
+            sh("helm", "--kube-context", CTX, "install", name, f"oci://ghcr.io/krateo-platformops/charts/{chart}",
+               "--version", oasgen, "--namespace", "krateo-system", "--create-namespace", "--wait", "--timeout", "5m")
+        # 133 KB: over the client-side-apply annotation comfort zone, so server-side
+        sh(*K, "apply", "--server-side", "-n", "krateo-system", "-f", f"{repo}/configmaps/storage-openapi.yaml")
+        sh(*K, "apply", "-n", "krateo-system", "-f", f"{repo}/restdefinitions/storage/image.yaml")
 
 
 def stub_lines():
@@ -195,7 +189,7 @@ def down():
 
 
 if __name__ == "__main__":
-    a = sys.argv[1:]
+    a = _ARGV
     if a[:1] == ["up"] and len(a) == 2:
         up(a[1])
     elif a[:1] == ["run"] and len(a) == 3:

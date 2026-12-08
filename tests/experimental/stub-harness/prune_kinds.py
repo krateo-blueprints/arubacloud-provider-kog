@@ -6,6 +6,7 @@
     python3 prune_kinds.py finish REPO OUTDIR [Kind,Kind]          # re-run run's second half (kubectl only)
     heavy.sh python3 prune_kinds.py add  REPO Kind,Kind            # RestDefinitions for a late kind
     python3 prune_kinds.py down              # delete the cluster and verify it is gone
+Any form takes `--cluster NAME` (default kog-prune-kinds). A failed `up` deletes its own cluster.
     python3 -I prune_kinds_compare.py OUTDIR  # offline verdict per kind
 
 `up`  : kind + oasgen-provider(+crds) at the CI pin (read from validate.yaml, a missing pin raises),
@@ -28,12 +29,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import yaml  # noqa: E402
 from prune_kinds_table import TABLE, coll_re  # noqa: E402
-from prune_image import SPEC as IMAGE_SPEC, pin  # noqa: E402
+from prune_image import SPEC as IMAGE_SPEC  # noqa: E402
 from waits import wait_until  # noqa: E402
+import harness  # noqa: E402
 
-# PRUNE_KINDS_CLUSTER / PRUNE_KINDS_OASGEN exist for the 1.8.3-vs-1.11.0 comparison (v1110_compare.py): two clusters
-# that must not collide, and a SUBJECT oasgen chart version. Unset, both are what they always were (the CI pin).
-CL = os.environ.get("PRUNE_KINDS_CLUSTER") or "kog-prune-kinds"
+# The cluster name is `--cluster NAME` on any form (#241); PRUNE_KINDS_CLUSTER stays honoured so v1110_compare.py's
+# driver works unchanged. PRUNE_KINDS_OASGEN is a SUBJECT oasgen chart version for that comparison; unset, it is the CI pin.
+CL, _ARGV = harness.take_cluster(sys.argv[1:], "kog-prune-kinds", legacy_env="PRUNE_KINDS_CLUSTER")
 CTX = f"kind-{CL}"
 K = ["kubectl", "--context", CTX]
 STUB_URL = "http://aruba-stub.aruba-stub.svc.cluster.local:8080"
@@ -61,22 +63,22 @@ def rd_name(t):
 
 
 def up(repo, kinds=None):
-    wf = open(f"{repo}/.github/workflows/validate.yaml").read()
-    oasgen, node = pin(wf, "OASGEN_VERSION"), pin(wf, "KIND_NODE_IMAGE")
+    oasgen, node = harness.read_pins_from_repo(repo)     # VOIDs on a pin it cannot read
     subject = os.environ.get("PRUNE_KINDS_OASGEN")
     if subject and subject != oasgen:
         print(f"SUBJECT oasgen {subject} (NOT the pin {oasgen}: a measurement subject, not an adoption)")
         oasgen = subject
-    print(f"pins: OASGEN_VERSION={oasgen} KIND_NODE_IMAGE={node}")
-    sh("kind", "create", "cluster", "--name", CL, "--image", node, "--wait", "120s")
-    for name in ("oasgen-provider-crds", "oasgen-provider"):
-        sh("helm", "--kube-context", CTX, "install", name, f"oci://ghcr.io/krateo-platformops/charts/{name}",
-           "--version", oasgen, "--namespace", "krateo-system", "--create-namespace", "--wait", "--timeout", "5m")
+    print(f"pins: OASGEN_VERSION={oasgen} KIND_NODE_IMAGE={node} cluster={CL}")
     rows = select(kinds)
-    for prov in sorted({t["prov"] for t in rows}):
-        sh(*K, "apply", "--server-side", "-n", "krateo-system", "-f", f"{repo}/configmaps/{CMS[prov]}.yaml")
-    for t in rows:
-        apply_rd(repo, t)
+    harness.create_cluster(CL, node)                     # refuses a name that is taken
+    with harness.teardown_guard(CL):                     # a failed `up` deletes the cluster it made
+        for name in ("oasgen-provider-crds", "oasgen-provider"):
+            sh("helm", "--kube-context", CTX, "install", name, f"oci://ghcr.io/krateo-platformops/charts/{name}",
+               "--version", oasgen, "--namespace", "krateo-system", "--create-namespace", "--wait", "--timeout", "5m")
+        for prov in sorted({t["prov"] for t in rows}):
+            sh(*K, "apply", "--server-side", "-n", "krateo-system", "-f", f"{repo}/configmaps/{CMS[prov]}.yaml")
+        for t in rows:
+            apply_rd(repo, t)
 
 
 def apply_rd(repo, t):
@@ -247,7 +249,7 @@ def down():
 
 
 if __name__ == "__main__":
-    a = sys.argv[1:]
+    a = _ARGV
     if a[:1] == ["up"] and len(a) in (2, 3):
         up(a[1], a[2] if len(a) == 3 else None)
     elif a[:1] == ["run"] and len(a) in (3, 4):

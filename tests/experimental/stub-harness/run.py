@@ -2,14 +2,24 @@
 """Stage 2: deploy the stub, point the AlertRule RestDefinition at it via spec.serverURL, apply one
 AlertRule CR, wait for the controller to observe, dump the captured requests.
 
-usage: run.py <repo> <outdir> [--sentinel VALUE]
+usage: run.py <repo> <outdir> [--cluster NAME] [--teardown]
+--teardown deletes the cluster when this run ends, however it ends (run in a child, deleted by
+this process in a finally). Re-running is safe: namespace, configmap and secret are applied.
 No repo file and nothing under openapi/ is modified: spec.serverURL is patched onto the live
 RestDefinition object only.
 """
 import json, subprocess, sys, time, os, yaml
-REPO, OUT = sys.argv[1], sys.argv[2]
 HERE = os.path.dirname(os.path.abspath(__file__))
-CTX = "kind-kog-stub-harness"
+sys.path.insert(0, HERE)
+import harness
+CL, _argv = harness.take_cluster(sys.argv[1:], "kog-stub-harness")
+TEARDOWN, _argv = harness.take_flag(_argv, "--teardown")
+if len(_argv) != 2:
+    sys.exit(__doc__)
+if TEARDOWN:
+    sys.exit(harness.run_then_teardown(CL, [sys.executable, os.path.abspath(__file__), *_argv, "--cluster", CL]))
+REPO, OUT = _argv
+CTX = f"kind-{CL}"
 K = ["kubectl", "--context", CTX]
 SENT = "SENTINEL-TYPOLOGY-7f3a"
 STUB_HOST = "aruba-stub.aruba-stub.svc.cluster.local:8080"
@@ -25,6 +35,11 @@ def sh(*a, inp=None, check=True):
     return r
 
 
+def create_idem(kubectl, create_args):
+    """kubectl create that a re-run survives (#241): dry-run to YAML, then apply."""
+    return harness.idempotent_create(kubectl, create_args, lambda argv, inp=None: sh(*argv, inp=inp).stdout)
+
+
 def wait(desc, fn, secs=300, step=5):
     end = time.time() + secs
     while time.time() < end:
@@ -36,9 +51,9 @@ def wait(desc, fn, secs=300, step=5):
 
 
 sh("docker", "pull", "-q", "python:3.12-alpine", check=False)
-sh("kind", "load", "docker-image", "python:3.12-alpine", "--name", "kog-stub-harness")
-sh(*K, "create", "ns", "aruba-stub", check=False)
-sh(*K, "-n", "aruba-stub", "create", "configmap", "stub-src", f"--from-file=stub.py={HERE}/stub.py")
+sh("kind", "load", "docker-image", "python:3.12-alpine", "--name", CL)
+create_idem(K, ["ns", "aruba-stub"])
+create_idem([*K, "-n", "aruba-stub"], ["configmap", "stub-src", f"--from-file=stub.py={HERE}/stub.py"])
 sh(*K, "apply", "-f", "-", inp=f"""
 apiVersion: apps/v1
 kind: Deployment
@@ -78,7 +93,7 @@ sh(*K, "-n", "krateo-system", "patch", "restdefinition", RD, "--type=merge", "-p
 print("serverURL now:", sh(*K, "-n", "krateo-system", "get", "restdefinition", RD, "-o", "jsonpath={.spec.serverURL}").stdout)
 
 # fake credential: generated here, valid nowhere. The stub logs only its length.
-sh(*K, "create", "secret", "generic", "arubacloud-token", "--from-literal=token=HARNESS-FAKE-TOKEN-not-a-credential")
+create_idem(K, ["secret", "generic", "arubacloud-token", "--from-literal=token=HARNESS-FAKE-TOKEN-not-a-credential"])
 sh(*K, "apply", "-f", f"{REPO}/samples/metering/alertrule-configuration.yaml")
 cr = yaml.safe_load(open(f"{REPO}/samples/metering/alertrule.yaml"))
 cr["spec"]["projectId"] = "stub-project"

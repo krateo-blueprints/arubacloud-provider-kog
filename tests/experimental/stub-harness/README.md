@@ -27,6 +27,7 @@ is needed.
 | `stub.py` | the fake vendor: answers `alertRules` routes from memory, logs each request, redacts credentials |
 | `run.py` | stage 2, **heavy**: deploy the stub, patch `spec.serverURL`, apply a fake token and one CR carrying sentinels, dump the stub log and controller log |
 | `control.py` | positive controls on the live harness: change the Configuration's `findby`, apply a new CR, diff the findby query |
+| `harness.py` | shared: strict pin reader (VOIDs), `--cluster`, create/teardown guard, idempotent create; `--self-test` is offline |
 | `capture.py` | offline: read a request log, `--find VALUE`, and `--self-test` |
 | `evidence/` | the run that settled the question (below) |
 
@@ -38,12 +39,17 @@ is needed.
 ~/krateo/heavy.sh python3 tests/experimental/stub-harness/run.py "$PWD" /path/to/outdir
 python3 tests/experimental/stub-harness/control.py /path/to/outdir      # needs outdir/cr.json from run.py
 python3 -I tests/experimental/stub-harness/capture.py /path/to/outdir/requests.jsonl --find SENTINEL-TYPOLOGY-7f3a
-kind delete cluster --name kog-stub-harness                             # nothing deletes it for you
+kind delete cluster --name kog-stub-harness                             # or run.py ... --teardown
 ```
 
 Needs `kind`, `kubectl`, `helm`, `docker`, PyYAML, and network to pull the oasgen charts from
-`ghcr.io`. The cluster is `kog-stub-harness`, context `kind-kog-stub-harness`, fixed in the
-scripts. Only `capture.py` is cheap.
+`ghcr.io`. The cluster name defaults to `kog-stub-harness` (`kog-prune-kinds`, `kog-prune-offline`
+for the prune scripts) and is a parameter: `--cluster NAME` on `up.py`, `run.py`, `control.py`,
+`prune_kinds.py` and `prune_image.py`, so concurrent runs cannot collide; an existing name is
+refused, never built over or deleted. A failed `up` deletes the cluster it created, and
+`run.py --teardown` deletes it however the run ends (Python `finally`, SIGTERM included). Pins are
+read by `harness.py`, which VOIDs (exit 2) on a pin line it cannot match. Only `capture.py`,
+`control.py --self-test` and `harness.py --self-test` are cheap.
 
 Offline, any time, no cluster and no docker:
 
