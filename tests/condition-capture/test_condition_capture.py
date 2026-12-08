@@ -637,9 +637,23 @@ class CadenceReporting(unittest.TestCase):
         self.assertNotIn("vs  achieved median", p.stdout)
 
 
+GOLDEN_EVENT_LIST_WARNING = (
+    "  WARNING: THE EVENT LIST IS INCOMPLETE. An Event note over the apiserver's 1024 bytes "
+    "is refused with 'Server rejected event (will not retry!)' and lost permanently. This "
+    "applies to Events carrying EventTime (the events/v1 recorder rest-dynamic-controller "
+    "uses) and is independent of the oasgen-provider pin, so the LONG notes (stuck/errored "
+    "resources) of an emitter that does not clamp are the ones missing. `kubectl describe` "
+    "will not show them.")
+GOLDEN_THIN_LIST_LINE = (
+    "  a thin event list is still not proof that nothing happened: Event notes over 1024 "
+    "bytes (events carrying EventTime) are dropped by the apiserver, whatever the "
+    "oasgen-provider pin")
+
+
 class EventRejections(unittest.TestCase):
-    """capture_events() cannot see Events the apiserver refused (note > 1024 bytes, below
-    oasgen-provider 1.4.0; we pin 0.84.0). The detector reads the captured controller log."""
+    """capture_events() cannot see Events the apiserver refused (note > 1024 bytes, on Events
+    carrying EventTime; independent of the oasgen-provider pin). The detector reads the
+    captured controller log."""
     REJ = ('2026-01-01T10:04:30Z E0101 event.go:368] "Server rejected event (will not '
            'retry!)" err="Event \\"x\\" is invalid: message: Too long: may not be more than '
            '1024 bytes" event="&Event{involvedObject:{Kind:Vpc Namespace:ns Name:chain-vpc '
@@ -657,7 +671,11 @@ class EventRejections(unittest.TestCase):
         self.assertIn("events REJECTED BY THE APISERVER: 1 (1 exact, 0 looser-match only)", o)
         self.assertIn("WARNING: THE EVENT LIST IS INCOMPLETE", o)
         self.assertIn("1024 bytes", o)
-        self.assertIn("1.4.0", o)
+        # exact lines, not phrases: a negation prefix ("is NOT independent of ...") still
+        # contains the phrase, so assertIn on a fragment cannot catch an inverted claim
+        self.assertIn(GOLDEN_EVENT_LIST_WARNING, o.splitlines())
+        self.assertNotIn("1.4.0", o)
+        self.assertNotIn("0.84.0", o)
         self.assertIn("involvedObject=chain-vpc", o)
 
     def test_zero_line_prints_and_says_seen_not_occurred(self):
@@ -667,6 +685,7 @@ class EventRejections(unittest.TestCase):
                       "seen in the captured window", p.stdout)
         self.assertIn("does NOT show that zero occurred", p.stdout)
         self.assertNotIn("WARNING: THE EVENT LIST", p.stdout)
+        self.assertIn(GOLDEN_THIN_LIST_LINE, p.stdout.splitlines())
 
     def test_loose_will_not_retry_is_counted_and_labelled(self):
         # deliberate: counted, because a false negative reopens the silent hole
@@ -978,6 +997,43 @@ class RdcRejections(unittest.TestCase):
         self.assertIn(">= 2.13.160", self._note_for({"version": "v2.14.0"}))
         self.assertIn("< 2.13.160", self._note_for({"version": "v2.13.135"}))
         self.assertIn("UNKNOWN", self._note_for({}))
+
+    # The claim "the recorded rdc images clamp their own notes" is a VALUE, not a phrase:
+    # assertIn on prose cannot detect a negation of that prose (it contains the phrase), so
+    # the test pins the value, pins that the note is DERIVED from it (flip it and the note
+    # changes), and pins the exact clause text (any edit, including a negation, fails here).
+    RDC_CLAUSE_TRUE = (
+        "The rest-dynamic-controller images this repo records (scripts/rdc-image-digests.yaml) "
+        "clamp their own notes (event_clamp.go), so a length refusal is NOT expected from "
+        "them: an rdc zero is not explained by an unguarded length cause, and a nonzero rdc "
+        "count points at another cause. This note says nothing about whether the running rdc "
+        "image is one of those recorded")
+
+    def test_rdc_clamp_claim_is_a_value_and_the_note_follows_it(self):
+        # event_clamp.go is present at every recorded rdc image (rdc-image-digests.yaml starts
+        # at 1.8.3; the file first exists at 1.4.0), so the value is True.
+        self.assertIs(cc.RDC_CLAMPS_OWN_NOTES, True)
+        self.assertEqual(cc.rdc_clamp_clause(True), self.RDC_CLAUSE_TRUE)
+        self.assertNotEqual(cc.rdc_clamp_clause(False), cc.rdc_clamp_clause(True))
+        rec = {"provenance": {"core_provider": {"version": "2.13.160"}}}
+        for cp in ("2.13.159", "2.13.160", None):
+            rec["provenance"]["core_provider"]["version"] = cp
+            self.assertTrue(cc.cdc_cap_note(rec).endswith("; the patterns match a refusal from "
+                            "ANY cause. " + self.RDC_CLAUSE_TRUE))
+        # derivation: flipping the value changes the note, so the note cannot be hard-coded
+        old = cc.RDC_CLAMPS_OWN_NOTES
+        try:
+            cc.RDC_CLAMPS_OWN_NOTES = False
+            self.assertTrue(cc.cdc_cap_note(rec).endswith(cc.rdc_clamp_clause(False)))
+            self.assertNotIn(self.RDC_CLAUSE_TRUE, cc.cdc_cap_note(rec))
+        finally:
+            cc.RDC_CLAMPS_OWN_NOTES = old
+
+    def test_rendered_note_carries_the_clause_verbatim(self):
+        for cp in ({"version": "2.13.159"}, {"version": "2.13.160"}, {"version": None}):
+            self.assertTrue(self._note_for(cp).endswith(self.RDC_CLAUSE_TRUE))
+            self.assertNotIn("0.84.0", self._note_for(cp))
+
     def test_child_summary_records_both_generations(self):
         # #253: the sampler records metadata.generation and status.observedGeneration beside the
         # conditions, including observedGeneration being ABSENT (recorded as None, not invented).

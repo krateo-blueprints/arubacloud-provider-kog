@@ -565,15 +565,33 @@ def filter_cdc_lines(lines, comp_names):
     return [ln for ln in lines if any(n in ln for n in comp_names)]
 
 
+# Printed verbatim; tests/condition-capture asserts these EXACTLY, so a change to what they
+# claim (including a bare negation) fails there. Rewording means updating that golden.
+EVENT_LIST_WARNING = (
+    "  WARNING: THE EVENT LIST IS INCOMPLETE. An Event note over the apiserver's 1024 bytes "
+    "is refused with 'Server rejected event (will not retry!)' and lost permanently. This "
+    "applies to Events carrying EventTime (the events/v1 recorder rest-dynamic-controller "
+    "uses) and is independent of the oasgen-provider pin, so the LONG notes (stuck/errored "
+    "resources) of an emitter that does not clamp are the ones missing. `kubectl describe` "
+    "will not show them.")
+THIN_LIST_LINE = (
+    "  a thin event list is still not proof that nothing happened: Event notes over 1024 "
+    "bytes (events carrying EventTime) are dropped by the apiserver, whatever the "
+    "oasgen-provider pin")
+
+
 def capture_events(kube, comps):
     """Read Kubernetes Events for each composition. THE LIST IS A LOWER BOUND.
 
-    Below oasgen-provider 1.4.0 (event_clamp.go is first present there) an Event whose note
-    exceeded the apiserver's 1024-byte limit was refused with "Server rejected event (will
-    not retry!)" and lost permanently; `kubectl get events` and `kubectl describe` never
-    show it. We pin 0.84.0, so the long notes, which are the ones on stuck or errored
-    resources, are exactly what is missing. A missing event is therefore NOT evidence that
-    nothing happened. No verdict reads this list; event_rejections() counts the rejections
+    An Event whose note exceeds the apiserver's 1024-byte limit (NoteLengthLimit) is
+    refused with "Server rejected event (will not retry!)" and lost permanently;
+    `kubectl get events` and `kubectl describe` never show it. The limit is applied only to
+    Events that carry EventTime, i.e. those written through client-go's events/v1 recorder,
+    which is what rest-dynamic-controller uses; a legacy core/v1 Event has no EventTime and
+    its message is not validated. It does not depend on the oasgen-provider pin. An emitter
+    that does not clamp its own notes loses its long ones, which are the ones on stuck or
+    errored resources. rest-dynamic-controller does clamp (event_clamp.go), so what is lost
+    is another emitter's. A missing event is therefore NOT evidence that nothing happened. No verdict reads this list; event_rejections() counts the rejections
     in the captured controller log so the hole is reported, not silent.
     """
     ev = []
@@ -644,10 +662,32 @@ def cdc_cap_state(rec):
     return ("capped" if tuple(int(x) for x in m.groups()) >= CDC_CAPS_FROM else "drops"), v
 
 
+# A constant fact about the images in scripts/rdc-image-digests.yaml, not a state of any
+# record: rest-dynamic-controller's event_clamp.go (present in every recorded
+# image; check the tree before adding an older one) truncates its own Event notes to the apiserver's 1024 bytes
+# instead of having the Event refused. cdc_cap_note's wording is DERIVED from this value, so
+# inverting the claim means flipping it, and the tests pin both the value and the derivation.
+RDC_CLAMPS_OWN_NOTES = True
+
+
+def rdc_clamp_clause(clamps):
+    """The sentence about rdc and the length cause, derived from the one boolean."""
+    if clamps:
+        what = ("clamp their own notes (event_clamp.go), so a length refusal is NOT expected "
+                "from them: an rdc zero is not explained by an unguarded length cause, and a "
+                "nonzero rdc count points at another cause")
+    else:
+        what = ("do NOT clamp their own notes, so a length refusal IS possible from them: an "
+                "rdc zero is meaningful for the length cause, and a nonzero rdc count may be "
+                "that cause")
+    return ("The rest-dynamic-controller images this repo records "
+            "(scripts/rdc-image-digests.yaml) " + what + ". This note says nothing about "
+            "whether the running rdc image is one of those recorded")
+
+
 def cdc_cap_note(rec):
     st, v = cdc_cap_state(rec)
-    tail = ("; the patterns match a refusal from ANY cause, and the rest-dynamic-controller "
-            "pin (0.84.0, no clamp) is exposed to the length cause")
+    tail = "; the patterns match a refusal from ANY cause. " + rdc_clamp_clause(RDC_CLAMPS_OWN_NOTES)
     if st == "capped":
         return (f"deployed core-provider {v} >= 2.13.160, whose composition-dynamic-controller "
                 "caps notes client-side: a cdc zero for the 1024-byte NOTE-LENGTH cause is "
@@ -1271,11 +1311,7 @@ def render(rec, rep):
                  "window)" if er["source"] == SRC_UNFILTERED else
                  "  count source: FLOOR, from composition-named lines only (record has no "
                  "event_rejection_lines); rejections naming only a child are not counted")
-        o.append("  WARNING: THE EVENT LIST IS INCOMPLETE. Known limitation of the pin: "
-                 "below oasgen-provider 1.4.0 (we pin 0.84.0) an Event note over the "
-                 "apiserver's 1024 bytes is refused with 'Server rejected event (will not "
-                 "retry!)' and lost permanently, so the LONG notes (stuck/errored "
-                 "resources) are the ones missing. `kubectl describe` will not show them.")
+        o.append(EVENT_LIST_WARNING)
         for sm in er["samples"]:
             o.append(f"    rejected: involvedObject={sm['involved_object'] or 'not in line'}"
                      f"{'' if sm['exact'] else ' (looser match)'}: {sm['line']}")
@@ -1303,8 +1339,7 @@ def render(rec, rep):
                      "record has no event_rejection_lines, so only log lines naming a "
                      "composition were scanned and the window is bounded by --since; this "
                      "does NOT show that zero occurred)")
-        o.append("  a thin event list is still not proof that nothing happened: below oasgen-provider "
-                 "1.4.0 (we pin 0.84.0) notes over 1024 bytes are dropped by the apiserver")
+        o.append(THIN_LIST_LINE)
     for key, c in (er.get("components") or {}).items():
         if not c["measured"]:
             o.append(f"  rejection coverage {key} ({c['needle']}): NOT MEASURED, no pod "
