@@ -1,0 +1,83 @@
+{
+    "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+    "kind": "Backup",
+    "metadata": {
+        "annotations": {
+            "krateo.io/applied-spec-digest": "{\"configurationRef\":\"b028c0d37c50\",\"metadata\":\"9dbfd07b04cf\",\"projectId\":\"69c23bc1845c\",\"properties\":\"13bf74c9439d\"}",
+            "krateo.io/drift-repeats": "1",
+            "krateo.io/drift-signature": "gen=1;field=properties.billingPeriod",
+            "krateo.io/external-create-pending": "2026-12-07T23:15:26Z",
+            "krateo.io/external-create-succeeded": "2026-12-07T23:15:27Z",
+            "krateo.io/inferred-absence-repeats": "1",
+            "krateo.io/inferred-absence-signature": "gen=1;inferred-absence",
+            "krateo.io/prune-announced": "1e329d6a0d72ed52",
+            "krateo.io/unmodelled-keys-reported": "gen=1;metadata=id,project,uri",
+            "kubectl.kubernetes.io/last-applied-configuration": "{\"apiVersion\":\"arubacloud.ogen.krateo.io/v1-0-0\",\"kind\":\"Backup\",\"metadata\":{\"annotations\":{},\"name\":\"prune-backup\",\"namespace\":\"default\"},\"spec\":{\"configurationRef\":{\"name\":\"backup-config\",\"namespace\":\"default\"},\"metadata\":{\"location\":{\"value\":\"SENT-LOC-KEEP\"},\"name\":\"prune-backup\",\"tags\":[\"SENT-TAG-KEEP\"]},\"projectId\":\"stub-project\",\"properties\":{\"billingPeriod\":\"SENT-BP-KEEP\",\"retentionDays\":77,\"sourceVolume\":{\"uri\":\"SENT-SRCVOL-PRUNE\"},\"type\":\"SENT-TYPE-PRUNE\"}}}\n"
+        },
+        "creationTimestamp": "2026-12-07T23:15:26Z",
+        "finalizers": [
+            "composition.krateo.io/finalizer"
+        ],
+        "generation": 1,
+        "labels": {
+            "krateo.io/oas-version": "v1-0-0"
+        },
+        "name": "prune-backup",
+        "namespace": "default",
+        "resourceVersion": "2756",
+        "uid": "b028aef8-fe8b-4aed-b968-cb6a67ebb919"
+    },
+    "spec": {
+        "configurationRef": {
+            "name": "backup-config",
+            "namespace": "default"
+        },
+        "metadata": {
+            "location": {
+                "value": "SENT-LOC-KEEP"
+            },
+            "name": "prune-backup",
+            "tags": [
+                "SENT-TAG-KEEP"
+            ]
+        },
+        "projectId": "stub-project",
+        "properties": {
+            "billingPeriod": "SENT-BP-KEEP",
+            "retentionDays": 77,
+            "sourceVolume": {
+                "uri": "SENT-SRCVOL-PRUNE"
+            },
+            "type": "SENT-TYPE-PRUNE"
+        }
+    },
+    "status": {
+        "conditions": [
+            {
+                "lastTransitionTime": "2026-12-07T23:15:27Z",
+                "message": "field properties.billingPeriod: values differ (drift check 1 of 5; first report of this difference)",
+                "reason": "ResourceNotUpToDate",
+                "status": "False",
+                "type": "Ready"
+            },
+            {
+                "lastTransitionTime": "2026-12-07T23:15:43Z",
+                "message": "update failed: unexpected status: 200: invalid status code: 200",
+                "reason": "ReconcileError",
+                "status": "False",
+                "type": "Synced"
+            },
+            {
+                "lastTransitionTime": "2026-12-07T23:15:42Z",
+                "message": "",
+                "reason": "ResponseObtained",
+                "status": "True",
+                "type": "Observed"
+            }
+        ],
+        "metadata": {
+            "id": "g-1f6e3f285d",
+            "name": "prune-backup"
+        }
+    }
+}

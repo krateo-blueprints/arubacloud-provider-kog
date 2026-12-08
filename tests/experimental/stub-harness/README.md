@@ -125,3 +125,27 @@ entry is not what the PUT lost. `evidence-prune-kinds-247/` holds the run for `R
   section **intact**. A measured clean (the original comment in `prune_capture.py` was right for this
   shape; the expectation that Restore loses a leaf was wrong).
 - Not measured: what the real vendor does with the shorter body; the 13 kinds that derive zero.
+
+
+### #243 / #247: the same run at 1.8.3 and at 1.11.0 (`v1110_compare.py`)
+
+Upstream asked for two measurements at **1.11.0**, with the 1.8.3 run as the control arm. `v1110_compare.py drive`
+builds one cluster per version (`kog-v1110-0`, `-1`; `PRUNE_KINDS_OASGEN` is the SUBJECT chart version, the pin in
+`validate.yaml` is untouched), runs all 15 rows (14 kinds + `Image`), runs the image-pin guard with the subject as an
+explicit pin (a VOID stops the run), and tears down with verification. `compare` is offline. Evidence:
+`evidence-v1110/{1.8.3,1.11.0}/` and `evidence-v1110/compare.txt`, re-read by `v1110_compare.py --self-test`.
+
+- **Control fired at 1.8.3** (15 of 15 kinds): `UnmodelledKeysPresent` says an update sends `spec.metadata: id, project, uri`
+  WHOLE; none of the three is in any PUT body.
+- **Run 1, 1.11.0: the misreport SURVIVES.** The Event text is **byte-identical** at both versions on all 15 kinds, and
+  the first PUT body is identical too. So the 1152 fix (first carried by 1.8.7) does not change this Event in this setup.
+- **Run 2, pruned set: identical on all 15 kinds** (every path the PUT lost, and the `properties`-key bit). No regression.
+- **New at 1.11.0, `UpdateBody*` conditions** (none exist at 1.8.3). On the 10 kinds whose update succeeded in the stub:
+  `UpdateBodyComplete=False` / `UpdateBodyPathsPruned` naming the paths, or, for **`SecurityRule` and `VpnRoute`**,
+  `UpdateBodyComplete=True`, "0 of 5 request-body paths were pruned from the last update",
+  while their PUT lost the WHOLE `properties` section (5 and 2 leaves, all present in the POST). This is the first
+  observation of the `True` state, and it is wrong for exactly the kinds #247 found invisible.
+- **Limits.** `Backup`, `BlockStorage`, `Snapshot`, `Restore`, `VpnTunnel` have no `UpdateBody*` condition at either
+  version: the stub answers their PUT with 200 and the controller reports `unexpected status: 200` (identical at both
+  versions), so no condition was written. `Restore`'s condition is therefore unobserved. The Event is read from ONE
+  stub GET shape (`id/project/uri` present); the real vendor was not consulted.

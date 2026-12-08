@@ -1,0 +1,96 @@
+{
+    "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+    "kind": "Subnet",
+    "metadata": {
+        "annotations": {
+            "krateo.io/applied-spec-digest": "{\"configurationRef\":\"57de1c79000f\",\"metadata\":\"418a75a5a0ef\",\"projectId\":\"69c23bc1845c\",\"properties\":\"ee65c74e12ad\",\"vpcId\":\"1180513e218d\"}",
+            "krateo.io/external-create-pending": "2026-12-07T23:11:12Z",
+            "krateo.io/external-create-succeeded": "2026-12-07T23:11:12Z",
+            "krateo.io/prune-announced": "4bfe34d8d0e06963",
+            "krateo.io/unmodelled-keys-reported": "gen=1;metadata=id,project,uri",
+            "kubectl.kubernetes.io/last-applied-configuration": "{\"apiVersion\":\"arubacloud.ogen.krateo.io/v1-0-0\",\"kind\":\"Subnet\",\"metadata\":{\"annotations\":{},\"name\":\"prune-subnet\",\"namespace\":\"default\"},\"spec\":{\"configurationRef\":{\"name\":\"subnet-config\",\"namespace\":\"default\"},\"metadata\":{\"location\":{\"value\":\"SENT-LOC-KEEP\"},\"name\":\"prune-subnet\",\"tags\":[\"SENT-TAG-KEEP\"]},\"projectId\":\"stub-project\",\"properties\":{\"default\":true,\"dhcp\":{\"dns\":[\"SENT-DNS-PRUNE\"],\"enabled\":true,\"range\":{\"count\":79,\"start\":\"SENT-DHCP-START-PRUNE\"},\"routes\":[{\"address\":\"SENT-ROUTE-ADDR-PRUNE\",\"gateway\":\"SENT-ROUTE-GW-PRUNE\"}]},\"network\":{\"address\":\"SENT-NET-PRUNE\"},\"type\":\"Basic\"},\"vpcId\":\"stub-vpc\"}}\n"
+        },
+        "creationTimestamp": "2026-12-07T23:11:11Z",
+        "finalizers": [
+            "composition.krateo.io/finalizer"
+        ],
+        "generation": 1,
+        "labels": {
+            "krateo.io/oas-version": "v1-0-0"
+        },
+        "name": "prune-subnet",
+        "namespace": "default",
+        "resourceVersion": "2925",
+        "uid": "da96fac5-d2ff-4d97-80a9-d5393dc1b387"
+    },
+    "spec": {
+        "configurationRef": {
+            "name": "subnet-config",
+            "namespace": "default"
+        },
+        "metadata": {
+            "location": {
+                "value": "SENT-LOC-KEEP"
+            },
+            "name": "prune-subnet",
+            "tags": [
+                "SENT-TAG-KEEP"
+            ]
+        },
+        "projectId": "stub-project",
+        "properties": {
+            "default": true,
+            "dhcp": {
+                "dns": [
+                    "SENT-DNS-PRUNE"
+                ],
+                "enabled": true,
+                "range": {
+                    "count": 79,
+                    "start": "SENT-DHCP-START-PRUNE"
+                },
+                "routes": [
+                    {
+                        "address": "SENT-ROUTE-ADDR-PRUNE",
+                        "gateway": "SENT-ROUTE-GW-PRUNE"
+                    }
+                ]
+            },
+            "network": {
+                "address": "SENT-NET-PRUNE"
+            },
+            "type": "Basic"
+        },
+        "vpcId": "stub-vpc"
+    },
+    "status": {
+        "conditions": [
+            {
+                "lastTransitionTime": "2026-12-07T23:11:34Z",
+                "message": "",
+                "reason": "Available",
+                "status": "True",
+                "type": "Ready"
+            },
+            {
+                "lastTransitionTime": "2026-12-07T23:11:12Z",
+                "message": "",
+                "reason": "ReconcileSuccess",
+                "status": "True",
+                "type": "Synced"
+            },
+            {
+                "lastTransitionTime": "2026-12-07T23:11:28Z",
+                "message": "",
+                "reason": "ResponseObtained",
+                "status": "True",
+                "type": "Observed"
+            }
+        ],
+        "metadata": {
+            "id": "g-5a8fc7e89f",
+            "name": "prune-subnet"
+        },
+        "observedGeneration": 1
+    }
+}

@@ -1,0 +1,85 @@
+{
+    "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+    "kind": "KaasBackup",
+    "metadata": {
+        "annotations": {
+            "krateo.io/applied-spec-digest": "{\"configurationRef\":\"1540f32fdbcd\",\"kaasId\":\"5d2a29739891\",\"metadata\":\"6996e31eaaa1\",\"projectId\":\"69c23bc1845c\",\"properties\":\"571454e53ba2\"}",
+            "krateo.io/external-create-pending": "2026-12-07T23:15:26Z",
+            "krateo.io/external-create-succeeded": "2026-12-07T23:15:27Z",
+            "krateo.io/prune-announced": "c8a4f1b735e1e1e3",
+            "krateo.io/unmodelled-keys-reported": "gen=1;metadata=id,project,uri",
+            "kubectl.kubernetes.io/last-applied-configuration": "{\"apiVersion\":\"arubacloud.ogen.krateo.io/v1-0-0\",\"kind\":\"KaasBackup\",\"metadata\":{\"annotations\":{},\"name\":\"prune-kaasbackup\",\"namespace\":\"default\"},\"spec\":{\"configurationRef\":{\"name\":\"kaasbackup-config\",\"namespace\":\"default\"},\"kaasId\":\"stub-kaas\",\"metadata\":{\"location\":{\"value\":\"SENT-LOC-KEEP\"},\"name\":\"prune-kaasbackup\",\"tags\":[\"SENT-TAG-KEEP\"]},\"projectId\":\"stub-project\",\"properties\":{\"billingPeriod\":\"SENT-BP-KEEP\",\"retentionDays\":78,\"type\":\"SENT-TYPE-PRUNE\"}}}\n"
+        },
+        "creationTimestamp": "2026-12-07T23:15:26Z",
+        "finalizers": [
+            "composition.krateo.io/finalizer"
+        ],
+        "generation": 1,
+        "labels": {
+            "krateo.io/oas-version": "v1-0-0"
+        },
+        "name": "prune-kaasbackup",
+        "namespace": "default",
+        "resourceVersion": "2913",
+        "uid": "294a65ae-790e-4672-bc67-320c175a6b79"
+    },
+    "spec": {
+        "configurationRef": {
+            "name": "kaasbackup-config",
+            "namespace": "default"
+        },
+        "kaasId": "stub-kaas",
+        "metadata": {
+            "location": {
+                "value": "SENT-LOC-KEEP"
+            },
+            "name": "prune-kaasbackup",
+            "tags": [
+                "SENT-TAG-KEEP"
+            ]
+        },
+        "projectId": "stub-project",
+        "properties": {
+            "billingPeriod": "SENT-BP-KEEP",
+            "retentionDays": 78,
+            "type": "SENT-TYPE-PRUNE"
+        }
+    },
+    "status": {
+        "conditions": [
+            {
+                "lastTransitionTime": "2026-12-07T23:15:48Z",
+                "message": "",
+                "reason": "Available",
+                "status": "True",
+                "type": "Ready"
+            },
+            {
+                "lastTransitionTime": "2026-12-07T23:15:27Z",
+                "message": "",
+                "reason": "ReconcileSuccess",
+                "status": "True",
+                "type": "Synced"
+            },
+            {
+                "lastTransitionTime": "2026-12-07T23:15:42Z",
+                "message": "",
+                "reason": "ResponseObtained",
+                "status": "True",
+                "type": "Observed"
+            },
+            {
+                "lastTransitionTime": "2026-12-07T23:15:43Z",
+                "message": "2 of 9 request-body paths were pruned from the last update because the update schema does not list them: properties.retentionDays, properties.type. They were not sent. That is intended if the omission is deliberate (for example a field the vendor masks on read). If they must be sent, give each an explicit inBody fieldMapping, list it in the update schema, or set spec.resource.pruneUpdateBody=false if the vendor accepts keys its document does not list",
+                "reason": "UpdateBodyPathsPruned",
+                "status": "False",
+                "type": "UpdateBodyComplete"
+            }
+        ],
+        "metadata": {
+            "id": "g-5613aa5a49",
+            "name": "prune-kaasbackup"
+        },
+        "observedGeneration": 1
+    }
+}

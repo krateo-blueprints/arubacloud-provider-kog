@@ -1,0 +1,101 @@
+{
+    "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+    "kind": "Registry",
+    "metadata": {
+        "annotations": {
+            "krateo.io/applied-spec-digest": "{\"configurationRef\":\"55b188ea2303\",\"metadata\":\"92168ff274ad\",\"projectId\":\"69c23bc1845c\",\"properties\":\"2dc474eba642\"}",
+            "krateo.io/external-create-pending": "2026-12-07T23:15:26Z",
+            "krateo.io/external-create-succeeded": "2026-12-07T23:15:27Z",
+            "krateo.io/prune-announced": "c88a4bf0e616a003",
+            "krateo.io/unmodelled-keys-reported": "gen=1;metadata=id,project,uri",
+            "kubectl.kubernetes.io/last-applied-configuration": "{\"apiVersion\":\"arubacloud.ogen.krateo.io/v1-0-0\",\"kind\":\"Registry\",\"metadata\":{\"annotations\":{},\"name\":\"prune-registry\",\"namespace\":\"default\"},\"spec\":{\"configurationRef\":{\"name\":\"registry-config\",\"namespace\":\"default\"},\"metadata\":{\"location\":{\"value\":\"SENT-LOC-KEEP\"},\"name\":\"prune-registry\",\"tags\":[\"SENT-TAG-KEEP\"]},\"projectId\":\"stub-project\",\"properties\":{\"adminUser\":{\"username\":\"SENT-ADMIN-PRUNE\"},\"billingPlan\":{\"billingPeriod\":\"SENT-BPLAN-KEEP\"},\"blockStorage\":{\"uri\":\"SENT-BS-PRUNE\"},\"preset\":true,\"publicIp\":{\"uri\":\"SENT-PUBIP-KEEP\"},\"securityGroup\":{\"uri\":\"SENT-SG-PRUNE\"},\"size\":\"SENT-SIZE-KEEP\",\"subnet\":{\"uri\":\"SENT-SUBNET-PRUNE\"}}}}\n"
+        },
+        "creationTimestamp": "2026-12-07T23:15:26Z",
+        "finalizers": [
+            "composition.krateo.io/finalizer"
+        ],
+        "generation": 1,
+        "labels": {
+            "krateo.io/oas-version": "v1-0-0"
+        },
+        "name": "prune-registry",
+        "namespace": "default",
+        "resourceVersion": "2911",
+        "uid": "4d84be33-428a-42f0-aba3-fa57da1fa8e1"
+    },
+    "spec": {
+        "configurationRef": {
+            "name": "registry-config",
+            "namespace": "default"
+        },
+        "metadata": {
+            "location": {
+                "value": "SENT-LOC-KEEP"
+            },
+            "name": "prune-registry",
+            "tags": [
+                "SENT-TAG-KEEP"
+            ]
+        },
+        "projectId": "stub-project",
+        "properties": {
+            "adminUser": {
+                "username": "SENT-ADMIN-PRUNE"
+            },
+            "billingPlan": {
+                "billingPeriod": "SENT-BPLAN-KEEP"
+            },
+            "blockStorage": {
+                "uri": "SENT-BS-PRUNE"
+            },
+            "preset": true,
+            "publicIp": {
+                "uri": "SENT-PUBIP-KEEP"
+            },
+            "securityGroup": {
+                "uri": "SENT-SG-PRUNE"
+            },
+            "size": "SENT-SIZE-KEEP",
+            "subnet": {
+                "uri": "SENT-SUBNET-PRUNE"
+            }
+        }
+    },
+    "status": {
+        "conditions": [
+            {
+                "lastTransitionTime": "2026-12-07T23:15:48Z",
+                "message": "",
+                "reason": "Available",
+                "status": "True",
+                "type": "Ready"
+            },
+            {
+                "lastTransitionTime": "2026-12-07T23:15:27Z",
+                "message": "",
+                "reason": "ReconcileSuccess",
+                "status": "True",
+                "type": "Synced"
+            },
+            {
+                "lastTransitionTime": "2026-12-07T23:15:42Z",
+                "message": "",
+                "reason": "ResponseObtained",
+                "status": "True",
+                "type": "Observed"
+            },
+            {
+                "lastTransitionTime": "2026-12-07T23:15:43Z",
+                "message": "5 of 16 request-body paths were pruned from the last update because the update schema does not list them: properties.adminUser, properties.blockStorage, properties.preset, properties.securityGroup, properties.subnet. They were not sent. That is intended if the omission is deliberate (for example a field the vendor masks on read). If they must be sent, give each an explicit inBody fieldMapping, list it in the update schema, or set spec.resource.pruneUpdateBody=false if the vendor accepts keys its document does not list",
+                "reason": "UpdateBodyPathsPruned",
+                "status": "False",
+                "type": "UpdateBodyComplete"
+            }
+        ],
+        "metadata": {
+            "id": "g-cde21e3fe9",
+            "name": "prune-registry"
+        },
+        "observedGeneration": 1
+    }
+}

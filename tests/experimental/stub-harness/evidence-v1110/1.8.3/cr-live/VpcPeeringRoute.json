@@ -1,0 +1,81 @@
+{
+    "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+    "kind": "VpcPeeringRoute",
+    "metadata": {
+        "annotations": {
+            "krateo.io/applied-spec-digest": "{\"configurationRef\":\"78ded5d67393\",\"metadata\":\"4d114ab66591\",\"projectId\":\"69c23bc1845c\",\"properties\":\"4ad6e3faf628\",\"vpcId\":\"1180513e218d\",\"vpcPeeringId\":\"195699a50f3b\"}",
+            "krateo.io/external-create-pending": "2026-12-07T23:11:15Z",
+            "krateo.io/external-create-succeeded": "2026-12-07T23:11:15Z",
+            "krateo.io/prune-announced": "5d0cf0e211282298",
+            "krateo.io/unmodelled-keys-reported": "gen=1;metadata=id,project,uri",
+            "kubectl.kubernetes.io/last-applied-configuration": "{\"apiVersion\":\"arubacloud.ogen.krateo.io/v1-0-0\",\"kind\":\"VpcPeeringRoute\",\"metadata\":{\"annotations\":{},\"name\":\"prune-vpcpeeringroute\",\"namespace\":\"default\"},\"spec\":{\"configurationRef\":{\"name\":\"vpcpeeringroute-config\",\"namespace\":\"default\"},\"metadata\":{\"location\":{\"value\":\"SENT-LOC-KEEP\"},\"name\":\"prune-vpcpeeringroute\",\"tags\":[\"SENT-TAG-KEEP\"]},\"projectId\":\"stub-project\",\"properties\":{\"billingPlan\":{\"billingPeriod\":\"SENT-BPLAN-KEEP\"},\"localNetworkAddress\":\"SENT-LOCAL-NET-KEEP\",\"remoteNetworkAddress\":\"SENT-REMOTE-NET-KEEP\"},\"vpcId\":\"stub-vpc\",\"vpcPeeringId\":\"stub-peering\"}}\n"
+        },
+        "creationTimestamp": "2026-12-07T23:11:11Z",
+        "finalizers": [
+            "composition.krateo.io/finalizer"
+        ],
+        "generation": 1,
+        "labels": {
+            "krateo.io/oas-version": "v1-0-0"
+        },
+        "name": "prune-vpcpeeringroute",
+        "namespace": "default",
+        "resourceVersion": "2986",
+        "uid": "3d98d84d-c60f-44c0-84f2-87cb0ea31c87"
+    },
+    "spec": {
+        "configurationRef": {
+            "name": "vpcpeeringroute-config",
+            "namespace": "default"
+        },
+        "metadata": {
+            "location": {
+                "value": "SENT-LOC-KEEP"
+            },
+            "name": "prune-vpcpeeringroute",
+            "tags": [
+                "SENT-TAG-KEEP"
+            ]
+        },
+        "projectId": "stub-project",
+        "properties": {
+            "billingPlan": {
+                "billingPeriod": "SENT-BPLAN-KEEP"
+            },
+            "localNetworkAddress": "SENT-LOCAL-NET-KEEP",
+            "remoteNetworkAddress": "SENT-REMOTE-NET-KEEP"
+        },
+        "vpcId": "stub-vpc",
+        "vpcPeeringId": "stub-peering"
+    },
+    "status": {
+        "conditions": [
+            {
+                "lastTransitionTime": "2026-12-07T23:11:37Z",
+                "message": "",
+                "reason": "Available",
+                "status": "True",
+                "type": "Ready"
+            },
+            {
+                "lastTransitionTime": "2026-12-07T23:11:15Z",
+                "message": "",
+                "reason": "ReconcileSuccess",
+                "status": "True",
+                "type": "Synced"
+            },
+            {
+                "lastTransitionTime": "2026-12-07T23:11:31Z",
+                "message": "",
+                "reason": "ResponseObtained",
+                "status": "True",
+                "type": "Observed"
+            }
+        ],
+        "metadata": {
+            "id": "g-9f9ebb26c2",
+            "name": "prune-vpcpeeringroute"
+        },
+        "observedGeneration": 1
+    }
+}

@@ -1,0 +1,78 @@
+{
+    "apiVersion": "arubacloud.ogen.krateo.io/v1-0-0",
+    "kind": "VpcPeering",
+    "metadata": {
+        "annotations": {
+            "krateo.io/applied-spec-digest": "{\"configurationRef\":\"22c6bbb9b481\",\"metadata\":\"83b209d1549f\",\"projectId\":\"69c23bc1845c\",\"properties\":\"f52aa9cefa72\",\"vpcId\":\"1180513e218d\"}",
+            "krateo.io/external-create-pending": "2026-12-07T23:11:14Z",
+            "krateo.io/external-create-succeeded": "2026-12-07T23:11:15Z",
+            "krateo.io/prune-announced": "5d0cf0e211282298",
+            "krateo.io/unmodelled-keys-reported": "gen=1;metadata=id,project,uri",
+            "kubectl.kubernetes.io/last-applied-configuration": "{\"apiVersion\":\"arubacloud.ogen.krateo.io/v1-0-0\",\"kind\":\"VpcPeering\",\"metadata\":{\"annotations\":{},\"name\":\"prune-vpcpeering\",\"namespace\":\"default\"},\"spec\":{\"configurationRef\":{\"name\":\"vpcpeering-config\",\"namespace\":\"default\"},\"metadata\":{\"location\":{\"value\":\"SENT-LOC-KEEP\"},\"name\":\"prune-vpcpeering\",\"tags\":[\"SENT-TAG-KEEP\"]},\"projectId\":\"stub-project\",\"properties\":{\"remoteVpc\":{\"uri\":\"SENT-REMOTE-VPC-KEEP\"}},\"vpcId\":\"stub-vpc\"}}\n"
+        },
+        "creationTimestamp": "2026-12-07T23:11:11Z",
+        "finalizers": [
+            "composition.krateo.io/finalizer"
+        ],
+        "generation": 1,
+        "labels": {
+            "krateo.io/oas-version": "v1-0-0"
+        },
+        "name": "prune-vpcpeering",
+        "namespace": "default",
+        "resourceVersion": "2971",
+        "uid": "08d31812-e4c6-4306-99b6-359122e4c7d5"
+    },
+    "spec": {
+        "configurationRef": {
+            "name": "vpcpeering-config",
+            "namespace": "default"
+        },
+        "metadata": {
+            "location": {
+                "value": "SENT-LOC-KEEP"
+            },
+            "name": "prune-vpcpeering",
+            "tags": [
+                "SENT-TAG-KEEP"
+            ]
+        },
+        "projectId": "stub-project",
+        "properties": {
+            "remoteVpc": {
+                "uri": "SENT-REMOTE-VPC-KEEP"
+            }
+        },
+        "vpcId": "stub-vpc"
+    },
+    "status": {
+        "conditions": [
+            {
+                "lastTransitionTime": "2026-12-07T23:11:36Z",
+                "message": "",
+                "reason": "Available",
+                "status": "True",
+                "type": "Ready"
+            },
+            {
+                "lastTransitionTime": "2026-12-07T23:11:15Z",
+                "message": "",
+                "reason": "ReconcileSuccess",
+                "status": "True",
+                "type": "Synced"
+            },
+            {
+                "lastTransitionTime": "2026-12-07T23:11:30Z",
+                "message": "",
+                "reason": "ResponseObtained",
+                "status": "True",
+                "type": "Observed"
+            }
+        ],
+        "metadata": {
+            "id": "g-1442be20f9",
+            "name": "prune-vpcpeering"
+        },
+        "observedGeneration": 1
+    }
+}
