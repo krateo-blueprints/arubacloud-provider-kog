@@ -1374,14 +1374,26 @@ def self_test():
                             "sha256:da4e94d5593f83e9cced79365287ff322edcebf96f416e19a20e71f03a74ba7c",
                             "sha256:8954aceb3a2b225db4682fa12d2d05e6702fc999357368b1244eeaaa05e456f0",
                             ("sha256:471e0cf651d0a7d7cb770306157863c20fd035bf01361df786d0a024b0a4f03a",
-                             "sha256:7a89f693c4a15655f2c449b0e303fc5c26fa3e38399e5037d648cabd26f3aa21"))}
+                             "sha256:7a89f693c4a15655f2c449b0e303fc5c26fa3e38399e5037d648cabd26f3aa21")),
+                 "1.12.0": ("sha256:52f40e297553ed05ada418dd72a7e9aa4d759e1916770e245d920c0219d91607",
+                            "sha256:fb71f69625e6891f8c824b8361ca28680ed509e45f7ac6216324b574e00e323d",
+                            "sha256:20d7e394ae404951391b438f85f667704b4663f8a0db7db08637808fc6acd725",
+                            ("sha256:f49405b8577eeebf889fac9199252d2ffdc8bf51c4cac3fa905682da3ad00db9",
+                             "sha256:bfe2b50c57525d737d241999673af724d6c5eee897bc651ce737532f290bec7f"))}
     # An independent second copy of what was pulled from the registry on 2026-12-07: a typo in the
     # data file fails here. A regression check for these versions, not a source of truth; a new
     # version is a data edit plus one entry here.
     #
     # PROVENANCE IS NOT UNIFORM, and the difference is deliberate rather than an oversight:
-    #   1.8.3, 1.10.0 (index + platforms), 1.11.0 (all)  -- TWO parties pulled them independently
-    #                                                       and every value matched.
+    #   1.8.3, 1.10.0 (index + platforms), 1.11.0 (all),
+    #   1.12.0 (all)                                   -- TWO parties pulled them independently
+    #                                                       and every value matched. For 1.12.0 the
+    #                                                       upstream handoff carried only the INDEX
+    #                                                       digest; the platforms and attestations
+    #                                                       were pulled here FIRST and confirmed by
+    #                                                       upstream afterwards, so the two readings
+    #                                                       are genuinely independent rather than one
+    #                                                       copied from the other.
     #   1.10.0 attestations                              -- ONE party. They were absent from the
     #                                                       file until 2026-12-07 and were added so
     #                                                       that a 1.10.0 attestation VOIDs as an
@@ -1398,8 +1410,9 @@ def self_test():
                     real[v]["platforms"].get("linux/arm64"), tuple(real[v]["attestations"]))
                 if v in real else None for v in want_real}
     ok = got_real == want_real
-    print(f"  [{'ok' if ok else 'FAIL'}] (y) recorded 1.8.3, 1.10.0 and 1.11.0 digests equal the "
-          f"values pulled from the registry on 2026-12-07 (1.10.0's attestations: one party only)")
+    print(f"  [{'ok' if ok else 'FAIL'}] (y) recorded 1.8.3, 1.10.0, 1.11.0 and 1.12.0 digests equal the "
+          f"values pulled from the registry (1.8.3/1.10.0/1.11.0 on 2026-12-07, 1.12.0 on "
+          f"2026-12-08; 1.10.0's attestations: one party only)")
     fails += [] if ok else ["recorded digests differ from the pulled values"]
 
     def loader_arm(label, body, want):
