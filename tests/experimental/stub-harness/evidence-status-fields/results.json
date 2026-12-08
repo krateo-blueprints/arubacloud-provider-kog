@@ -1,0 +1,1100 @@
+{
+ "in_scope": 64,
+ "rows": [
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.error",
+   "found_at": [
+    "status.error.message"
+   ],
+   "group": "FAILURE",
+   "kind": "Hpc",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.error.message; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.failureReason",
+   "found_at": [
+    "status.failureReason"
+   ],
+   "group": "FAILURE",
+   "kind": "Hpc",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.failureReason; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.error",
+   "found_at": [
+    "status.error.message"
+   ],
+   "group": "FAILURE",
+   "kind": "CloudServer",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.error.message; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.failureReason",
+   "found_at": [
+    "status.failureReason"
+   ],
+   "group": "FAILURE",
+   "kind": "CloudServer",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.failureReason; the ok arm stayed empty"
+  },
+  {
+   "field": "metadata.id",
+   "group": "UNREAD",
+   "kind": "CloudServer",
+   "lifted": "stub-id-cloudserver-ok",
+   "negative_arm": "noid",
+   "negative_value": null,
+   "positive_arm": "ok",
+   "verdict": "POPULATED",
+   "why": "status.metadata.id equals the id the stub issued; with the id omitted (noid arm) it stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.error",
+   "found_at": [
+    "status.error.message"
+   ],
+   "group": "FAILURE",
+   "kind": "KeyPair",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.error.message; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.failureReason",
+   "found_at": [
+    "status.failureReason"
+   ],
+   "group": "FAILURE",
+   "kind": "KeyPair",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.failureReason; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.error",
+   "found_at": [
+    "status.error.message"
+   ],
+   "group": "FAILURE",
+   "kind": "Kaas",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.error.message; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.failureReason",
+   "found_at": [
+    "status.failureReason"
+   ],
+   "group": "FAILURE",
+   "kind": "Kaas",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.failureReason; the ok arm stayed empty"
+  },
+  {
+   "field": "metadata.id",
+   "group": "UNREAD",
+   "kind": "Kaas",
+   "lifted": "stub-id-kaas-ok",
+   "negative_arm": "noid",
+   "negative_value": null,
+   "positive_arm": "ok",
+   "verdict": "POPULATED",
+   "why": "status.metadata.id equals the id the stub issued; with the id omitted (noid arm) it stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.error",
+   "found_at": [
+    "status.error.message"
+   ],
+   "group": "FAILURE",
+   "kind": "KaasBackup",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.error.message; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.failureReason",
+   "found_at": [
+    "status.failureReason"
+   ],
+   "group": "FAILURE",
+   "kind": "KaasBackup",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.failureReason; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.error",
+   "found_at": [
+    "status.error.message"
+   ],
+   "group": "FAILURE",
+   "kind": "Registry",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.error.message; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.failureReason",
+   "found_at": [
+    "status.failureReason"
+   ],
+   "group": "FAILURE",
+   "kind": "Registry",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.failureReason; the ok arm stayed empty"
+  },
+  {
+   "field": "metadata.id",
+   "group": "UNREAD",
+   "kind": "Registry",
+   "lifted": "stub-id-registry-ok",
+   "negative_arm": "noid",
+   "negative_value": null,
+   "positive_arm": "ok",
+   "verdict": "POPULATED",
+   "why": "status.metadata.id equals the id the stub issued; with the id omitted (noid arm) it stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.error",
+   "found_at": [
+    "status.error.message"
+   ],
+   "group": "FAILURE",
+   "kind": "DatabaseBackup",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.error.message; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.failureReason",
+   "found_at": [
+    "status.failureReason"
+   ],
+   "group": "FAILURE",
+   "kind": "DatabaseBackup",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.failureReason; the ok arm stayed empty"
+  },
+  {
+   "field": "metadata.id",
+   "group": "UNREAD",
+   "kind": "DatabaseBackup",
+   "negative_arm": "noid",
+   "positive_arm": "ok",
+   "verdict": "VOID",
+   "why": "the negative arm was never observed by the controller"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.error",
+   "found_at": [
+    "status.error.message"
+   ],
+   "group": "FAILURE",
+   "kind": "Dbaas",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.error.message; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.failureReason",
+   "found_at": [
+    "status.failureReason"
+   ],
+   "group": "FAILURE",
+   "kind": "Dbaas",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.failureReason; the ok arm stayed empty"
+  },
+  {
+   "field": "metadata.id",
+   "group": "UNREAD",
+   "kind": "Dbaas",
+   "lifted": "stub-id-dbaas-ok",
+   "negative_arm": "noid",
+   "negative_value": null,
+   "positive_arm": "ok",
+   "verdict": "POPULATED",
+   "why": "status.metadata.id equals the id the stub issued; with the id omitted (noid arm) it stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.error",
+   "found_at": [
+    "status.error.message"
+   ],
+   "group": "FAILURE",
+   "kind": "ElasticIp",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.error.message; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.failureReason",
+   "found_at": [
+    "status.failureReason"
+   ],
+   "group": "FAILURE",
+   "kind": "ElasticIp",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.failureReason; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "no create verb: not exercised",
+    "p500": "no create verb: not exercised",
+    "p503": "no create verb: not exercised"
+   },
+   "field": "status.error",
+   "found_at": [
+    "status.error.message"
+   ],
+   "group": "FAILURE",
+   "kind": "LoadBalancer",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.error.message; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "no create verb: not exercised",
+    "p500": "no create verb: not exercised",
+    "p503": "no create verb: not exercised"
+   },
+   "field": "status.failureReason",
+   "found_at": [
+    "status.failureReason"
+   ],
+   "group": "FAILURE",
+   "kind": "LoadBalancer",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.failureReason; the ok arm stayed empty"
+  },
+  {
+   "field": "metadata.id",
+   "group": "UNREAD",
+   "kind": "LoadBalancer",
+   "lifted": "stub-id-loadbalancer-ok",
+   "negative_arm": "noid",
+   "negative_value": null,
+   "positive_arm": "ok",
+   "verdict": "POPULATED",
+   "why": "status.metadata.id equals the id the stub issued; with the id omitted (noid arm) it stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.error",
+   "found_at": [
+    "status.error.message"
+   ],
+   "group": "FAILURE",
+   "kind": "SecurityGroup",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.error.message; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.failureReason",
+   "found_at": [
+    "status.failureReason"
+   ],
+   "group": "FAILURE",
+   "kind": "SecurityGroup",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.failureReason; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.error",
+   "found_at": [
+    "status.error.message"
+   ],
+   "group": "FAILURE",
+   "kind": "SecurityRule",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.error.message; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.failureReason",
+   "found_at": [
+    "status.failureReason"
+   ],
+   "group": "FAILURE",
+   "kind": "SecurityRule",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.failureReason; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.error",
+   "found_at": [
+    "status.error.message"
+   ],
+   "group": "FAILURE",
+   "kind": "Subnet",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.error.message; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.failureReason",
+   "found_at": [
+    "status.failureReason"
+   ],
+   "group": "FAILURE",
+   "kind": "Subnet",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.failureReason; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.error",
+   "found_at": [
+    "status.error.message"
+   ],
+   "group": "FAILURE",
+   "kind": "Vpc",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.error.message; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.failureReason",
+   "found_at": [
+    "status.failureReason"
+   ],
+   "group": "FAILURE",
+   "kind": "Vpc",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.failureReason; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.error",
+   "found_at": [
+    "status.error.message"
+   ],
+   "group": "FAILURE",
+   "kind": "VpcPeering",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.error.message; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.failureReason",
+   "found_at": [
+    "status.failureReason"
+   ],
+   "group": "FAILURE",
+   "kind": "VpcPeering",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.failureReason; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.error",
+   "found_at": [
+    "status.error.message"
+   ],
+   "group": "FAILURE",
+   "kind": "VpcPeeringRoute",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.error.message; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.failureReason",
+   "found_at": [
+    "status.failureReason"
+   ],
+   "group": "FAILURE",
+   "kind": "VpcPeeringRoute",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.failureReason; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.error",
+   "found_at": [
+    "status.error.message"
+   ],
+   "group": "FAILURE",
+   "kind": "VpnRoute",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.error.message; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.failureReason",
+   "found_at": [
+    "status.failureReason"
+   ],
+   "group": "FAILURE",
+   "kind": "VpnRoute",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.failureReason; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.error",
+   "found_at": [
+    "status.error.message"
+   ],
+   "group": "FAILURE",
+   "kind": "VpnTunnel",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.error.message; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.failureReason",
+   "found_at": [
+    "status.failureReason"
+   ],
+   "group": "FAILURE",
+   "kind": "VpnTunnel",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.failureReason; the ok arm stayed empty"
+  },
+  {
+   "field": "metadata.id",
+   "group": "UNREAD",
+   "kind": "VpnTunnel",
+   "lifted": "stub-id-vpntunnel-ok",
+   "negative_arm": "noid",
+   "negative_value": null,
+   "positive_arm": "ok",
+   "verdict": "POPULATED",
+   "why": "status.metadata.id equals the id the stub issued; with the id omitted (noid arm) it stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "no create verb: not exercised",
+    "p500": "no create verb: not exercised",
+    "p503": "no create verb: not exercised"
+   },
+   "field": "status.error",
+   "found_at": [
+    "status.error.message"
+   ],
+   "group": "FAILURE",
+   "kind": "AiKey",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.error.message; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "no create verb: not exercised",
+    "p500": "no create verb: not exercised",
+    "p503": "no create verb: not exercised"
+   },
+   "field": "status.failureReason",
+   "found_at": [
+    "status.failureReason"
+   ],
+   "group": "FAILURE",
+   "kind": "AiKey",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.failureReason; the ok arm stayed empty"
+  },
+  {
+   "field": "metadata.id",
+   "group": "UNREAD",
+   "kind": "AiKey",
+   "lifted": "stub-id-aikey-ok",
+   "negative_arm": "noid",
+   "negative_value": null,
+   "positive_arm": "ok",
+   "verdict": "POPULATED",
+   "why": "status.metadata.id equals the id the stub issued; with the id omitted (noid arm) it stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.error",
+   "found_at": [
+    "status.error.message"
+   ],
+   "group": "FAILURE",
+   "kind": "BackupPolicy",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.error.message; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.failureReason",
+   "found_at": [
+    "status.failureReason"
+   ],
+   "group": "FAILURE",
+   "kind": "BackupPolicy",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.failureReason; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.error",
+   "found_at": [
+    "status.error.message"
+   ],
+   "group": "FAILURE",
+   "kind": "BackupPolicyAssignment",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.error.message; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.failureReason",
+   "found_at": [
+    "status.failureReason"
+   ],
+   "group": "FAILURE",
+   "kind": "BackupPolicyAssignment",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.failureReason; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.error",
+   "found_at": [
+    "status.error.message"
+   ],
+   "group": "FAILURE",
+   "kind": "ScheduledJob",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.error.message; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.failureReason",
+   "found_at": [
+    "status.failureReason"
+   ],
+   "group": "FAILURE",
+   "kind": "ScheduledJob",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.failureReason; the ok arm stayed empty"
+  },
+  {
+   "field": "metadata.id",
+   "group": "UNREAD",
+   "kind": "ScheduledJob",
+   "lifted": "stub-id-scheduledjob-ok",
+   "negative_arm": "noid",
+   "negative_value": null,
+   "positive_arm": "ok",
+   "verdict": "POPULATED",
+   "why": "status.metadata.id equals the id the stub issued; with the id omitted (noid arm) it stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.failureReason",
+   "found_at": [
+    "status.failureReason"
+   ],
+   "group": "FAILURE",
+   "kind": "Kms",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.failureReason; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.error",
+   "found_at": [
+    "status.error.message"
+   ],
+   "group": "FAILURE",
+   "kind": "Backup",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.error.message; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.failureReason",
+   "found_at": [
+    "status.failureReason"
+   ],
+   "group": "FAILURE",
+   "kind": "Backup",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.failureReason; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.error",
+   "found_at": [
+    "status.error.message"
+   ],
+   "group": "FAILURE",
+   "kind": "BlockStorage",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.error.message; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.failureReason",
+   "found_at": [
+    "status.failureReason"
+   ],
+   "group": "FAILURE",
+   "kind": "BlockStorage",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.failureReason; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.error",
+   "found_at": [
+    "status.error.message"
+   ],
+   "group": "FAILURE",
+   "kind": "Image",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.error.message; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.failureReason",
+   "found_at": [
+    "status.failureReason"
+   ],
+   "group": "FAILURE",
+   "kind": "Image",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.failureReason; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.error",
+   "found_at": [
+    "status.error.message"
+   ],
+   "group": "FAILURE",
+   "kind": "Restore",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.error.message; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.failureReason",
+   "found_at": [
+    "status.failureReason"
+   ],
+   "group": "FAILURE",
+   "kind": "Restore",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.failureReason; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.error",
+   "found_at": [
+    "status.error.message"
+   ],
+   "group": "FAILURE",
+   "kind": "Snapshot",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.error.message; the ok arm stayed empty"
+  },
+  {
+   "create_fails": {
+    "p400": "empty",
+    "p500": "empty",
+    "p503": "empty"
+   },
+   "field": "status.failureReason",
+   "found_at": [
+    "status.failureReason"
+   ],
+   "group": "FAILURE",
+   "kind": "Snapshot",
+   "negative_arm": "ok",
+   "negative_clean": true,
+   "positive_arm": "failget",
+   "verdict": "POPULATED",
+   "why": "the stub sent it in the failget arm and it landed at status.failureReason; the ok arm stayed empty"
+  }
+ ],
+ "scope_counts": {
+  "FAILURE": 55,
+  "OBSERVED": 12,
+  "PARENT": 10,
+  "UNREACHABLE": 0,
+  "UNREAD": 9,
+  "VENDOR": 2
+ }
+}

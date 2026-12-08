@@ -11,7 +11,8 @@ timestamp: 2026-12-07T00:00:00Z
 Answers the second branch of issue #198's acceptance check: *"reclassified as unreachable with the
 declaration reason recorded per field."* Computed offline from `restdefinitions/` and the response
 schemas of the documents the runtime loads, by `scripts/status_field_reachability.py`. No credential,
-cluster or billable resource was used.
+cluster or billable resource was used for that. The last column of the per-field table is different: it is
+**controller-half evidence from a stub** (see "Controller half" below), not a reading of Aruba.
 
 ## The headline, stated plainly
 
@@ -71,92 +72,139 @@ in the script as `RECORDED_UNREAD`, with each fact labelled `declared` (re-check
 example that `AiKey` and `LoadBalancer` declare no create verb, and that `CloudServer`, `Dbaas` and
 `Kaas` are billable chain resources) or `recorded` (a live or decision fact).
 
+## Controller half: what a stub run shows, and what it does not
+
+**#198 stays open with its acceptance unmet.** This section records evidence for **64 of the 76**
+unobserved declarations (55 failure-only + 9 identifiers of unread parameterless kinds), produced by
+`tests/experimental/stub-harness/status_fields.py` against the pinned controller (rest-dynamic-controller
+1.8.3, image-pin guard OK) with a stub in place of Aruba. **The 64 are computed from the definitions, not
+typed**: the count agrees (55 on 28 kinds, 9, and the 12 left out are 10 parent-scoped + 2 vendor-404).
+
+What a row in the last column means, exactly: **the controller lifted the field out of a response that the
+stub made to contain it, and left it empty when the stub's response did not.** It is evidence about the
+controller. It is **not** evidence that Aruba sends the field. Aruba returns `nodecidr` for a declared
+`nodeCidr` and transmits `linkedResources`, which no document declares; a stub that sends exactly the
+declared name cannot reproduce that. Acceptance (observed against a live install, or reclassified with a
+reason) is therefore not touched by anything below.
+
+| Group | Declarations | Positive arm | Negative arm | Result |
+|---|---|---|---|---|
+| failure-only, 28 kinds | 55 | `-failget`: create succeeds, the item reads back `Failed` WITH `failureReason` / `error{message,reason}` | `-ok`: create succeeds, the item carries neither | 55 POPULATED. `status.failureReason` lands at `status.failureReason`, `status.error` at `status.error.message`, on every kind. The `-ok` CR stayed empty on every one of those kinds, so no value is a default |
+| identifier, 9 unread kinds | 9 | `-ok`: `status.metadata.id` must equal the id the stub issued | `-noid`: the stub omits `metadata.id` | 8 POPULATED. **1 VOID: `DatabaseBackup`**, whose `-noid` CR was never observed (the controller kept re-creating it: "absence was inferred from an unmatched findby listing") |
+| create FAILS (`-p400`, `-p500`, `-p503`), 26 kinds with a create verb | 51 (recorded per field, outside the verdict) | a 400 problem-details body, a 500 body that carries the DECLARED paths, a 503 body with top-level keys | | **Empty on every kind under all three.** A failed POST stores no resource, so there is nothing to read back; a body that carries `status.failureReason` and `status.error` did not populate them. `AiKey` and `LoadBalancer` have no create verb and were observed through pre-seeded items only |
+
+Three things this changes about how #198 reads:
+
+- **"Empty because unreachable" and "empty because the stub did not send it" are different, and both were
+  measured apart.** Every field is reachable by declaration (0 of 88 unreachable). Where the stub withheld
+  it (`-ok`, `-noid`) the field stayed empty; where it sent it (`-failget`, `-ok` id) the field filled. The
+  row verdict `EMPTY-STUB-SENT` (sent, not lifted) never occurred.
+- **A failure-only field is populated from the READ-BACK of a resource that exists in a failed state, never
+  from a failed create.** A deliberately failed create on the real vendor does not, by this evidence, put
+  anything in these fields: to see them live a resource must be created, then reach `Failed`.
+- **The identifier fields are the weakest rows.** A stub serving an invented item shows the controller
+  lifts an identifier from a response; it says nothing about what Aruba returns for these nine kinds.
+
+Not established by any of this: that Aruba sends `status.error` or `status.failureReason` under the declared
+names, or at all, for any kind; that it sends `metadata.id` for the 9 unread kinds; the shape of a real
+failed-resource body (the stub invents `error{message,reason}` from the OAS `StatusErrorResponseDto`);
+anything about the 12 declarations left out. `scripts/status_field_reachability.py --check-doc` fails when the
+column below drifts from `tests/experimental/stub-harness/evidence-status-fields/results.json`, which the
+stub-harness self-test recomputes from the committed CRs.
+
+Run caveat, recorded because it cost the first two collections: oasgen provisions each kind's
+credential-Secret Role lazily (27 of 28 after about 90 minutes at host load 60). A CR whose controller
+tried before that is stuck on `krateo.io/external-create-pending` and does not recover. The driver's `redo`
+waits until every controller can read the token, recreates the unobserved CRs, and a CR with `Ready=Unknown`
+/ `ObserveFailed` counts as NOT observed (the first judging counted it as observed and printed 46 false
+`EMPTY` verdicts; the planted arm now catches that).
+
 ## Per-field table
 
-Every unobserved declaration, 76 rows. Generated by
+Every unobserved declaration, 76 rows; the last column is the stub run above, for the 64 in scope. Generated by
 `python3 -I scripts/status_field_reachability.py --markdown`; the same script's `--check-doc` fails
 when this block drifts from the definitions.
 
 <!-- BEGIN status-field-table -->
 
-| Kind | Field path | Group | Declaration fact |
-|---|---|---|---|
-| `Hpc` | `metadata.id` | declared and unserved: vendor 404 | resolves in the get and findby response schemas, and the path is declared in the OAS; the vendor answers 404 for the collection on every project (Arubacloud/api#24), a vendor question and not a declaration one |
-| `Hpc` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource; the collection also answers 404 (Arubacloud/api#24) |
-| `Hpc` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource; the collection also answers 404 (Arubacloud/api#24) |
-| `CloudServer` | `metadata.id` | reachable; needs a live resource | resolves in the get and findby response schemas; billable chain resource; excluded as expensive (owner decision, 2026-11-14) |
-| `CloudServer` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `CloudServer` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `KeyPair` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `KeyPair` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `Kaas` | `metadata.id` | reachable; needs a live resource | resolves in the get and findby response schemas; billable chain resource; excluded as expensive (owner decision, 2026-11-14) |
-| `Kaas` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `Kaas` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `KaasBackup` | `metadata.id` | reachable; needs a live parent and child | resolves in the get and findby response schemas; findby path needs `{kaasId}`, which are spec path parameters (settable once a parent exists), not excluded |
-| `KaasBackup` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `KaasBackup` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `Registry` | `metadata.id` | reachable; needs a live resource | resolves in the get and findby response schemas; its chain (tests/ga/chains/registry.yaml) needs a VPC, a Subnet and a SecurityGroup |
-| `Registry` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `Registry` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `DatabaseBackup` | `metadata.id` | reachable; needs a live resource | resolves in the get and findby response schemas; its chain builds a Dbaas first |
-| `DatabaseBackup` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `DatabaseBackup` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `Dbaas` | `metadata.id` | reachable; needs a live resource | resolves in the get and findby response schemas; billable chain resource; excluded as expensive (owner decision, 2026-11-14) |
-| `Dbaas` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `Dbaas` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `AlertRule` | `id` | declared and unserved: vendor 404 | resolves in the get and findby response schemas, and the path is declared in the OAS; the vendor answers 404 for the collection on every project (Arubacloud/api#24), a vendor question and not a declaration one |
-| `ElasticIp` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `ElasticIp` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `LoadBalancer` | `metadata.id` | reachable; needs a live resource | resolves in the get and findby response schemas; declares no create verb, so a CR can never create one; readable only if the account already holds one |
-| `LoadBalancer` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `LoadBalancer` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `SecurityGroup` | `metadata.id` | reachable; needs a live parent and child | resolves in the get and findby response schemas; findby path needs `{vpcId}`, which are spec path parameters (settable once a parent exists), not excluded |
-| `SecurityGroup` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `SecurityGroup` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `SecurityRule` | `metadata.id` | reachable; needs a live parent and child | resolves in the get and findby response schemas; findby path needs `{vpcId}`, `{securityGroupId}`, which are spec path parameters (settable once a parent exists), not excluded |
-| `SecurityRule` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `SecurityRule` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `Subnet` | `metadata.id` | reachable; needs a live parent and child | resolves in the get and findby response schemas; findby path needs `{vpcId}`, which are spec path parameters (settable once a parent exists), not excluded |
-| `Subnet` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `Subnet` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `Vpc` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `Vpc` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `VpcPeering` | `metadata.id` | reachable; needs a live parent and child | resolves in the get and findby response schemas; findby path needs `{vpcId}`, which are spec path parameters (settable once a parent exists), not excluded |
-| `VpcPeering` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `VpcPeering` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `VpcPeeringRoute` | `metadata.id` | reachable; needs a live parent and child | resolves in the get and findby response schemas; findby path needs `{vpcId}`, `{vpcPeeringId}`, which are spec path parameters (settable once a parent exists), not excluded |
-| `VpcPeeringRoute` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `VpcPeeringRoute` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `VpnRoute` | `metadata.id` | reachable; needs a live parent and child | resolves in the get and findby response schemas; findby path needs `{vpnTunnelId}`, which are spec path parameters (settable once a parent exists), not excluded |
-| `VpnRoute` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `VpnRoute` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `VpnTunnel` | `metadata.id` | reachable; needs a live resource | resolves in the get and findby response schemas; its chain (tests/ga/chains/vpn.yaml) needs a PSK secret |
-| `VpnTunnel` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `VpnTunnel` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `AiKey` | `metadata.id` | reachable; needs a live resource | resolves in the get and findby response schemas; declares no create verb, so a CR can never create one; readable only if the account already holds one |
-| `AiKey` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `AiKey` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `BackupPolicy` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `BackupPolicy` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `BackupPolicyAssignment` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `BackupPolicyAssignment` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `ScheduledJob` | `metadata.id` | reachable; needs a live resource | resolves in the get and findby response schemas; its chain (tests/ga/chains/job.yaml) needs a CloudServer |
-| `ScheduledJob` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `ScheduledJob` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `Key` | `keyId` | reachable; needs a live parent and child | resolves in the get and findby response schemas; findby path needs `{id}`, which are spec path parameters (settable once a parent exists), not excluded |
-| `Kmip` | `id` | reachable; needs a live parent and child | resolves in the get and findby response schemas; findby path needs `{id}`, which are spec path parameters (settable once a parent exists), not excluded |
-| `Kms` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `Backup` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `Backup` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `BlockStorage` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `BlockStorage` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `Image` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `Image` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `Restore` | `metadata.id` | reachable; needs a live parent and child | resolves in the get and findby response schemas; findby path needs `{backupId}`, which are spec path parameters (settable once a parent exists), not excluded |
-| `Restore` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `Restore` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `Snapshot` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
-| `Snapshot` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource |
+| Kind | Field path | Group | Declaration fact | Controller half (stub; NOT Aruba) |
+|---|---|---|---|---|
+| `Hpc` | `metadata.id` | declared and unserved: vendor 404 | resolves in the get and findby response schemas, and the path is declared in the OAS; the vendor answers 404 for the collection on every project (Arubacloud/api#24), a vendor question and not a declaration one | not exercised (vendor 404) |
+| `Hpc` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource; the collection also answers 404 (Arubacloud/api#24) | POPULATED (`failget` vs `ok`) |
+| `Hpc` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource; the collection also answers 404 (Arubacloud/api#24) | POPULATED (`failget` vs `ok`) |
+| `CloudServer` | `metadata.id` | reachable; needs a live resource | resolves in the get and findby response schemas; billable chain resource; excluded as expensive (owner decision, 2026-11-14) | POPULATED (`ok` vs `noid`) |
+| `CloudServer` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `CloudServer` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `KeyPair` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `KeyPair` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `Kaas` | `metadata.id` | reachable; needs a live resource | resolves in the get and findby response schemas; billable chain resource; excluded as expensive (owner decision, 2026-11-14) | POPULATED (`ok` vs `noid`) |
+| `Kaas` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `Kaas` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `KaasBackup` | `metadata.id` | reachable; needs a live parent and child | resolves in the get and findby response schemas; findby path needs `{kaasId}`, which are spec path parameters (settable once a parent exists), not excluded | not exercised (parent-scoped) |
+| `KaasBackup` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `KaasBackup` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `Registry` | `metadata.id` | reachable; needs a live resource | resolves in the get and findby response schemas; its chain (tests/ga/chains/registry.yaml) needs a VPC, a Subnet and a SecurityGroup | POPULATED (`ok` vs `noid`) |
+| `Registry` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `Registry` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `DatabaseBackup` | `metadata.id` | reachable; needs a live resource | resolves in the get and findby response schemas; its chain builds a Dbaas first | VOID (`ok` vs `noid`) |
+| `DatabaseBackup` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `DatabaseBackup` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `Dbaas` | `metadata.id` | reachable; needs a live resource | resolves in the get and findby response schemas; billable chain resource; excluded as expensive (owner decision, 2026-11-14) | POPULATED (`ok` vs `noid`) |
+| `Dbaas` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `Dbaas` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `AlertRule` | `id` | declared and unserved: vendor 404 | resolves in the get and findby response schemas, and the path is declared in the OAS; the vendor answers 404 for the collection on every project (Arubacloud/api#24), a vendor question and not a declaration one | not exercised (vendor 404) |
+| `ElasticIp` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `ElasticIp` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `LoadBalancer` | `metadata.id` | reachable; needs a live resource | resolves in the get and findby response schemas; declares no create verb, so a CR can never create one; readable only if the account already holds one | POPULATED (`ok` vs `noid`) |
+| `LoadBalancer` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `LoadBalancer` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `SecurityGroup` | `metadata.id` | reachable; needs a live parent and child | resolves in the get and findby response schemas; findby path needs `{vpcId}`, which are spec path parameters (settable once a parent exists), not excluded | not exercised (parent-scoped) |
+| `SecurityGroup` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `SecurityGroup` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `SecurityRule` | `metadata.id` | reachable; needs a live parent and child | resolves in the get and findby response schemas; findby path needs `{vpcId}`, `{securityGroupId}`, which are spec path parameters (settable once a parent exists), not excluded | not exercised (parent-scoped) |
+| `SecurityRule` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `SecurityRule` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `Subnet` | `metadata.id` | reachable; needs a live parent and child | resolves in the get and findby response schemas; findby path needs `{vpcId}`, which are spec path parameters (settable once a parent exists), not excluded | not exercised (parent-scoped) |
+| `Subnet` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `Subnet` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `Vpc` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `Vpc` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `VpcPeering` | `metadata.id` | reachable; needs a live parent and child | resolves in the get and findby response schemas; findby path needs `{vpcId}`, which are spec path parameters (settable once a parent exists), not excluded | not exercised (parent-scoped) |
+| `VpcPeering` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `VpcPeering` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `VpcPeeringRoute` | `metadata.id` | reachable; needs a live parent and child | resolves in the get and findby response schemas; findby path needs `{vpcId}`, `{vpcPeeringId}`, which are spec path parameters (settable once a parent exists), not excluded | not exercised (parent-scoped) |
+| `VpcPeeringRoute` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `VpcPeeringRoute` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `VpnRoute` | `metadata.id` | reachable; needs a live parent and child | resolves in the get and findby response schemas; findby path needs `{vpnTunnelId}`, which are spec path parameters (settable once a parent exists), not excluded | not exercised (parent-scoped) |
+| `VpnRoute` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `VpnRoute` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `VpnTunnel` | `metadata.id` | reachable; needs a live resource | resolves in the get and findby response schemas; its chain (tests/ga/chains/vpn.yaml) needs a PSK secret | POPULATED (`ok` vs `noid`) |
+| `VpnTunnel` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `VpnTunnel` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `AiKey` | `metadata.id` | reachable; needs a live resource | resolves in the get and findby response schemas; declares no create verb, so a CR can never create one; readable only if the account already holds one | POPULATED (`ok` vs `noid`) |
+| `AiKey` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `AiKey` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `BackupPolicy` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `BackupPolicy` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `BackupPolicyAssignment` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `BackupPolicyAssignment` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `ScheduledJob` | `metadata.id` | reachable; needs a live resource | resolves in the get and findby response schemas; its chain (tests/ga/chains/job.yaml) needs a CloudServer | POPULATED (`ok` vs `noid`) |
+| `ScheduledJob` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `ScheduledJob` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `Key` | `keyId` | reachable; needs a live parent and child | resolves in the get and findby response schemas; findby path needs `{id}`, which are spec path parameters (settable once a parent exists), not excluded | not exercised (parent-scoped) |
+| `Kmip` | `id` | reachable; needs a live parent and child | resolves in the get and findby response schemas; findby path needs `{id}`, which are spec path parameters (settable once a parent exists), not excluded | not exercised (parent-scoped) |
+| `Kms` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `Backup` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `Backup` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `BlockStorage` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `BlockStorage` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `Image` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `Image` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `Restore` | `metadata.id` | reachable; needs a live parent and child | resolves in the get and findby response schemas; findby path needs `{backupId}`, which are spec path parameters (settable once a parent exists), not excluded | not exercised (parent-scoped) |
+| `Restore` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `Restore` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `Snapshot` | `status.failureReason` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
+| `Snapshot` | `status.error` | reachable; failure-only | resolves in the get and findby response schemas; the vendor sends it only for a FAILED resource | POPULATED (`failget` vs `ok`) |
 
 <!-- END status-field-table -->
 

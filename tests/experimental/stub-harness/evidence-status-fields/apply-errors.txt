@@ -1,0 +1,2 @@
+kinds with no CRD: []
+exit 0
