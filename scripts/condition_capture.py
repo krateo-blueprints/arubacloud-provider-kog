@@ -121,6 +121,7 @@ def cond(obj, typ):
 
 
 def summarise_parent(obj):
+    # generation / observedGeneration are RECORDED, not judged: see summarise_child (#253 item 3).
     st = obj.get("status") or {}
     md = obj.get("metadata") or {}
     return {
@@ -141,7 +142,14 @@ def summarise_child(obj):
         "kind": obj.get("kind"), "name": md.get("name"),
         "ready": cond(obj, "Ready"), "synced": cond(obj, "Synced"),
         # #253: recorded beside the conditions so a verdict can be attributed to a spec offline.
-        # Only recorded here (a sampler); the VOID lives in the stub-harness readers.
+        # RECORDED, deliberately NOT a VOID (#253 item 3): this is a sampler of a time series whose
+        # subject is the TRANSIENT state. generation != observedGeneration is the normal reading of a
+        # row taken between a spec edit and its reconcile, and observedGeneration is withheld on every
+        # non-converged pass, which is exactly the window the flap analysis measures. A VOID here would
+        # fire on the rows this script exists to capture (a guard that cries wolf gets switched off).
+        # The judgement is made offline, per row, from these two fields; the stub-harness readers
+        # (harness.attribute_generation) judge a SAVED single verdict, where a mismatch is a VOID.
+        # Pinned by test_child_summary_records_both_generations: a (3, 2) row is recorded, not raised.
         "generation": md.get("generation"),
         "observedGeneration": (obj.get("status") or {}).get("observedGeneration"),
         "resourceVersion": md.get("resourceVersion"),

@@ -179,11 +179,13 @@ spec:
     print(f"saved {len(recs)} stub records; put={got_put} condition={got_cond}")
     # #253: the conditions above are only a verdict about a known spec if the generations agree. Evidence is
     # already saved; a mismatch VOIDs the reading, it does not discard the files.
-    try:
-        cr = json.loads(cr_txt)
-    except ValueError:
-        raise harness.Void("cr-live.json is not JSON: the conditions cannot be attributed to a generation")
-    print(harness.attribute_generation(cr, "images/prune-probe")[1])
+    print(attribute_saved_cr(out)[1])
+
+
+def attribute_saved_cr(out):
+    """Attribute the saved cr-live.json to a generation (#253): (state, line), or a VOID on a mismatch or on a
+    file that is empty / not JSON. Separate from run() so an offline arm can feed it a saved CR."""
+    return harness.attribute_saved(open(f"{out}/cr-live.json").read(), "images/prune-probe")
 
 
 def down():
@@ -196,6 +198,81 @@ def down():
     print("teardown verified: cluster and context are gone")
 
 
+# ------------------------------------------------------------------ self-test
+def self_test():
+    """Offline. The generation wiring of run() is exercised end to end against SAVED CRs (real ones from
+    evidence-v1110 plus one planted mismatch): run() is called with `sh` and the waits faked, so its last
+    step reads a fixture instead of a cluster. No kubectl, no cluster, no sleeping."""
+    import contextlib
+    import io
+    import shutil
+    import tempfile
+    fails = []
+
+    def arm(name, ok, detail=""):
+        print(f"  [{'ok' if ok else 'FAIL'}] {name}{': ' + detail if detail else ''}")
+        if not ok:
+            fails.append(name)
+    ev = os.path.join(HERE, "evidence-v1110", "1.8.3", "cr-live")
+    fixtures = {"equal": open(os.path.join(ev, "Image.json")).read(),            # generation 1, observed 1
+                "absent": open(os.path.join(ev, "Backup.json")).read()}          # generation 1, no stamp
+    cr = json.loads(fixtures["equal"])
+    arm("fixture sanity: the 'equal' CR really has generation == observedGeneration, the 'absent' one no stamp",
+        cr["metadata"]["generation"] == cr["status"]["observedGeneration"]
+        and "observedGeneration" not in json.loads(fixtures["absent"])["status"])
+    cr["status"]["observedGeneration"] = cr["metadata"]["generation"] + 1
+    fixtures["mismatch"] = json.dumps(cr)
+    fixtures["empty"] = ""
+
+    class R:
+        def __init__(self, stdout=""):
+            self.stdout, self.stderr, self.returncode = stdout, "", 0
+    g = globals()
+    saved = {k: g[k] for k in ("sh", "wait_until")}
+    saved_sleep = time.sleep
+
+    def drive_run(kind):
+        """run() with every kubectl/docker/kind call faked; `get images ... -o json` returns the fixture."""
+        def fake_sh(*a, inp=None, check=True, quiet=False):
+            return R(fixtures[kind] if a[-3:-1] == ("prune-probe", "-o") or "prune-probe" in a else "")
+        out = tempfile.mkdtemp(prefix="prune-image-selftest-")
+        g["sh"], g["wait_until"] = fake_sh, lambda fetch, pred, **kw: (fetch(), True)
+        time.sleep = lambda s: None
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+                try:
+                    run(os.path.join(HERE, "..", "..", ".."), out)
+                    return "returned", buf.getvalue(), out
+                except harness.Void:
+                    return "void", buf.getvalue(), out
+        finally:
+            g.update(saved)
+            time.sleep = saved_sleep
+    try:
+        res = {k: drive_run(k) for k in fixtures}
+        arm("run() ends by saving the CR it will attribute (cr-live.json holds the fixture)",
+            open(os.path.join(res["equal"][2], "cr-live.json")).read() == fixtures["equal"])
+        arm("equal generations -> run() returns and prints 'verified at generation'",
+            res["equal"][0] == "returned" and "verified at generation 1" in res["equal"][1])
+        arm("observedGeneration ABSENT -> run() returns (NOT a VOID) and prints 'NOT converged'",
+            res["absent"][0] == "returned" and "NOT converged" in res["absent"][1]
+            and "verified at" not in res["absent"][1])
+        arm("planted mismatch (generation 1, observed 2) -> run() VOIDs", res["mismatch"][0] == "void")
+        arm("... and the evidence was saved BEFORE the VOID (cr-live.json holds the mismatching CR)",
+            open(os.path.join(res["mismatch"][2], "cr-live.json")).read() == fixtures["mismatch"])
+        arm("an empty saved CR -> run() VOIDs (an empty file is not 'nothing to attribute')", res["empty"][0] == "void")
+        d = res["equal"][2]
+        arm("attribute_saved_cr reads the file run() wrote", attribute_saved_cr(d)[0] == harness.GEN_VERIFIED)
+        for v in res.values():
+            shutil.rmtree(v[2], ignore_errors=True)
+    finally:
+        g.update(saved)
+        time.sleep = saved_sleep
+    print(f"self-test: {'FAILED ' + str(fails) if fails else 'all arms ok'}")
+    return 1 if fails else 0
+
+
 if __name__ == "__main__":
     a = _ARGV
     if a[:1] == ["up"] and len(a) == 2:
@@ -204,5 +281,7 @@ if __name__ == "__main__":
         run(a[1], a[2])
     elif a == ["down"]:
         down()
+    elif a == ["--self-test"]:
+        sys.exit(self_test())
     else:
         sys.exit(__doc__)
