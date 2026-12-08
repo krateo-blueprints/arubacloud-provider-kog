@@ -70,7 +70,7 @@ FLOOR_ROW = re.compile(r"^\|\s*`ghcr\.io/krateo-platformops/([\w.-]+)`\s*\|\s*" 
 PROSE_FORMS = {
     "the-pin-is":      re.compile(r"\bthe pin is (?:now )?\W{0,3}" + V),
     "x-is-the-pin":    re.compile(V + r"\W{0,3} is the pin\b", re.I),
-    "we-pin":          re.compile(r"\bwe pin oasgen-provider " + V, re.I),
+    "we-pin":          re.compile(r"\bwe pin (?:oasgen-provider )?" + V, re.I),
     "pinned-at":       re.compile(r"\bpinned at \W{0,3}" + V),
     "current-pin":     re.compile(r"\bcurrent pin:\W{0,3}" + V, re.I),
     "env-default":     re.compile(r"\bOASGEN_VERSION:-" + V),
@@ -83,6 +83,18 @@ PROSE_FORMS = {
 # The one form that is unambiguous enough to apply inside a HISTORICAL doc: docs/release.md
 # says "the pin is **X**" in the present tense, and a stale one there is a live defect.
 HISTORICAL_DOC_FORMS = ("the-pin-is",)
+
+# Python files are scanned too: a stale present-tense claim in a script's report text or
+# docstring is as live as one in a doc (condition_capture.py printed "we pin 0.84.0" at 1.8.3
+# because .py was never walked). Only the PROSE assertion forms apply. Excluded on purpose:
+# env-default / sh-is-the-pin (shell syntax), component-row (markdown table), and current-pin
+# (the `# CURRENT PIN:` workflow comment, which validate.py and the stub harness already check
+# and whose regex self-tests carry literal old versions as fixtures).
+PY_FORMS = ("the-pin-is", "x-is-the-pin", "we-pin", "pinned-at", "upgrade-chart-to")
+# Files that hold old versions as TEST DATA for this guard. A named exemption, scanned for
+# nothing: unlike HISTORICAL_DOCS (which still checks the-pin-is) its fixtures include that
+# very form, and HISTORICAL_DOCS must stay in step with validate.py's md-only list.
+PY_FIXTURE_FILES = ("scripts/check_pins.py",)
 
 # Install snippets: `helm install|upgrade ... charts/oasgen-provider[-crds] ... --version X`.
 # The version sits on the chart line or within the next two (the same 3-line window
@@ -100,7 +112,7 @@ NODE_LIT = re.compile(r"kindest/node:v(\d+\.\d+\.\d+)")
 # declared VOID rather than clean. Lowering one is a deliberate act with a visible diff.
 MINIMUMS = {
     "live-md-files": 20, "sh-files": 4, "workflow-files": 5,
-    "oasgen-prose": 8, "node-image-literals": 3, "gke-minor": 1, "core-provider-prose": 1,
+    "oasgen-prose": 8, "py-files": 20, "node-image-literals": 3, "gke-minor": 1, "core-provider-prose": 1,
     "install-version-literal": 6, "shell-consumers": 4, "uses-refs": 10, "python-version": 3, "chart-placeholder": 3,
 }
 
@@ -189,7 +201,8 @@ def run(root="."):
     md_live = [f for f in md_all if f.replace(os.sep, "/") not in HISTORICAL_DOCS]
     md_hist = [f for f in md_all if f.replace(os.sep, "/") in HISTORICAL_DOCS]
     sh = _walk(root, (".sh",))
-    n["live-md-files"], n["sh-files"] = len(md_live), len(sh)
+    py = [f for f in _walk(root, (".py",)) if f.replace(os.sep, "/") not in PY_FIXTURE_FILES]
+    n["live-md-files"], n["sh-files"], n["py-files"] = len(md_live), len(sh), len(py)
 
     # --- prose assertions of the oasgen pin ------------------------------------------------
     for rel in md_live + sh:
@@ -206,6 +219,14 @@ def run(root="."):
                 if name == "sh-is-the-pin" and not rel.endswith(".sh"):
                     continue
                 for m in rx.finditer(line):
+                    n["oasgen-prose"] += 1
+                    if m.group(1) != a["oasgen"]:
+                        bad(rel, i, f"[{name}] says the oasgen-provider pin is {m.group(1)} but "
+                                    f"OASGEN_VERSION in .github/workflows/validate.yaml is {a['oasgen']}")
+    for rel in py:
+        for i, line in enumerate(_lines(root, rel), 1):
+            for name in PY_FORMS:
+                for m in PROSE_FORMS[name].finditer(line):
                     n["oasgen-prose"] += 1
                     if m.group(1) != a["oasgen"]:
                         bad(rel, i, f"[{name}] says the oasgen-provider pin is {m.group(1)} but "
@@ -377,7 +398,7 @@ def main_check(root):
 # self-test: every arm, against COPIES of the real tree (plants never touch the original)
 # ---------------------------------------------------------------------------------------
 def _clone(src, dst):
-    keep = [f for f in _walk(src, (".md", ".sh", ".yaml", ".yml", ".env"))]
+    keep = [f for f in _walk(src, (".md", ".sh", ".yaml", ".yml", ".env", ".py"))]
     for rel in keep:
         os.makedirs(os.path.dirname(os.path.join(dst, rel)) or dst, exist_ok=True)
         shutil.copy(os.path.join(src, rel), os.path.join(dst, rel))
@@ -481,6 +502,26 @@ def self_test(src):
             ("present-tense pin inside a HISTORICAL doc (release.md)", "docs/release.md",
              "the pin is **1.8.3**", "the pin is **0.83.1**", "docs/release.md:203:"),
         ]
+        # a stale present-tense claim in a .py file (the scope gap): bare `we pin X`, the
+        # long form, and the-pin-is must each fail naming file:line; historical phrasing must not
+        for label, text in [("bare `we pin X`", "we pin 0.84.0"),
+                            ("`We pin oasgen-provider X`", "We pin oasgen-provider 0.84.0"),
+                            ("`the pin is X`", "the pin is 0.84.0")]:
+            d = fresh("py")
+            _append(d, "scripts/condition_capture.py", "\n# " + text + "\n")
+            n_ = len(open(os.path.join(d, "scripts/condition_capture.py"), encoding="utf-8").read().splitlines())
+            expect("plant: .py " + label, EXIT_STALE, d, must=(f"scripts/condition_capture.py:{n_}:",))
+            shutil.rmtree(d)
+        d = fresh("py2")
+        _append(d, "scripts/condition_capture.py",
+                "\n# The pin was 0.84.0 until 2026-12-01; measured at the 0.84.0 pin.\n")
+        expect("history: past-tense/at-the-pin phrasing in a .py file does not trip", EXIT_OK, d)
+        shutil.rmtree(d)
+        d = fresh("py3")
+        _append(d, "scripts/check_pins.py", "\n# we pin 0.84.0\n")
+        expect("fixture: PY_FIXTURE_FILES (check_pins.py's own test data) is exempt", EXIT_OK, d)
+        shutil.rmtree(d)
+
         for label, rel, old, new, loc in plants:
             d = fresh("p")
             _edit(d, rel, old, new)

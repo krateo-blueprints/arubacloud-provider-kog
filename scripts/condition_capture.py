@@ -568,11 +568,13 @@ def filter_cdc_lines(lines, comp_names):
 def capture_events(kube, comps):
     """Read Kubernetes Events for each composition. THE LIST IS A LOWER BOUND.
 
-    Below oasgen-provider 1.4.0 (event_clamp.go is first present there) an Event whose note
-    exceeded the apiserver's 1024-byte limit was refused with "Server rejected event (will
-    not retry!)" and lost permanently; `kubectl get events` and `kubectl describe` never
-    show it. We pin 0.84.0, so the long notes, which are the ones on stuck or errored
-    resources, are exactly what is missing. A missing event is therefore NOT evidence that
+    An Event whose note exceeds the apiserver's 1024-byte limit (NoteLengthLimit) is
+    refused with "Server rejected event (will not retry!)" and lost permanently;
+    `kubectl get events` and `kubectl describe` never show it. The limit is applied only to
+    Events that carry EventTime, i.e. those written through client-go's events/v1 recorder,
+    which is what rest-dynamic-controller uses; a legacy core/v1 Event has no EventTime and
+    its message is not validated. It does not depend on the oasgen-provider pin. The long
+    notes, which are the ones on stuck or errored resources, are exactly what is missing. A missing event is therefore NOT evidence that
     nothing happened. No verdict reads this list; event_rejections() counts the rejections
     in the captured controller log so the hole is reported, not silent.
     """
@@ -1272,10 +1274,12 @@ def render(rec, rep):
                  "  count source: FLOOR, from composition-named lines only (record has no "
                  "event_rejection_lines); rejections naming only a child are not counted")
         o.append("  WARNING: THE EVENT LIST IS INCOMPLETE. Known limitation of the pin: "
-                 "below oasgen-provider 1.4.0 (we pin 0.84.0) an Event note over the "
-                 "apiserver's 1024 bytes is refused with 'Server rejected event (will not "
-                 "retry!)' and lost permanently, so the LONG notes (stuck/errored "
-                 "resources) are the ones missing. `kubectl describe` will not show them.")
+                 "an Event note over the apiserver's 1024 bytes is refused with 'Server "
+                 "rejected event (will not retry!)' and lost permanently. This applies to "
+                 "Events carrying EventTime (the events/v1 recorder rest-dynamic-controller "
+                 "uses) and is independent of the oasgen-provider pin, so the LONG notes "
+                 "(stuck/errored resources) are the ones missing. `kubectl describe` will "
+                 "not show them.")
         for sm in er["samples"]:
             o.append(f"    rejected: involvedObject={sm['involved_object'] or 'not in line'}"
                      f"{'' if sm['exact'] else ' (looser match)'}: {sm['line']}")
@@ -1303,8 +1307,9 @@ def render(rec, rep):
                      "record has no event_rejection_lines, so only log lines naming a "
                      "composition were scanned and the window is bounded by --since; this "
                      "does NOT show that zero occurred)")
-        o.append("  a thin event list is still not proof that nothing happened: below oasgen-provider "
-                 "1.4.0 (we pin 0.84.0) notes over 1024 bytes are dropped by the apiserver")
+        o.append("  a thin event list is still not proof that nothing happened: Event notes over "
+                 "1024 bytes (events carrying EventTime) are dropped by the apiserver, whatever "
+                 "the oasgen-provider pin")
     for key, c in (er.get("components") or {}).items():
         if not c["measured"]:
             o.append(f"  rejection coverage {key} ({c['needle']}): NOT MEASURED, no pod "

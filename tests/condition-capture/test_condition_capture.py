@@ -638,8 +638,9 @@ class CadenceReporting(unittest.TestCase):
 
 
 class EventRejections(unittest.TestCase):
-    """capture_events() cannot see Events the apiserver refused (note > 1024 bytes, below
-    oasgen-provider 1.4.0; we pin 0.84.0). The detector reads the captured controller log."""
+    """capture_events() cannot see Events the apiserver refused (note > 1024 bytes, on Events
+    carrying EventTime; independent of the oasgen-provider pin). The detector reads the
+    captured controller log."""
     REJ = ('2026-01-01T10:04:30Z E0101 event.go:368] "Server rejected event (will not '
            'retry!)" err="Event \\"x\\" is invalid: message: Too long: may not be more than '
            '1024 bytes" event="&Event{involvedObject:{Kind:Vpc Namespace:ns Name:chain-vpc '
@@ -657,7 +658,10 @@ class EventRejections(unittest.TestCase):
         self.assertIn("events REJECTED BY THE APISERVER: 1 (1 exact, 0 looser-match only)", o)
         self.assertIn("WARNING: THE EVENT LIST IS INCOMPLETE", o)
         self.assertIn("1024 bytes", o)
-        self.assertIn("1.4.0", o)
+        self.assertIn("EventTime", o)
+        self.assertIn("independent of the oasgen-provider pin", o)
+        self.assertNotIn("1.4.0", o)
+        self.assertNotIn("0.84.0", o)
         self.assertIn("involvedObject=chain-vpc", o)
 
     def test_zero_line_prints_and_says_seen_not_occurred(self):
