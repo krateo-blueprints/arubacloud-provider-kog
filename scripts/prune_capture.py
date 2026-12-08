@@ -1379,7 +1379,12 @@ def self_test():
                             "sha256:fb71f69625e6891f8c824b8361ca28680ed509e45f7ac6216324b574e00e323d",
                             "sha256:20d7e394ae404951391b438f85f667704b4663f8a0db7db08637808fc6acd725",
                             ("sha256:f49405b8577eeebf889fac9199252d2ffdc8bf51c4cac3fa905682da3ad00db9",
-                             "sha256:bfe2b50c57525d737d241999673af724d6c5eee897bc651ce737532f290bec7f"))}
+                             "sha256:bfe2b50c57525d737d241999673af724d6c5eee897bc651ce737532f290bec7f")),
+                 "1.13.0": ("sha256:9dd2ddd23dee5798d0fe0bca5fce8a1df4439f51cdac111c459a7ae9280eaaf7",
+                            "sha256:1d0d326575d442f2c932928d32d5d8fdb15405575fb4886658b03c27fb35c8ef",
+                            "sha256:6dcdfea9938447238051d36fc4cc0add8d2701dd708b2e9fd0e2d1166f447d20",
+                            ("sha256:0bc58adc4c5e88d40382ebd11f874ac50b80434d915cbfe9ce501fa1e9cf2fcc",
+                             "sha256:19430cbc678f7dee02252b403786d93d169a7d814cad13f92f091622ed2b96b4"))}
     # An independent second copy of what was pulled from the registry on 2026-12-07: a typo in the
     # data file fails here. A regression check for these versions, not a source of truth; a new
     # version is a data edit plus one entry here.
@@ -1410,9 +1415,9 @@ def self_test():
                     real[v]["platforms"].get("linux/arm64"), tuple(real[v]["attestations"]))
                 if v in real else None for v in want_real}
     ok = got_real == want_real
-    print(f"  [{'ok' if ok else 'FAIL'}] (y) recorded 1.8.3, 1.10.0, 1.11.0 and 1.12.0 digests equal the "
-          f"values pulled from the registry (1.8.3/1.10.0/1.11.0 on 2026-12-07, 1.12.0 on "
-          f"2026-12-08; 1.10.0's attestations: one party only)")
+    print(f"  [{'ok' if ok else 'FAIL'}] (y) recorded 1.8.3, 1.10.0, 1.11.0, 1.12.0 and 1.13.0 digests equal the "
+          f"values pulled from the registry (1.8.3/1.10.0/1.11.0 on 2026-12-07, 1.12.0 and "
+          f"1.13.0 on 2026-12-08; 1.10.0's attestations: one party only)")
     fails += [] if ok else ["recorded digests differ from the pulled values"]
 
     def loader_arm(label, body, want):

@@ -67,3 +67,11 @@ versions:
     attestations:
       - sha256:f49405b8577eeebf889fac9199252d2ffdc8bf51c4cac3fa905682da3ad00db9
       - sha256:bfe2b50c57525d737d241999673af724d6c5eee897bc651ce737532f290bec7f
+  "1.13.0":
+    index: sha256:9dd2ddd23dee5798d0fe0bca5fce8a1df4439f51cdac111c459a7ae9280eaaf7
+    platforms:
+      linux/amd64: sha256:1d0d326575d442f2c932928d32d5d8fdb15405575fb4886658b03c27fb35c8ef
+      linux/arm64: sha256:6dcdfea9938447238051d36fc4cc0add8d2701dd708b2e9fd0e2d1166f447d20
+    attestations:
+      - sha256:0bc58adc4c5e88d40382ebd11f874ac50b80434d915cbfe9ce501fa1e9cf2fcc
+      - sha256:19430cbc678f7dee02252b403786d93d169a7d814cad13f92f091622ed2b96b4
