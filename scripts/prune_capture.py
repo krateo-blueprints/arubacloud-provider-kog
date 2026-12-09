@@ -1428,7 +1428,7 @@ def self_test():
     print(f"  [{'ok' if ok else 'FAIL'}] (y) recorded 1.8.3, 1.10.0, 1.11.0, 1.12.0, 1.13.0, 1.14.0 and 1.15.0 digests equal the "
           f"values pulled from the registry (1.8.3/1.10.0/1.11.0 on 2026-12-07, 1.12.0 and "
           f"1.13.0 and 1.14.0 on 2026-12-08, 1.15.0 on 2026-12-09; 1.14.0 cross-checked by a second reader, "
-                 f"5 of 5 identical; 1.10.0's attestations and 1.15.0 remain one party only)")
+                 f"5 of 5 identical, and 1.15.0 likewise 5 of 5; 1.10.0's attestations remain one party only)")
     fails += [] if ok else ["recorded digests differ from the pulled values"]
 
     def loader_arm(label, body, want):
