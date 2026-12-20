@@ -240,7 +240,7 @@ on:
 
 jobs:
   release:
-    uses: krateo-platformops/.github/.github/workflows/release-oci.yaml@2be040f314ed41a61699a6af4b7cc3d401d8845a # 3.10.2
+    uses: krateo-platformops/.github/.github/workflows/release-oci.yaml@c27f2bb86daea48a51948cd166910502414b0bf9 # 3.10.7
     # REQUIRED, AND ITS ABSENCE IS A STARTUP FAILURE, NOT A PUSH FAILURE.
     #
     # A called workflow's permissions are CAPPED AT ITS CALLER'S -- which the header of
