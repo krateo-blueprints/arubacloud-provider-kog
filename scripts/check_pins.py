@@ -496,7 +496,7 @@ def self_test(src):
             ("action ref divergence in lint.yaml", ".github/workflows/lint.yaml",
              "actions/checkout@v7", "actions/checkout@v6", "lint.yaml:32:"),
             ("SHA labelled with another tag (security.yml)", ".github/workflows/security.yml",
-             "# 3.8.1", "# 3.8.0", "security.yml:38:"),
+             "# 3.10.7", "# 3.10.6", "security.yml:38:"),
             ("literal chart version", "chart/Chart.yaml",
              "version: CHART_VERSION\n", "version: 0.3.8\n", "chart/Chart.yaml:16:"),
             ("present-tense pin inside a HISTORICAL doc (release.md)", "docs/release.md",
