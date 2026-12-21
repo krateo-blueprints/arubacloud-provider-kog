@@ -59,7 +59,13 @@ CLUSTER="${CLUSTER:-aruba-pin}"
 # `kind` is the historical default and what every live verdict in docs/ was measured on.
 # `gke` exists because of Diego's 2026-11-12 directive to stop building kind clusters on the
 # shared laptop: seven at once took the load average to 148 and crashed the Docker VM, and
-# that crash is what left the evidence cluster exited for 27 hours. The provider is a switch
+# that crash is what left the evidence cluster exited for 27 hours. `existing` attaches to any
+# cluster you already have, on any infrastructure, and needs no cloud CLI:
+#
+#   CLUSTER_PROVIDER=existing KUBE_CONTEXT=<context> scripts/pin_verify.sh
+#
+# It never creates or deletes the cluster, and what the run installs there stays. The
+# context is read from TARGET_KUBECONFIG (default ~/.kube/config). The provider is a switch
 # over three operations -- exists / create / delete -- plus the context NAME, which is the
 # only thing the rest of this script ever refers to.
 CLUSTER_PROVIDER="${CLUSTER_PROVIDER:-kind}"
@@ -113,7 +119,15 @@ GKE_K8S_MINOR="${GKE_K8S_MINOR:-1.36}"
 case "$CLUSTER_PROVIDER" in
   kind) CTX="kind-${CLUSTER}" ;;
   gke)  CTX="gke_${GKE_PROJECT}_${GKE_ZONE}_${CLUSTER}" ;;
-  *)    printf 'error: CLUSTER_PROVIDER must be kind or gke, got %s\n' "$CLUSTER_PROVIDER" >&2
+  existing)
+        CTX="${KUBE_CONTEXT:-}"
+        # Named, never the current context: that one belongs to whichever session last set it.
+        [ -n "$CTX" ] || { echo 'error: CLUSTER_PROVIDER=existing needs KUBE_CONTEXT=<context>' >&2; exit 1; }
+        # cleanup deletes PIN_KUBECONFIG, so it must never be a file the caller owns.
+        [ -z "${PIN_KUBECONFIG:-}" ] || { echo 'error: with CLUSTER_PROVIDER=existing, set TARGET_KUBECONFIG, not PIN_KUBECONFIG' >&2; exit 1; }
+        # Names the private kubeconfig, so no character a context may carry but a path may not.
+        CLUSTER="$(printf '%s' "$CTX" | tr -c 'A-Za-z0-9._-' '-')" ;;
+  *)    printf 'error: CLUSTER_PROVIDER must be kind, gke or existing, got %s\n' "$CLUSTER_PROVIDER" >&2
         exit 1 ;;
 esac
 export CTX
@@ -309,6 +323,7 @@ die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 # explicitly (SRC_KUBECONFIG) instead, and nothing else can reach it.
 PIN_KUBECONFIG="${PIN_KUBECONFIG:-${TMPDIR:-/tmp}/${CLUSTER_PROVIDER}-${CLUSTER}.kubeconfig}"
 SRC_KUBECONFIG="${SRC_KUBECONFIG:-${HOME}/.kube/config}"
+TARGET_KUBECONFIG="${TARGET_KUBECONFIG:-${HOME}/.kube/config}"   # CLUSTER_PROVIDER=existing only
 export KUBECONFIG="${PIN_KUBECONFIG}"
 
 # ---------------------------------------------------------------- RETRACTION GATES
@@ -383,8 +398,9 @@ esac
 #
 # It is a WAIT, not a refusal, because "wait until it drops" is what was asked.
 #
-# Hard on the kind path and informational on gke, deliberately: a kind cluster IS the
-# local load, while a GKE run's local cost is one kubectl and a short credential read.
+# Hard when the cluster runs on this host and informational otherwise, deliberately: a local
+# cluster IS the load, while a remote run's local cost is one kubectl and a short credential
+# read. An `existing` context counts as local when its API server is on a loopback address.
 # Blocking remote work on local load would push every session back onto kind, which is
 # the thing the directive exists to stop.
 #
@@ -404,10 +420,21 @@ host_load1() {
     | LC_ALL=C awk '{gsub(/,/, ".", $1); print $1+0}'
 }
 
+cluster_is_local() {
+  case "$CLUSTER_PROVIDER" in
+    kind)     return 0 ;;
+    existing) case "$(kubectl config view --minify --context "$CTX" \
+                        -o jsonpath='{.clusters[0].cluster.server}' 2>/dev/null)" in
+                *://127.*|*://localhost*|*://0.0.0.0*|*://\[::1\]*|'') return 0 ;;
+              esac ;;
+  esac
+  return 1
+}
+
 wait_for_load() {
   local l waited=0
   l=$(host_load1)
-  if [ "$CLUSTER_PROVIDER" != "kind" ]; then
+  if ! cluster_is_local; then
     echo "    host 1-min load ${l} (gate ${MAX_LOAD}, not enforced: this run's compute is remote)"
     return 0
   fi
@@ -420,7 +447,7 @@ wait_for_load() {
     if [ "$waited" -ge "$LOAD_WAIT" ]; then
       die "host 1-min load is ${l}, still at or above ${MAX_LOAD} after ${waited}s.
   Diego's rule is to wait rather than pile on. Raise MAX_LOAD only if you know the load
-  is not from containers, or run with CLUSTER_PROVIDER=gke so the compute is remote."
+  is not from containers, or run with CLUSTER_PROVIDER=existing against a remote cluster."
     fi
     echo "    host 1-min load ${l} >= ${MAX_LOAD}; waiting (${waited}s of ${LOAD_WAIT}s)"
     sleep 30
@@ -433,7 +460,31 @@ cluster_exists() {
     kind) kind get clusters 2>/dev/null | grep -qx "$CLUSTER" ;;
     gke)  gcloud container clusters describe "$CLUSTER" --project "$GKE_PROJECT" \
             --zone "$GKE_ZONE" --format='value(name)' >/dev/null 2>&1 ;;
+    existing) kubectl --context "$CTX" get --raw /version >/dev/null 2>&1 ;;
   esac
+}
+
+# Copy the one named context into the private kubeconfig, so this run cannot reach, or write
+# to, anything else in the caller's file.
+existing_credentials() {
+  ( umask 077
+    kubectl --kubeconfig "$TARGET_KUBECONFIG" config view --raw --minify --flatten \
+      --context "$CTX" > "$PIN_KUBECONFIG" ) \
+    || die "no context ${CTX} in ${TARGET_KUBECONFIG}"
+}
+
+# This script installs its own pinned stack with `helm upgrade --install`, which on a cluster
+# that already runs Krateo would replace the versions there.
+refuse_existing_stack() {
+  local found
+  [ "${ALLOW_EXISTING_STACK:-0}" != "1" ] || return 0
+  found=$(kubectl --context "$CTX" get crd -o name) \
+    || die "could not list the CRDs in ${CTX}, so cannot tell whether it already runs a stack"
+  found=$(printf '%s\n' "$found" | grep -E '\.(ogen|core)\.krateo\.io$|\.external-secrets\.io$' | head -5)
+  [ -z "$found" ] || die "${CTX} already has Krateo or External Secrets installed:
+${found}
+  This run would replace those releases with its own pins. Use an empty cluster, or set
+  ALLOW_EXISTING_STACK=1 if this is a throwaway cluster from an earlier run."
 }
 
 gke_credentials() {
@@ -444,6 +495,9 @@ gke_credentials() {
 
 cluster_create() {
   case "$CLUSTER_PROVIDER" in
+    existing)
+      die "cannot reach ${CTX}. CLUSTER_PROVIDER=existing only attaches; it never creates a cluster."
+      ;;
     kind)
       kind create cluster --name "$CLUSTER" --image "$NODE_IMAGE" \
         --kubeconfig "$PIN_KUBECONFIG" || die "kind create failed"
@@ -558,7 +612,15 @@ cluster_delete() {
 }
 
 cleanup() {
-  if [ "$KEEP" = "0" ]; then
+  if [ "$CLUSTER_PROVIDER" = "existing" ]; then
+    printf '\n%s was not created by this script and is not deleted.\n' "$CTX"
+    printf 'Anything this run installed is still there.\n'
+    if [ "$KEEP" = "0" ]; then
+      rm -f "$PIN_KUBECONFIG"
+    else
+      printf 'its private kubeconfig: %s\n' "$PIN_KUBECONFIG"
+    fi
+  elif [ "$KEEP" = "0" ]; then
     say "deleting cluster ${CLUSTER}"
     cluster_delete
     rm -f "$PIN_KUBECONFIG"
@@ -647,14 +709,17 @@ else
     credential in the new cluster instead"
 fi
 
-if [ "$CLUSTER_PROVIDER" = "kind" ]; then
-  say "creating ${CLUSTER} on ${NODE_IMAGE}"
-else
-  say "creating ${CLUSTER} on GKE in ${GKE_PROJECT}"
-fi
+case "$CLUSTER_PROVIDER" in
+  kind)     say "creating ${CLUSTER} on ${NODE_IMAGE}" ;;
+  gke)      say "creating ${CLUSTER} on GKE in ${GKE_PROJECT}" ;;
+  existing) say "attaching to ${CTX}"; existing_credentials ;;
+esac
 wait_for_load
 if cluster_exists; then
   echo "    already exists, reusing"
+  if [ "$CLUSTER_PROVIDER" = "existing" ]; then
+    refuse_existing_stack
+  fi
   if [ "$CLUSTER_PROVIDER" = "gke" ]; then
     gke_credentials
   fi
@@ -887,7 +952,7 @@ fi
 HELM_SETS=()
 if [ -n "$PROVIDER_IMAGE" ] || [ -n "$RDC_IMAGE" ]; then
   [ "$CLUSTER_PROVIDER" = "kind" ] || die "PROVIDER_IMAGE/RDC_IMAGE need a node to side-load
-  into and GKE has none -- the image would have to go through a registry the cluster can
+  into and only kind has one -- the image would have to go through a registry the cluster can
   pull from. Refusing, rather than installing the RELEASED image and reporting the run as a
   local build. Use CLUSTER_PROVIDER=kind for local-image runs."
   say "loading locally built images into the kind node"
