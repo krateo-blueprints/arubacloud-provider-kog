@@ -16,10 +16,13 @@
 # owns cluster lifecycle, the SSD-quota guard, the isolated kubeconfig and the RestDefinition
 # scoping, and a second copy of that would rot. Run that first and keep the cluster:
 #
-#   CLUSTER_PROVIDER=gke SKIP_CHAIN=1 KEEP=1 \
+#   SKIP_CHAIN=1 KEEP=1 \
 #   CHAIN=tests/compositions/no-create-rollup/controllers.chain.yaml \
 #     ./scripts/pin_verify.sh
 #   PROJECT=<aruba project id> ./scripts/composition_rollup_probe.sh
+#
+# For a cluster you already have, on any infrastructure, pass the same two variables to both:
+# CLUSTER_PROVIDER=existing KUBE_CONTEXT=<context>, read from TARGET_KUBECONFIG.
 #
 # This script attaches to the cluster that left behind, and REFUSES rather than building
 # one, so a missing stack can never be reported as a composition failure.
@@ -83,14 +86,16 @@ note() { printf '    %s\n' "$*"; }
 
 # ---------------------------------------------------------------------------- inputs
 CLUSTER="${CLUSTER:-aruba-pin}"
-CLUSTER_PROVIDER="${CLUSTER_PROVIDER:-gke}"
-GKE_PROJECT="${GKE_PROJECT:-operations-dev-krateo-io}"
-GKE_ZONE="${GKE_ZONE:-europe-west3-a}"
+CLUSTER_PROVIDER="${CLUSTER_PROVIDER:-kind}"
 case "$CLUSTER_PROVIDER" in
   kind) CTX="kind-${CLUSTER}" ;;
-  gke)  CTX="gke_${GKE_PROJECT}_${GKE_ZONE}_${CLUSTER}" ;;
+  existing)
+        CTX="${KUBE_CONTEXT:-}"
+        [ -n "$CTX" ] || die "CLUSTER_PROVIDER=existing needs KUBE_CONTEXT=<context>"
+        [ -z "${PIN_KUBECONFIG:-}" ] || die "with CLUSTER_PROVIDER=existing, set TARGET_KUBECONFIG, not PIN_KUBECONFIG" ;;
   *)    die "unknown CLUSTER_PROVIDER=${CLUSTER_PROVIDER}" ;;
 esac
+TARGET_KUBECONFIG="${TARGET_KUBECONFIG:-${HOME}/.kube/config}"   # CLUSTER_PROVIDER=existing only
 # The SAME isolated kubeconfig pin_verify.sh writes. Exported, because a plain `kubectl`
 # here would otherwise read ~/.kube/config, which other sessions on this machine also
 # select clusters in -- the shared-kubeconfig hazard. Every call below also passes
@@ -119,6 +124,13 @@ HTTPD_IMAGE="${HTTPD_IMAGE:-nginx:1.27.3-alpine}"
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
+if [ "$CLUSTER_PROVIDER" = "existing" ]; then
+  # A private copy of the one named context. $WORK is mode 0700 and removed on exit.
+  PIN_KUBECONFIG="$WORK/target.kubeconfig"
+  export KUBECONFIG="$PIN_KUBECONFIG"
+  kubectl --kubeconfig "$TARGET_KUBECONFIG" config view --raw --minify --flatten \
+    --context "$CTX" > "$PIN_KUBECONFIG" || die "no context ${CTX} in ${TARGET_KUBECONFIG}"
+fi
 
 API="${ARUBA_API:-https://api.arubacloud.com}"
 # curl, not busybox wget, and PINNED. curl does not follow redirects unless asked, which
@@ -148,6 +160,18 @@ note "oasgen stack present, both child CRDs served"
 kubectl --context "$CTX" get secret -n "$TOKEN_SECRET_NS" "$TOKEN_SECRET_NAME" >/dev/null 2>&1 \
   || die "Secret ${TOKEN_SECRET_NS}/${TOKEN_SECRET_NAME} is absent. pin_verify.sh creates it
 through ESO; this script does not create credentials."
+
+# This script installs its own pinned core-provider with `helm upgrade --install`, which on a
+# cluster that already runs one would replace it.
+if [ "$CLUSTER_PROVIDER" = "existing" ] && [ "${ALLOW_EXISTING_STACK:-0}" != "1" ]; then
+  crds="$(kubectl --context "$CTX" get crd -o name)" \
+    || die "could not list the CRDs in ${CTX}, so cannot tell whether it already runs core-provider"
+  case "$crds" in
+    *compositiondefinitions.core.krateo.io*)
+      die "${CTX} already has core-provider. This run would replace it with ${CORE_PROVIDER_VERSION}.
+Set ALLOW_EXISTING_STACK=1 if this is a throwaway cluster from an earlier run." ;;
+  esac
+fi
 
 # ------------------------------------------------------------------- the project id
 # Every call runs INSIDE the cluster with the token injected from the Secret by the
@@ -643,4 +667,4 @@ fi
 kubectl --context "$CTX" delete compositiondefinition no-create-rollup -n "$NS" >/dev/null 2>&1 || true
 kubectl --context "$CTX" delete deploy/probe-chart svc/probe-chart configmap/probe-chart \
   -n "$NS" >/dev/null 2>&1 || true
-note "done. The cluster itself is pin_verify.sh's to delete."
+note "done. This script does not delete the cluster."

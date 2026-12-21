@@ -57,63 +57,29 @@ CLUSTER="${CLUSTER:-aruba-pin}"
 # WHICH KIND OF THROWAWAY CLUSTER.
 #
 # `kind` is the historical default and what every live verdict in docs/ was measured on.
-# `gke` exists because of Diego's 2026-11-12 directive to stop building kind clusters on the
-# shared laptop: seven at once took the load average to 148 and crashed the Docker VM, and
-# that crash is what left the evidence cluster exited for 27 hours. The provider is a switch
+# It runs on this host, so it waits for the load limit below: on 2026-11-12 seven kind
+# clusters at once took the load average to 148 and crashed the Docker VM. `existing`
+# attaches to any cluster you already have, on any infrastructure, and needs no cloud CLI:
+#
+#   CLUSTER_PROVIDER=existing KUBE_CONTEXT=<context> scripts/pin_verify.sh
+#
+# It never creates or deletes the cluster, and what the run installs there stays. The
+# context is read from TARGET_KUBECONFIG (default ~/.kube/config). The provider is a switch
 # over three operations -- exists / create / delete -- plus the context NAME, which is the
 # only thing the rest of this script ever refers to.
 CLUSTER_PROVIDER="${CLUSTER_PROVIDER:-kind}"
-GKE_PROJECT="${GKE_PROJECT:-operations-dev-krateo-io}"   # Diego's choice, 2026-11-12
-GKE_ZONE="${GKE_ZONE:-europe-west3-a}"
-GKE_MACHINE="${GKE_MACHINE:-e2-standard-4}"
-GKE_NODES="${GKE_NODES:-2}"
-GKE_DISK_GB="${GKE_DISK_GB:-100}"   # node BOOT disk; counts against the region's
-                                    # SSD_TOTAL_GB quota, and is PASSED TO THE CREATE.
-                                    # It was preflight-only until 2026-11-25: the quota
-                                    # arithmetic below used it and the create did not, so
-                                    # lowering it made the GUARD pass and left the ACTION
-                                    # asking for GKE's 100GB default. See the create.
-# The boot disk TYPE decides WHICH regional quota the disk spends. The LIMITS are durable
-# (europe-west3 in operations-dev-krateo-io):
-#   SSD_TOTAL_GB     limit  500   <- pd-balanced / pd-ssd / pd-extreme spend THIS
-#   DISKS_TOTAL_GB   limit 4096   <- pd-standard spends THIS
-# The HEADROOM is NOT durable: usage is shared with every other session's clusters and
-# moves by hundreds of GB in days. Two readings of the same project and region:
-#   2026-11-29   SSD usage 382 (headroom 118)   DISKS usage 440 (headroom 3656)
-#   2026-12-02   SSD usage 170 (headroom 330)   DISKS usage 640 (headroom 3456)
-# Do not reason from a remembered headroom, these included: the preflight reads it live,
-# which is the whole point of reading it rather than assuming it.
-# The create passed no --disk-type until now, so every cluster took GKE's pd-balanced
-# default and competed for the scarcer of the two ceilings while the larger one sat
-# largely unused. The default stays pd-balanced so an unset knob behaves exactly as
-# before. The preflight below selects the quota BY TYPE
-# (gke_disk_quota_metric): adding the flag without that would refuse a pd-standard
-# cluster for a ceiling it never touches -- the mirror image of the bug the --disk-size
-# fix above closed (a guard and an action that disagree about what is being asked for).
-GKE_DISK_TYPE="${GKE_DISK_TYPE:-pd-balanced}"
-
-# Map a GKE boot-disk type to the regional Compute quota metric it spends. pd-balanced,
-# pd-ssd and pd-extreme are SSD-backed and count against SSD_TOTAL_GB; pd-standard is
-# HDD-backed and counts against DISKS_TOTAL_GB. Anything else is refused rather than
-# guessed: a wrong guess reads the wrong headroom and the guard then admits or refuses
-# on a number that has nothing to do with the create.
-gke_disk_quota_metric() {
-  case "$1" in
-    pd-balanced|pd-ssd|pd-extreme) echo SSD_TOTAL_GB ;;
-    pd-standard)                   echo DISKS_TOTAL_GB ;;
-    *) return 1 ;;
-  esac
-}
-# The chart needs Kubernetes 1.36 (see NODE_IMAGE above). On GKE the patch is SELECTED at run
-# time rather than pinned: a pinned patch silently vanishes from GKE's available list as
-# versions roll, while accepting whatever GKE defaults to is how you get a 1.35 cluster and a
-# chart failure several minutes later that reads like a provider defect.
-GKE_K8S_MINOR="${GKE_K8S_MINOR:-1.36}"
 
 case "$CLUSTER_PROVIDER" in
   kind) CTX="kind-${CLUSTER}" ;;
-  gke)  CTX="gke_${GKE_PROJECT}_${GKE_ZONE}_${CLUSTER}" ;;
-  *)    printf 'error: CLUSTER_PROVIDER must be kind or gke, got %s\n' "$CLUSTER_PROVIDER" >&2
+  existing)
+        CTX="${KUBE_CONTEXT:-}"
+        # Named, never the current context: that one belongs to whichever session last set it.
+        [ -n "$CTX" ] || { echo 'error: CLUSTER_PROVIDER=existing needs KUBE_CONTEXT=<context>' >&2; exit 1; }
+        # cleanup deletes PIN_KUBECONFIG, so it must never be a file the caller owns.
+        [ -z "${PIN_KUBECONFIG:-}" ] || { echo 'error: with CLUSTER_PROVIDER=existing, set TARGET_KUBECONFIG, not PIN_KUBECONFIG' >&2; exit 1; }
+        # Names the private kubeconfig, so no character a context may carry but a path may not.
+        CLUSTER="$(printf '%s' "$CTX" | tr -c 'A-Za-z0-9._-' '-')" ;;
+  *)    printf 'error: CLUSTER_PROVIDER must be kind or existing, got %s\n' "$CLUSTER_PROVIDER" >&2
         exit 1 ;;
 esac
 export CTX
@@ -241,13 +207,9 @@ ARUBA_API="${ARUBA_API:-https://api.arubacloud.com}"
 # worse than not holding one. The exemption was granted on the condition that the cluster
 # never outlives the run. A kind default of keep contradicted that condition.
 #
-# On GKE the case is stronger: an idle cluster bills. Two e2-standard-4 nodes left up
-# overnight because someone read a result and moved on is a real cost, and the person who
-# forgets is the person who just got the answer they wanted.
-#
 # What is NOT lost: a kept cluster is still how you debug a failed run without rebuilding,
-# and KEEP=1 asks for exactly that, on kind or GKE. Passing KEEP explicitly wins either
-# way. Whoever passes KEEP=1 owns deleting the cluster afterwards.
+# and KEEP=1 asks for exactly that. Whoever passes KEEP=1 owns deleting the cluster
+# afterwards. An `existing` cluster is never deleted, whatever KEEP says.
 KEEP="${KEEP:-0}"
 
 say() { printf '\n=== %s ===\n' "$*"; }
@@ -309,6 +271,7 @@ die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 # explicitly (SRC_KUBECONFIG) instead, and nothing else can reach it.
 PIN_KUBECONFIG="${PIN_KUBECONFIG:-${TMPDIR:-/tmp}/${CLUSTER_PROVIDER}-${CLUSTER}.kubeconfig}"
 SRC_KUBECONFIG="${SRC_KUBECONFIG:-${HOME}/.kube/config}"
+TARGET_KUBECONFIG="${TARGET_KUBECONFIG:-${HOME}/.kube/config}"   # CLUSTER_PROVIDER=existing only
 export KUBECONFIG="${PIN_KUBECONFIG}"
 
 # ---------------------------------------------------------------- RETRACTION GATES
@@ -383,8 +346,9 @@ esac
 #
 # It is a WAIT, not a refusal, because "wait until it drops" is what was asked.
 #
-# Hard on the kind path and informational on gke, deliberately: a kind cluster IS the
-# local load, while a GKE run's local cost is one kubectl and a short credential read.
+# Hard when the cluster runs on this host and informational otherwise, deliberately: a local
+# cluster IS the load, while a remote run's local cost is one kubectl and a short credential
+# read. An `existing` context counts as local when its API server is on a loopback address.
 # Blocking remote work on local load would push every session back onto kind, which is
 # the thing the directive exists to stop.
 #
@@ -404,10 +368,21 @@ host_load1() {
     | LC_ALL=C awk '{gsub(/,/, ".", $1); print $1+0}'
 }
 
+cluster_is_local() {
+  case "$CLUSTER_PROVIDER" in
+    kind)     return 0 ;;
+    existing) case "$(kubectl config view --minify --context "$CTX" \
+                        -o jsonpath='{.clusters[0].cluster.server}' 2>/dev/null)" in
+                *://127.*|*://localhost*|*://0.0.0.0*|*://\[::1\]*|'') return 0 ;;
+              esac ;;
+  esac
+  return 1
+}
+
 wait_for_load() {
   local l waited=0
   l=$(host_load1)
-  if [ "$CLUSTER_PROVIDER" != "kind" ]; then
+  if ! cluster_is_local; then
     echo "    host 1-min load ${l} (gate ${MAX_LOAD}, not enforced: this run's compute is remote)"
     return 0
   fi
@@ -420,7 +395,7 @@ wait_for_load() {
     if [ "$waited" -ge "$LOAD_WAIT" ]; then
       die "host 1-min load is ${l}, still at or above ${MAX_LOAD} after ${waited}s.
   Diego's rule is to wait rather than pile on. Raise MAX_LOAD only if you know the load
-  is not from containers, or run with CLUSTER_PROVIDER=gke so the compute is remote."
+  is not from containers, or run with CLUSTER_PROVIDER=existing against a remote cluster."
     fi
     echo "    host 1-min load ${l} >= ${MAX_LOAD}; waiting (${waited}s of ${LOAD_WAIT}s)"
     sleep 30
@@ -431,120 +406,41 @@ wait_for_load() {
 cluster_exists() {
   case "$CLUSTER_PROVIDER" in
     kind) kind get clusters 2>/dev/null | grep -qx "$CLUSTER" ;;
-    gke)  gcloud container clusters describe "$CLUSTER" --project "$GKE_PROJECT" \
-            --zone "$GKE_ZONE" --format='value(name)' >/dev/null 2>&1 ;;
+    existing) kubectl --context "$CTX" get --raw /version >/dev/null 2>&1 ;;
   esac
 }
 
-gke_credentials() {
-  gcloud container clusters get-credentials "$CLUSTER" \
-    --project "$GKE_PROJECT" --zone "$GKE_ZONE" >/dev/null 2>&1 \
-    || die "gcloud container clusters get-credentials failed for ${CLUSTER}"
+# Copy the one named context into the private kubeconfig, so this run cannot reach, or write
+# to, anything else in the caller's file.
+existing_credentials() {
+  ( umask 077
+    kubectl --kubeconfig "$TARGET_KUBECONFIG" config view --raw --minify --flatten \
+      --context "$CTX" > "$PIN_KUBECONFIG" ) \
+    || die "no context ${CTX} in ${TARGET_KUBECONFIG}"
+}
+
+# This script installs its own pinned stack with `helm upgrade --install`, which on a cluster
+# that already runs Krateo would replace the versions there.
+refuse_existing_stack() {
+  local found
+  [ "${ALLOW_EXISTING_STACK:-0}" != "1" ] || return 0
+  found=$(kubectl --context "$CTX" get crd -o name) \
+    || die "could not list the CRDs in ${CTX}, so cannot tell whether it already runs a stack"
+  found=$(printf '%s\n' "$found" | grep -E '\.(ogen|core)\.krateo\.io$|\.external-secrets\.io$' | head -5)
+  [ -z "$found" ] || die "${CTX} already has Krateo or External Secrets installed:
+${found}
+  This run would replace those releases with its own pins. Use an empty cluster, or set
+  ALLOW_EXISTING_STACK=1 if this is a throwaway cluster from an earlier run."
 }
 
 cluster_create() {
   case "$CLUSTER_PROVIDER" in
+    existing)
+      die "cannot reach ${CTX}. CLUSTER_PROVIDER=existing only attaches; it never creates a cluster."
+      ;;
     kind)
       kind create cluster --name "$CLUSTER" --image "$NODE_IMAGE" \
         --kubeconfig "$PIN_KUBECONFIG" || die "kind create failed"
-      ;;
-    gke)
-      # TWO limits bind here, and only one of them is about clusters.
-      #
-      # (a) GKE caps clusters per ZONE (3 on this project), and the zone is shared with
-      #     every other session's throwaway clusters. Count first: the create otherwise
-      #     runs for ~2 minutes and then 403s with a message that reads like a permission
-      #     problem.
-      # (b) SSD_TOTAL_GB is a REGIONAL quota, and node boot disks count against it. On
-      #     2026-11-13 a create passed the cluster-count check and then failed with
-      #     `Quota 'SSD_TOTAL_GB' exceeded. Limit: 500.0 in region europe-west3` --
-      #     AFTER the control plane existed, leaving a cluster in ERROR state still
-      #     holding quota. Zone capacity said yes; the region said no.
-      local used
-      used=$(gcloud container clusters list --project "$GKE_PROJECT" \
-               --filter="location:${GKE_ZONE}" --format='value(name)' 2>/dev/null | grep -c . )
-      echo "    ${GKE_ZONE} currently holds ${used} cluster(s)"
-      if [ "${used:-0}" -ge 3 ]; then
-        echo "    zones with room in this project:" >&2
-        gcloud container clusters list --project "$GKE_PROJECT" \
-          --format='value(location)' 2>/dev/null | sort | uniq -c \
-          | awk '$1 < 3 {printf "      %s (%d used)\n", $2, $1}' >&2
-        die "${GKE_ZONE} is at the per-zone cluster limit (${used}/3) and the clusters there
-  belong to other sessions. Set GKE_ZONE to a zone with room, or delete one of yours."
-      fi
-      # (b) the regional disk quota, measured rather than assumed.
-      local region need have quota
-      region="${GKE_ZONE%-*}"
-      # The quota is chosen by disk type -- see GKE_DISK_TYPE at the top. Reading
-      # SSD_TOTAL_GB for a pd-standard cluster would refuse it for a limit it doesn't spend.
-      quota=$(gke_disk_quota_metric "$GKE_DISK_TYPE") \
-        || die "GKE_DISK_TYPE=${GKE_DISK_TYPE} is not one of pd-balanced, pd-ssd, pd-extreme,
-  pd-standard, so there is no way to know which regional quota it spends."
-      need=$(( GKE_NODES * GKE_DISK_GB ))
-      # `describe` has no --filter and its value() form emits every metric on ONE line
-      # joined by ';', so a per-row awk match can never fire -- the first version of this
-      # guard could not have refused anything. --flatten gives one row per quota.
-      have=$(gcloud compute regions describe "$region" --project "$GKE_PROJECT" \
-               --flatten='quotas[]' \
-               --format='csv[no-heading](quotas.metric,quotas.limit,quotas.usage)' 2>/dev/null \
-             | LC_ALL=C awk -F, -v q="$quota" '$1==q{printf "%d", $2-$3}')
-      if [ -z "$have" ]; then
-        echo "    could not read ${quota} for ${region}; proceeding, but a quota failure"
-        echo "    here will look like a cluster defect rather than a limit"
-      else
-        echo "    ${region} ${quota} headroom ${have}GB, this cluster needs ${need}GB (${GKE_DISK_TYPE})"
-        if [ "$have" -lt "$need" ]; then
-          die "regional ${quota} quota in ${region} has ${have}GB free and this cluster needs
-  ${need}GB (${GKE_NODES} nodes x ${GKE_DISK_GB}GB ${GKE_DISK_TYPE}). The per-zone cluster count was fine;
-  the REGION is full. Pick a zone in another region, lower GKE_NODES or GKE_DISK_GB, or
-  set GKE_DISK_TYPE=pd-standard to spend DISKS_TOTAL_GB instead, or
-  wait for another session to tear down. Failing before the create, because a create that
-  fails this way leaves a cluster in ERROR state still holding quota."
-        fi
-      fi
-
-      # Resolve the newest available patch of the REQUIRED minor, and refuse if it is gone
-      # rather than letting GKE pick.
-      local ver
-      ver=$(gcloud container get-server-config --zone "$GKE_ZONE" --project "$GKE_PROJECT" \
-              --format='value(validMasterVersions)' 2>/dev/null \
-            | tr ';' '\n' | grep "^${GKE_K8S_MINOR}\." | head -1)
-      [ -n "$ver" ] || die "GKE in ${GKE_ZONE} offers no ${GKE_K8S_MINOR}.x master version,
-  and the chart requires ${GKE_K8S_MINOR} (see NODE_IMAGE). Choose another zone, or raise
-  GKE_K8S_MINOR once the chart supports a newer one."
-      echo "    version ${ver}, ${GKE_NODES}x${GKE_MACHINE} in ${GKE_ZONE}, ${GKE_DISK_GB}GB ${GKE_DISK_TYPE} boot disk"
-      # --disk-size IS LOAD-BEARING AND WAS MISSING. GKE_DISK_GB fed the SSD quota
-      # preflight above and nothing else, so the preflight was computing a number the
-      # create did not honour: with GKE_DISK_GB=50 and GKE_NODES=2 the guard computed
-      # 100GB, compared it against 118GB of headroom, passed -- and the create then asked
-      # for GKE's DEFAULT 100GB per node, 200GB, and died inside the node pool with
-      # `Quota 'SSD_TOTAL_GB' exceeded. Limit: 500.0 in region europe-west3`.
-      #
-      # Worse than a guard that passes on an empty set, which is the other shape found
-      # today: this guard did its arithmetic correctly and was MIS-CALIBRATED, in the one
-      # direction that admits exactly what it exists to refuse. A variable named for a
-      # thing it does not set reads as configuration at every call site.
-      if ! gcloud container clusters create "$CLUSTER" \
-             --project "$GKE_PROJECT" --zone "$GKE_ZONE" \
-             --cluster-version "$ver" --num-nodes "$GKE_NODES" --machine-type "$GKE_MACHINE" \
-             --disk-size "$GKE_DISK_GB" --disk-type "$GKE_DISK_TYPE" \
-             --no-enable-autoupgrade --no-enable-autorepair \
-             --labels=owner=aruba-provider-kog,purpose=pin-verify; then
-        # A FAILED create still leaves a cluster object -- in ERROR state, holding its
-        # node quota. Measured 2026-11-13: an SSD-quota failure left aruba-pin-0640 at
-        # status=ERROR with 2 nodes, and because the run had KEEP=1 nothing removed it.
-        # Delete it here regardless of KEEP: a half-built cluster has no debugging value
-        # beyond the error text already printed above, and leaving it starves the next
-        # run of the same quota.
-        if cluster_exists; then
-          echo "    create failed and a cluster object exists; deleting it regardless of KEEP=${KEEP}"
-          cluster_delete
-        fi
-        die "gcloud container clusters create failed"
-      fi
-      # get-credentials writes to $KUBECONFIG, which is the ISOLATED file -- so the GKE
-      # context lands in the same private file kind used, and ~/.kube/config is never touched.
-      gke_credentials
       ;;
   esac
 }
@@ -552,13 +448,19 @@ cluster_create() {
 cluster_delete() {
   case "$CLUSTER_PROVIDER" in
     kind) kind delete cluster --name "$CLUSTER" --kubeconfig "$PIN_KUBECONFIG" >/dev/null 2>&1 ;;
-    gke)  gcloud container clusters delete "$CLUSTER" --project "$GKE_PROJECT" \
-            --zone "$GKE_ZONE" --quiet >/dev/null 2>&1 ;;
   esac
 }
 
 cleanup() {
-  if [ "$KEEP" = "0" ]; then
+  if [ "$CLUSTER_PROVIDER" = "existing" ]; then
+    printf '\n%s was not created by this script and is not deleted.\n' "$CTX"
+    printf 'Anything this run installed is still there.\n'
+    if [ "$KEEP" = "0" ]; then
+      rm -f "$PIN_KUBECONFIG"
+    else
+      printf 'its private kubeconfig: %s\n' "$PIN_KUBECONFIG"
+    fi
+  elif [ "$KEEP" = "0" ]; then
     say "deleting cluster ${CLUSTER}"
     cluster_delete
     rm -f "$PIN_KUBECONFIG"
@@ -568,8 +470,8 @@ cleanup() {
     printf 'reach it with: KUBECONFIG=%s kubectl --context %s get nodes\n' \
            "$PIN_KUBECONFIG" "$CTX"
   else
-    # KEEP=1 but there is nothing to keep. Saying "left up" here sent the first GKE run's
-    # reader looking for a cluster whose create had 403'd four lines earlier.
+    # KEEP=1 but there is nothing to keep. Saying "left up" here once sent a reader
+    # looking for a cluster whose create had failed four lines earlier.
     printf '\ncluster %s does NOT exist -- nothing was left up\n' "$CLUSTER"
   fi
 }
@@ -578,7 +480,6 @@ trap cleanup EXIT
 REQUIRED_BINS=(helm kubectl python3)
 case "$CLUSTER_PROVIDER" in
   kind) REQUIRED_BINS+=(kind) ;;
-  gke)  REQUIRED_BINS+=(gcloud) ;;
 esac
 for bin in "${REQUIRED_BINS[@]}"; do
   command -v "$bin" >/dev/null || die "$bin is not on PATH"
@@ -588,7 +489,7 @@ done
 #
 # ga_chain.py refuses a chain whose `vars` declare an empty value that the environment does
 # not supply -- that is how a secret reaches a run without being committed. But it refuses
-# at chain time, which on this script's path is AFTER a GKE cluster exists, the oasgen stack
+# at chain time, which on this script's path is AFTER a cluster exists, the oasgen stack
 # is installed and the credential has been copied. Measured 2026-11-18: a reconcile run at
 # 0.83.1 built the cluster, installed the stack, asserted the auth CRDs, and only then died
 # on an unset PROJECT -- spending a cluster, and a window a colleague had granted for the
@@ -614,7 +515,7 @@ print(" ".join(k for k, v in variables.items() if v in (None, "")))
     ${missing_vars}
     Export each as <NAME> or GA_<NAME> and re-run. Refusing BEFORE creating a cluster,
     because ga_chain.py would refuse after one exists -- which is how a run once spent a
-    GKE cluster and a credential window on an unset PROJECT."
+    cluster and a credential window on an unset PROJECT."
   fi
 fi
 # Distinguish "the credential is absent" from "the source cluster did not answer".
@@ -647,16 +548,15 @@ else
     credential in the new cluster instead"
 fi
 
-if [ "$CLUSTER_PROVIDER" = "kind" ]; then
-  say "creating ${CLUSTER} on ${NODE_IMAGE}"
-else
-  say "creating ${CLUSTER} on GKE in ${GKE_PROJECT}"
-fi
+case "$CLUSTER_PROVIDER" in
+  kind)     say "creating ${CLUSTER} on ${NODE_IMAGE}" ;;
+  existing) say "attaching to ${CTX}"; existing_credentials ;;
+esac
 wait_for_load
 if cluster_exists; then
   echo "    already exists, reusing"
-  if [ "$CLUSTER_PROVIDER" = "gke" ]; then
-    gke_credentials
+  if [ "$CLUSTER_PROVIDER" = "existing" ]; then
+    refuse_existing_stack
   fi
 else
   cluster_create
@@ -887,7 +787,7 @@ fi
 HELM_SETS=()
 if [ -n "$PROVIDER_IMAGE" ] || [ -n "$RDC_IMAGE" ]; then
   [ "$CLUSTER_PROVIDER" = "kind" ] || die "PROVIDER_IMAGE/RDC_IMAGE need a node to side-load
-  into and GKE has none -- the image would have to go through a registry the cluster can
+  into and only kind has one -- the image would have to go through a registry the cluster can
   pull from. Refusing, rather than installing the RELEASED image and reporting the run as a
   local build. Use CLUSTER_PROVIDER=kind for local-image runs."
   say "loading locally built images into the kind node"

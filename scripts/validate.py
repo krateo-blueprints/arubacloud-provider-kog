@@ -10,6 +10,7 @@
 Exits non-zero if anything fails.
 """
 import ast
+import copy
 import glob
 import hashlib
 import json
@@ -337,7 +338,7 @@ def verify_pin_restatements(errors):
 
     verify_pin_sources_agree/verify_documented_pin above cover the OASGEN pin in the workflow,
     pin_verify.sh and the `--version` install lines. This runs the rest -- prose assertions,
-    the kind node image, the GKE minor, shell defaults, workflow `uses:`/python refs, chart
+    the kind node image, shell defaults, workflow `uses:`/python refs, chart
     placeholders -- and treats a VOID (the instrument could not see its target) as an ERROR,
     never as clean. Hooked here because validate.py is already a CI step; the standalone
     script has its own --self-test.
@@ -2366,6 +2367,49 @@ def validate_composition_generated(errors):
 # needs to know is "is what must be there, there".
 SHIPPED_CHARTS = ("chart", "config-chart")
 
+# Values `chart` must never default: the region billable resources land in, and a network
+# range that can overlap one the user already has.
+NO_DEFAULT_VALUES = (("location",), ("subnet", "cidr"))
+
+
+def _check_no_defaults(helm, work, ci_values, errors):
+    """Each NO_DEFAULT_VALUES path, left unset on its own, must be refused by the schema.
+
+    One path at a time: with both unset, one refusal would hide the other going missing.
+    """
+    with open(os.path.join(work, "values.yaml")) as fh:
+        defaults = yaml.safe_load(fh) or {}
+    given = {}
+    for f in ci_values:
+        with open(f) as fh:
+            given.update(yaml.safe_load(fh) or {})
+    for path in NO_DEFAULT_VALUES:
+        dotted = ".".join(path)
+        node = defaults
+        for seg in path:
+            node = (node or {}).get(seg)
+        if node:
+            errors.append(f"chart/values.yaml defaults `{dotted}` to {node!r}; it must have no default")
+            continue
+        values = copy.deepcopy(given)
+        parent = values
+        for seg in path[:-1]:
+            parent = parent.get(seg) or {}
+        if path[-1] not in parent:
+            errors.append(f"chart/ci/*-values.yaml does not set `{dotted}`, which has no default, "
+                          "so CI and the release image gate cannot render the chart")
+            continue
+        del parent[path[-1]]
+        partial = os.path.join(os.path.dirname(work), "without-" + dotted + ".yaml")
+        with open(partial, "w") as fh:
+            yaml.safe_dump(values, fh)
+        r = subprocess.run([helm, "template", "validate", work, "-f", partial],
+                           capture_output=True, text=True)
+        # rc alone is not enough: any other render error would also be non-zero.
+        if r.returncode == 0 or path[-1] not in r.stderr:
+            errors.append(f"chart renders with `{dotted}` unset, or fails without naming it "
+                          f"(rc={r.returncode}): {r.stderr.strip()[:400]}")
+
 
 def validate_charts(errors):
     """helm lint + helm template each shipped chart; render must be valid YAML."""
@@ -2415,11 +2459,18 @@ def validate_charts(errors):
             txt = open(cf).read()
             open(cf, "w").write(txt.replace("CHART_VERSION", "0.0.0").replace("SOURCE_REF", "0.0.0"))
 
-            lint = subprocess.run([helm, "lint", work], capture_output=True, text=True)
+            # The chart has no default region or CIDR, so it is rendered with the values it
+            # ships for CI -- the same files the release path's image gate passes.
+            ci_values = sorted(glob.glob(os.path.join(work, "ci", "*-values.yaml")))
+            vals = [a for f in ci_values for a in ("-f", f)]
+            if d == "chart":
+                _check_no_defaults(helm, work, ci_values, errors)
+
+            lint = subprocess.run([helm, "lint", work, *vals], capture_output=True, text=True)
             if lint.returncode != 0:
                 errors.append(f"helm lint failed for {d}:\n{lint.stdout}{lint.stderr}")
                 continue
-            tmpl = subprocess.run([helm, "template", "validate", work], capture_output=True, text=True)
+            tmpl = subprocess.run([helm, "template", "validate", work, *vals], capture_output=True, text=True)
             if tmpl.returncode != 0:
                 errors.append(f"helm template failed for {d}:\n{tmpl.stderr}")
                 continue

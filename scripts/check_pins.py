@@ -11,8 +11,7 @@ Order of preference, and where each pin landed:
                     chart/ carries the CHART_VERSION placeholder; this script fails on a literal.
   2. DERIVE         the authorities are read from where CI reads them: OASGEN_VERSION and
                     KIND_NODE_IMAGE from the `env:` block of .github/workflows/validate.yaml,
-                    CORE_PROVIDER_VERSION from scripts/composition_rollup_probe.sh. The GKE
-                    minor is DERIVED to equal the node image's minor.
+                    CORE_PROVIDER_VERSION from scripts/composition_rollup_probe.sh.
   3. CHECK          what cannot be collapsed (prose, shell defaults that must stay runnable
                     standalone, `uses:` refs across workflows) is compared to the authority,
                     and the finding names FILE:LINE.
@@ -112,7 +111,7 @@ NODE_LIT = re.compile(r"kindest/node:v(\d+\.\d+\.\d+)")
 # declared VOID rather than clean. Lowering one is a deliberate act with a visible diff.
 MINIMUMS = {
     "live-md-files": 20, "sh-files": 4, "workflow-files": 5,
-    "oasgen-prose": 8, "py-files": 20, "node-image-literals": 3, "gke-minor": 1, "core-provider-prose": 1,
+    "oasgen-prose": 8, "py-files": 20, "node-image-literals": 3, "core-provider-prose": 1,
     "install-version-literal": 6, "shell-consumers": 4, "uses-refs": 10, "python-version": 3, "chart-placeholder": 3,
 }
 
@@ -170,7 +169,6 @@ def authorities(root):
     m = _unique(root, ".github/workflows/validate.yaml",
                 r"^\s*KIND_NODE_IMAGE:\s*kindest/node:v(\d+)\.(\d+)\.(\d+)\s*$", "KIND_NODE_IMAGE")
     a["node"] = "%s.%s.%s" % m.groups()
-    a["node_minor"] = "%s.%s" % m.groups()[:2]
     env = {}
     for line in _read(root, "scripts/pins.env").splitlines():
         km = re.match(r"^([A-Z_]+)=(\S+)$", line)
@@ -280,15 +278,6 @@ def run(root="."):
                 if m.group(1) != a["node"]:
                     bad(rel, i, f"kindest/node:v{m.group(1)} but KIND_NODE_IMAGE in "
                                 f".github/workflows/validate.yaml is v{a['node']}")
-
-    # --- GKE minor derived from the node image --------------------------------------------
-    pv = "scripts/pin_verify.sh"
-    gm = _unique(root, pv, r'^GKE_K8S_MINOR="\$\{GKE_K8S_MINOR:-(\d+\.\d+)\}"', "GKE_K8S_MINOR default")
-    n["gke-minor"] += 1
-    if gm.group(1) != a["node_minor"]:
-        ln = _read(root, pv)[:gm.start()].count("\n") + 1
-        bad(pv, ln, f"GKE_K8S_MINOR defaults to {gm.group(1)} but the CI node image is "
-                    f"v{a['node']} (minor {a['node_minor']}); both exist to sit at the chart's floor")
 
     # --- core-provider pin prose -----------------------------------------------------------
     for rel in md_live:
@@ -479,8 +468,6 @@ def self_test(src):
              'NODE_IMAGE:-kindest/node:v1.36.4}', 'NODE_IMAGE:-kindest/node:v1.36.3}', "scripts/pin_verify.sh:52:"),
             ("shell NODE_IMAGE default (snowplow rig)", "tests/experimental/snowplow-911/snowplow_rig.sh",
              'kindest/node:v1.36.4}', 'kindest/node:v1.36.3}', "snowplow_rig.sh:18:"),
-            ("GKE_K8S_MINOR vs node image", "scripts/pin_verify.sh",
-             'GKE_K8S_MINOR:-1.36}', 'GKE_K8S_MINOR:-1.35}', "scripts/pin_verify.sh:"),
             ("shell comment `X is the PIN`", "scripts/pin_verify.sh",
              "# 1.8.3 is the PIN", "# 0.83.1 is the PIN", "scripts/pin_verify.sh:22:"),
             ("snowplow literal re-declared in the rig", "tests/experimental/snowplow-911/snowplow_rig.sh",
@@ -493,10 +480,6 @@ def self_test(src):
              "`scripts/composition_rollup_probe.sh` pins 2.13.113", "docs/safe-observation.md:118:"),
             ("python-version in oas-drift.yaml", ".github/workflows/oas-drift.yaml",
              'python-version: "3.12"', 'python-version: "3.11"', "oas-drift.yaml:29:"),
-            ("action ref divergence in lint.yaml", ".github/workflows/lint.yaml",
-             "actions/checkout@v7", "actions/checkout@v6", "lint.yaml:32:"),
-            ("SHA labelled with another tag (security.yml)", ".github/workflows/security.yml",
-             "# 3.10.7", "# 3.10.6", "security.yml:38:"),
             ("literal chart version", "chart/Chart.yaml",
              "version: CHART_VERSION\n", "version: 0.3.8\n", "chart/Chart.yaml:16:"),
             ("present-tense pin inside a HISTORICAL doc (release.md)", "docs/release.md",
@@ -520,6 +503,35 @@ def self_test(src):
         d = fresh("py3")
         _append(d, "scripts/check_pins.py", "\n# we pin 0.84.0\n")
         expect("fixture: PY_FIXTURE_FILES (check_pins.py's own test data) is exempt", EXIT_OK, d)
+        shutil.rmtree(d)
+
+        # Dependabot rewrites these two refs, so they are read from the file, never written
+        # here: a literal broke this self-test on every bump (#267/#268, #270/#273).
+        def site(rel, rx):
+            hits = [(i, mm) for i, line in enumerate(_lines(base, rel), 1)
+                    for mm in [re.search(rx, line)] if mm]
+            if not hits:
+                raise RuntimeError(f"self-test plant site not found: {rel}: {rx!r}")
+            return hits[0]
+
+        rel = ".github/workflows/lint.yaml"
+        ln, mm = site(rel, r"actions/checkout@\S+")
+        d = fresh("ref")
+        _edit(d, rel, mm.group(0), "actions/checkout@v0")
+        expect("plant: action ref divergence in lint.yaml", EXIT_STALE, d, must=(f"lint.yaml:{ln}:",))
+        shutil.rmtree(d)
+
+        # The finding is a DISAGREEMENT, so it needs a second line with the same SHA. The plant
+        # adds its own: whether another workflow shares this SHA changes with every bump.
+        rel = ".github/workflows/security.yml"
+        ln, mm = site(rel, r"@([0-9a-f]{40}) # (\S+)")
+        partner = f"jobs:\n  p:\n    uses: self/test/.github/workflows/partner.yaml{mm.group(0)}\n"
+        d = fresh("sha")
+        _append(d, ".github/workflows/zz-partner.yaml", partner)
+        expect("control: the same SHA with the same tag in a second workflow passes", EXIT_OK, d)
+        _edit(d, rel, mm.group(0), f"@{mm.group(1)} # 0.0.0")
+        expect("plant: SHA labelled with another tag (security.yml)", EXIT_STALE, d,
+               must=(f"security.yml:{ln}: {mm.group(1)[:12]} is labelled `# 0.0.0`",))
         shutil.rmtree(d)
 
         for label, rel, old, new, loc in plants:

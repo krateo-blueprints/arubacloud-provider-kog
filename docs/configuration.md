@@ -106,12 +106,11 @@ typed by `values.schema.json`):
 |-------|----------|---------|---------|
 | `namespace` | — | `default` | target namespace for the generated CRs |
 | `projectId` | **yes** | `REPLACE_PROJECT_ID` | Aruba project id the environment lives in |
-| `location` | **yes** | `ITBG-Bergamo` | Aruba location/region value |
+| `location` | **yes** | none | Aruba location/region value, e.g. `ITBG-Bergamo`; an install that leaves it unset is rejected |
 | `apiVersion` | — | `"1.0"` | Aruba API version for the query config |
 | `name` | **yes** | `demo` | name prefix applied to every generated resource |
 | `tokenSecret.{name,namespace,key}` | **yes** | `arubacloud-token`/`default`/`token` | reference to the auth Secret |
-| `vpc.cidr` | — | `10.0.0.0/16` | VPC network address |
-| `subnet.cidr` | — | `10.0.1.0/24` | subnet network address |
+| `subnet.cidr` | **yes** | none | subnet network address, e.g. `10.0.1.0/24`; an install that leaves it unset is rejected |
 | `subnet.type` | — | `Advanced` | one of `Basic`, `Advanced` |
 | `securityGroup` | — | `{}` | security group settings (open object) |
 | `cloudServer.flavorName` | — | `A1` | server flavor |
