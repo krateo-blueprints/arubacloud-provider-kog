@@ -452,38 +452,44 @@ def self_test(src):
         if not all(x in wf for x in ("0.23.0  #109", "0.25.0  #146", "0.28.0  #178")):
             fails.append("validate.yaml floor history not found in the clone")
 
+        def at(rel, old):
+            """`file:line:` of the first `old`. Found, never written down: an edit that moves
+            the line must not break the plant."""
+            text = open(os.path.join(base, rel), encoding="utf-8").read()
+            return f"{rel}:{text.partition(old)[0].count(chr(10)) + 1}:"
+
         # 2. plants: each on a real inventory site; each must fail naming file:line
         plants = [
             ("prose component-row (docs/usage.md)", "docs/usage.md",
              "| `ghcr.io/krateo-platformops/rest-dynamic-controller` | **1.17.0** |",
-             "| `ghcr.io/krateo-platformops/rest-dynamic-controller` | **0.83.1** |", "docs/usage.md:22:"),
+             "| `ghcr.io/krateo-platformops/rest-dynamic-controller` | **0.83.1** |"),
             ("README rdc row (lockstep) stale", "README.md",
              "| `ghcr.io/krateo-platformops/rest-dynamic-controller` | **1.17.0** |",
-             "| `ghcr.io/krateo-platformops/rest-dynamic-controller` | **0.52.0** |", "README.md:72:"),
+             "| `ghcr.io/krateo-platformops/rest-dynamic-controller` | **0.52.0** |"),
             ("prose `We pin` (getting-started)", "docs/getting-started.md",
-             "We pin oasgen-provider 1.17.0", "We pin oasgen-provider 0.83.1", "docs/getting-started.md:40:"),
+             "We pin oasgen-provider 1.17.0", "We pin oasgen-provider 0.83.1"),
             ("prose node image (getting-started)", "docs/getting-started.md",
-             "`kindest/node:v1.36.4`", "`kindest/node:v1.36.3`", "docs/getting-started.md:42:"),
+             "`kindest/node:v1.36.4`", "`kindest/node:v1.36.3`"),
             ("shell NODE_IMAGE default (pin_verify.sh)", "scripts/pin_verify.sh",
-             'NODE_IMAGE:-kindest/node:v1.36.4}', 'NODE_IMAGE:-kindest/node:v1.36.3}', "scripts/pin_verify.sh:52:"),
+             'NODE_IMAGE:-kindest/node:v1.36.4}', 'NODE_IMAGE:-kindest/node:v1.36.3}'),
             ("shell NODE_IMAGE default (snowplow rig)", "tests/experimental/snowplow-911/snowplow_rig.sh",
-             'kindest/node:v1.36.4}', 'kindest/node:v1.36.3}', "snowplow_rig.sh:18:"),
+             'kindest/node:v1.36.4}', 'kindest/node:v1.36.3}'),
             ("shell comment `X is the PIN`", "scripts/pin_verify.sh",
-             "# 1.17.0 is the PIN", "# 0.83.1 is the PIN", "scripts/pin_verify.sh:22:"),
+             "# 1.17.0 is the PIN", "# 0.83.1 is the PIN"),
             ("snowplow literal re-declared in the rig", "tests/experimental/snowplow-911/snowplow_rig.sh",
              'SNOWPLOW_VERSION="${SNOWPLOW_VERSION:-$SNOWPLOW_VERSION_DEFAULT}"',
-             'SNOWPLOW_VERSION="${SNOWPLOW_VERSION:-1.12.57}"', "snowplow_rig.sh:"),
+             'SNOWPLOW_VERSION="${SNOWPLOW_VERSION:-1.12.57}"'),
             ("curl image re-declared in call_probe", "tests/experimental/snowplow-911/call_probe.sh",
-             "image: ${CURL_IMAGE}", "image: curlimages/curl:8.11.1", "call_probe.sh:"),
+             "image: ${CURL_IMAGE}", "image: curlimages/curl:8.11.1"),
             ("core-provider prose (safe-observation)", "docs/safe-observation.md",
              "`scripts/composition_rollup_probe.sh` pins 2.13.114",
-             "`scripts/composition_rollup_probe.sh` pins 2.13.113", "docs/safe-observation.md:118:"),
+             "`scripts/composition_rollup_probe.sh` pins 2.13.113"),
             ("python-version in oas-drift.yaml", ".github/workflows/oas-drift.yaml",
-             'python-version: "3.12"', 'python-version: "3.11"', "oas-drift.yaml:29:"),
+             'python-version: "3.12"', 'python-version: "3.11"'),
             ("literal chart version", "chart/Chart.yaml",
-             "version: CHART_VERSION\n", "version: 0.3.8\n", "chart/Chart.yaml:16:"),
+             "version: CHART_VERSION\n", "version: 0.3.8\n"),
             ("present-tense pin inside a HISTORICAL doc (release.md)", "docs/release.md",
-             "the pin is **1.17.0**", "the pin is **0.83.1**", "docs/release.md:203:"),
+             "the pin is **1.17.0**", "the pin is **0.83.1**"),
         ]
         # a stale present-tense claim in a .py file (the scope gap): bare `we pin X`, the
         # long form, and the-pin-is must each fail naming file:line; historical phrasing must not
@@ -534,27 +540,27 @@ def self_test(src):
                must=(f"security.yml:{ln}: {mm.group(1)[:12]} is labelled `# 0.0.0`",))
         shutil.rmtree(d)
 
-        for label, rel, old, new, loc in plants:
+        for label, rel, old, new in plants:
             d = fresh("p")
             _edit(d, rel, old, new)
-            out = expect("plant: " + label, EXIT_STALE, d, must=(loc,))
+            out = expect("plant: " + label, EXIT_STALE, d, must=(at(rel, old),))
             shutil.rmtree(d)
 
         # 2b. install-snippet `--version`: both spellings, on the continuation line and in a shell file
-        for label, rel, old, new, loc in [
+        for label, rel, old, new in [
             ("install --version on a continuation line (README)", "README.md",
              "  --version 1.17.0 --namespace krateo-system --create-namespace",
-             "  --version 0.83.1 --namespace krateo-system --create-namespace", "README.md:33:"),
+             "  --version 0.83.1 --namespace krateo-system --create-namespace"),
             ("install --version=X spelling (usage.md)", "docs/usage.md",
              "  --version 1.17.0 --namespace krateo-system\n",
-             "  --version=0.83.1 --namespace krateo-system\n", "docs/usage.md:30:"),
+             "  --version=0.83.1 --namespace krateo-system\n"),
             ("install --version literal in a shell file (upgrade_axis.sh)", "scripts/upgrade_axis.sh",
              '"oci://ghcr.io/krateo-platformops/charts/oasgen-provider" --version "$TO"',
-             '"oci://ghcr.io/krateo-platformops/charts/oasgen-provider" --version 0.83.1', "scripts/upgrade_axis.sh:117:"),
+             '"oci://ghcr.io/krateo-platformops/charts/oasgen-provider" --version 0.83.1'),
         ]:
             d = fresh("iv")
             _edit(d, rel, old, new)
-            expect("plant: " + label, EXIT_STALE, d, must=(loc, "[install-version]"))
+            expect("plant: " + label, EXIT_STALE, d, must=(at(rel, old), "[install-version]"))
             shutil.rmtree(d)
         d = fresh("iv2")
         _edit(d, "docs/release.md", "oasgen-provider --version 0.84.0", "oasgen-provider --version 0.1.0")
@@ -616,7 +622,7 @@ def self_test(src):
                 print("FAIL floor agreement premise: docs/usage.md declared floor rows:", ul)
             else:
                 d = fresh("fa")
-                _edit(d, "docs/usage.md", "**" + fv + "**", "**0.84.0**")
+                _edit(d, "docs/usage.md", FLOOR_MARK + "**" + fv + "**", FLOOR_MARK + "**0.84.0**")
                 out = expect("floor agreement: disagreeing floors fail, naming both files and lines",
                              EXIT_STALE, d, must=(f"docs/usage.md:{ul[0]}:", f"README.md:{ln}",
                                                   "[floor-disagreement]"))
@@ -632,8 +638,8 @@ def self_test(src):
                    must=(f"README.md:{ln}:",))
             shutil.rmtree(d)
             d = fresh("f2")
-            _edit(d, "README.md", "**" + fv + "**", "**0.40.0**")
-            _edit(d, "docs/usage.md", "**" + fv + "**", "**0.40.0**")
+            _edit(d, "README.md", FLOOR_MARK + "**" + fv + "**", FLOOR_MARK + "**0.40.0**")
+            _edit(d, "docs/usage.md", FLOOR_MARK + "**" + fv + "**", FLOOR_MARK + "**0.40.0**")
             expect(f"floor: declared floors may move freely TOGETHER (-> 0.40.0), rc=0", EXIT_OK, d)
             shutil.rmtree(d)
         d = fresh("f3")
