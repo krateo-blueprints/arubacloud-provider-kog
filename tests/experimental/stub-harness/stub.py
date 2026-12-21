@@ -32,6 +32,13 @@ LIST_RE = re.compile(r"^/projects/([^/]+)/providers/Aruba\.Insight/alertRules$")
 ONE_RE = re.compile(r"^/projects/([^/]+)/providers/Aruba\.Insight/alertRules/([^/]+)$")
 
 
+def list_page(vals, path, q):
+    """A list response windowed as Aruba windows it: 50 items, `limit` lowers that and never
+    raises it, `offset` skips items, `total` counts the whole collection."""
+    start, size = int(q.get("offset") or 0), min(int(q.get("limit") or 50), 50)
+    return {"total": len(vals), "self": path, "values": vals[start:start + size]}
+
+
 def red(v):
     return f"<redacted:{len(str(v).encode())}B>"
 
@@ -114,7 +121,7 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def route_image(self, path, raw):
+    def route_image(self, path, q, raw):
         """Aruba.Storage images, shaped like ImageResponseDto/ImageListResponseDto. The drift is
         PLANTED at create time: GET-by-id reports DRIFT_DESC for properties.description, so the
         controller sees a difference and issues an update. A PUT stores the body it received
@@ -122,7 +129,7 @@ class H(BaseHTTPRequestHandler):
         m = IMG_LIST_RE.match(path)
         if m and self.command == "GET":
             vals = list(IMGS.values())
-            return 200, {"total": len(vals), "self": path, "values": vals}
+            return 200, list_page(vals, path, q)
         if m and self.command == "POST":
             b = json.loads(raw or b"{}")
             i = "img-" + uuid.uuid4().hex[:10]
@@ -148,7 +155,7 @@ class H(BaseHTTPRequestHandler):
                 return 200, None
         return None
 
-    def route_generic(self, path, raw):
+    def route_generic(self, path, q, raw):
         """Any kind in the KINDS table. Create stores the POSTed body shaped like the vendor's
         *ResponseDto (metadata + status.state Active + properties) with the table's DRIFT applied,
         so GET-by-id differs from the spec and the controller issues an update. A PUT merges the
@@ -157,7 +164,7 @@ class H(BaseHTTPRequestHandler):
             m = g["list"].match(path)
             if m and self.command == "GET":
                 vals = list(g["items"].values())
-                return 200, {"total": len(vals), "self": path, "values": vals}
+                return 200, list_page(vals, path, q)
             if m and self.command == "POST":
                 b = json.loads(raw or b"{}")
                 i = "g-" + uuid.uuid4().hex[:10]
@@ -191,16 +198,16 @@ class H(BaseHTTPRequestHandler):
         return None
 
     def route(self, path, q, raw):
-        r = self.route_image(path, raw)
+        r = self.route_image(path, q, raw)
         if r is not None:
             return r
-        r = self.route_generic(path, raw)
+        r = self.route_generic(path, q, raw)
         if r is not None:
             return r
         m = LIST_RE.match(path)
         if m and self.command == "GET":
             vals = list(ITEMS.values())
-            return 200, {"total": len(vals), "self": path, "values": vals}
+            return 200, list_page(vals, path, q)
         if m and self.command == "POST":
             b = json.loads(raw or b"{}")
             i = uuid.uuid4().hex[:12]

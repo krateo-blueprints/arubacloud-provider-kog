@@ -53,7 +53,7 @@ WF_DIR = ".git" + "hub"   # the only dot-directory _walk descends into
 # Present-tense assertions of the CURRENT oasgen-provider pin. Name -> (regex, group).
 # THREE categories, not two: a PIN (built/tested against now), HISTORY (what was true then),
 # and a FLOOR (present-tense, current, and legitimately NOT the pin: the README "Minimum"
-# column's oasgen-provider row says 0.52.0 on purpose, with a measured rationale). Floors are
+# column's oasgen-provider row says 1.16.0 on purpose, with a stated rationale). Floors are
 # never inferred from wording ("hard floor" also appears on rows that equal the pin); they are
 # DECLARED with the marker below, and a declared line is skipped by every pin form. Also
 # deliberately not matched: any `>= X` / `≥ X` statement, which is floor-shaped.
@@ -455,13 +455,13 @@ def self_test(src):
         # 2. plants: each on a real inventory site; each must fail naming file:line
         plants = [
             ("prose component-row (docs/usage.md)", "docs/usage.md",
-             "| `ghcr.io/krateo-platformops/rest-dynamic-controller` | **1.8.3** |",
+             "| `ghcr.io/krateo-platformops/rest-dynamic-controller` | **1.17.0** |",
              "| `ghcr.io/krateo-platformops/rest-dynamic-controller` | **0.83.1** |", "docs/usage.md:22:"),
             ("README rdc row (lockstep) stale", "README.md",
-             "| `ghcr.io/krateo-platformops/rest-dynamic-controller` | **1.8.3** |",
+             "| `ghcr.io/krateo-platformops/rest-dynamic-controller` | **1.17.0** |",
              "| `ghcr.io/krateo-platformops/rest-dynamic-controller` | **0.52.0** |", "README.md:72:"),
             ("prose `We pin` (getting-started)", "docs/getting-started.md",
-             "We pin oasgen-provider 1.8.3", "We pin oasgen-provider 0.83.1", "docs/getting-started.md:40:"),
+             "We pin oasgen-provider 1.17.0", "We pin oasgen-provider 0.83.1", "docs/getting-started.md:40:"),
             ("prose node image (getting-started)", "docs/getting-started.md",
              "`kindest/node:v1.36.4`", "`kindest/node:v1.36.3`", "docs/getting-started.md:42:"),
             ("shell NODE_IMAGE default (pin_verify.sh)", "scripts/pin_verify.sh",
@@ -469,7 +469,7 @@ def self_test(src):
             ("shell NODE_IMAGE default (snowplow rig)", "tests/experimental/snowplow-911/snowplow_rig.sh",
              'kindest/node:v1.36.4}', 'kindest/node:v1.36.3}', "snowplow_rig.sh:18:"),
             ("shell comment `X is the PIN`", "scripts/pin_verify.sh",
-             "# 1.8.3 is the PIN", "# 0.83.1 is the PIN", "scripts/pin_verify.sh:22:"),
+             "# 1.17.0 is the PIN", "# 0.83.1 is the PIN", "scripts/pin_verify.sh:22:"),
             ("snowplow literal re-declared in the rig", "tests/experimental/snowplow-911/snowplow_rig.sh",
              'SNOWPLOW_VERSION="${SNOWPLOW_VERSION:-$SNOWPLOW_VERSION_DEFAULT}"',
              'SNOWPLOW_VERSION="${SNOWPLOW_VERSION:-1.12.57}"', "snowplow_rig.sh:"),
@@ -483,7 +483,7 @@ def self_test(src):
             ("literal chart version", "chart/Chart.yaml",
              "version: CHART_VERSION\n", "version: 0.3.8\n", "chart/Chart.yaml:16:"),
             ("present-tense pin inside a HISTORICAL doc (release.md)", "docs/release.md",
-             "the pin is **1.8.3**", "the pin is **0.83.1**", "docs/release.md:203:"),
+             "the pin is **1.17.0**", "the pin is **0.83.1**", "docs/release.md:203:"),
         ]
         # a stale present-tense claim in a .py file (the scope gap): bare `we pin X`, the
         # long form, and the-pin-is must each fail naming file:line; historical phrasing must not
@@ -543,10 +543,10 @@ def self_test(src):
         # 2b. install-snippet `--version`: both spellings, on the continuation line and in a shell file
         for label, rel, old, new, loc in [
             ("install --version on a continuation line (README)", "README.md",
-             "  --version 1.8.3 --namespace krateo-system --create-namespace",
+             "  --version 1.17.0 --namespace krateo-system --create-namespace",
              "  --version 0.83.1 --namespace krateo-system --create-namespace", "README.md:33:"),
             ("install --version=X spelling (usage.md)", "docs/usage.md",
-             "  --version 1.8.3 --namespace krateo-system\n",
+             "  --version 1.17.0 --namespace krateo-system\n",
              "  --version=0.83.1 --namespace krateo-system\n", "docs/usage.md:30:"),
             ("install --version literal in a shell file (upgrade_axis.sh)", "scripts/upgrade_axis.sh",
              '"oci://ghcr.io/krateo-platformops/charts/oasgen-provider" --version "$TO"',
@@ -652,7 +652,7 @@ def self_test(src):
         expect("VOID: authoritative file unreadable", EXIT_VOID, d, must=("VOID",))
         shutil.rmtree(d)
         d = fresh("v2")
-        _edit(d, ".github/workflows/validate.yaml", 'OASGEN_VERSION: "1.8.3"', "OASGEN_VERSION: 1.8.3")
+        _edit(d, ".github/workflows/validate.yaml", 'OASGEN_VERSION: "1.17.0"', "OASGEN_VERSION: 1.17.0")
         expect("VOID: authority pin not found (unquoted form)", EXIT_VOID, d, must=("OASGEN_VERSION",))
         shutil.rmtree(d)
         d = fresh("v3")

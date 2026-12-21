@@ -22,6 +22,17 @@ spec:
     - action: findby
       method: GET
       path: /projects/{projectId}/providers/Aruba.Database/dbaas/{dbaasId}/databases
+      pagination:
+        type: offsetLimit
+        offsetLimit:
+          maxPages: 1000
+          request:
+            offsetIn: query
+            offsetPath: offset
+            startOffset: 0
+          response:
+            body:
+              totalItemsPath: total
     - action: get
       method: GET
       path: /projects/{projectId}/providers/Aruba.Database/dbaas/{dbaasId}/databases/{databaseName}

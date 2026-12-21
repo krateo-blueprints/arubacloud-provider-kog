@@ -117,7 +117,7 @@ Scope analysed: 11 specs, ~108 operations, **34 manageable resources** across th
 | B2 | Different path-param name per verb | 🟩/🟧 | `database/Database`, `schedule/BackupPolicy` | Solved per-verb; a spec-level alias would be cleaner |
 | B3 | `findby` list envelope (`{total, values[]}`) | 🟩 | all list endpoints | **Shipped** — `findby.itemsPath`, optional, with ≥2 arrays an error rather than a guess ([#110](https://github.com/krateo-platformops/oasgen-provider/issues/110)) |
 | B4 | Secret-bearing spec fields (password, keys) | 🟧 | `database/DatabaseUser`, `compute/KeyPair`, `container/Registry` | `secretRef` resolver + OAS-declarable `*SecretRef` field |
-| B5 | `findby` reads only the first page | 🟥 | all 36 (any collection >50 items) | Implement the `offset` strategy already designed in `types.go`. Measured: Aruba's page is 50 and `limit` is honoured downward only, so `limit=2000` still returns 50. No `pagination` block can express this today, and the findby entry point returns early to `CallFindBySingle` before any paginator exists, so the 404 is unconditional after one page |
+| B5 | `findby` reads only the first page | 🟩 | `KeyPair` only (its list declares no `total`) | **Shipped** in 1.16.0 as `offsetLimit`, and declared on the other 35. Before that: implement the `offset` strategy already designed in `types.go`. Measured: Aruba's page is 50 and `limit` is honoured downward only, so `limit=2000` still returns 50. No `pagination` block can express this today, and the findby entry point returns early to `CallFindBySingle` before any paginator exists, so the 404 is unconditional after one page |
 | C1 | Lifecycle expressed as POST action sub-endpoints | 🟥 | compute, container, database, project, baremetal | First-class "action verbs" or `createApiRef`/`updateApiRef` delegation |
 | C2 | Async readiness | 🟩 | all create/update | Solved by `async` (requeue); wired on `Hpc`. Poll-path validation + `handleParam` **shipped** in 0.18.0 ([#46](https://github.com/krateo-platformops/oasgen-provider/issues/46)). Residual: open-string state enums |
 | C6 | Delete-direction `*ApiRef` extras lack the spec | 🟩 | `compute/CloudServer` (any delegated delete) | **Shipped** in RDC 0.18.0 — spec forwarded on every direction ([rdc#41](https://github.com/krateo-platformops/rest-dynamic-controller/issues/41)) |
@@ -387,7 +387,12 @@ can source it. Without both halves, `secretRef` cannot be wired from a pure OAS.
 
 ---
 
-### B5 — `findby` reads only the first page, and Aruba caps the page at 50 (🟥)
+### B5 — `findby` reads only the first page, and Aruba caps the page at 50 (🟩)
+
+> **Resolved for 35 of 36 kinds at 1.17.0.** The definitions declare `offsetLimit` paging, which
+> walks by `offset` and stops at the list's `total`. `KeyPair` is left out because Aruba's document
+> declares no `total` on its list. Measured against a stub: see [the pin plan](oasgen-pin-plan.md).
+> The rest of this section describes the versions before that.
 
 > **Measured 2026-11-13, first contact, released 0.62.0:** a truncated findby **does**
 > infer absence (`AbsenceInferredFromUnmatchedListing`, twice, "2 times for the same spec

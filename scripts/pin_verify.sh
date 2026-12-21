@@ -19,7 +19,7 @@
 #   KEEP=1 scripts/pin_verify.sh     # leave the cluster up (you then own deleting it)
 set -uo pipefail
 
-PIN="${OASGEN_VERSION:-1.8.3}"              # 1.8.3 is the PIN; 0.36.0 is the FLOOR.
+PIN="${OASGEN_VERSION:-1.17.0}"              # 1.17.0 is the PIN; 1.16.0 is the FLOOR.
                                              # It SKIPS 0.66.0, 0.53.0 and 0.54.0, all measured.
                                              # 0.66.0: #664 fixes our two no-create kinds and
                                              # introduces a WRITE LOOP on them -- the create
@@ -41,7 +41,8 @@ PIN="${OASGEN_VERSION:-1.8.3}"              # 1.8.3 is the PIN; 0.36.0 is the FL
                                              # a live run gave 4/4 created+observed and
                                              # 4/4 drift corrected with clean residue.
                                              # See docs/oasgen-provider-evolution.md.
-                                             # The floor:
+                                             # The floor: 1.16.0 is the first CRD that accepts
+                                             # findby offsetLimit paging. It was 0.36.0:
                                              # `profile` is in the provider list, and
                                              # 0.35.0 is the first release that can
                                              # PARSE profile.json (libopenapi v0.21.9)

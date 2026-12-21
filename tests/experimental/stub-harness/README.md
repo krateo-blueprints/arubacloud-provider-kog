@@ -101,7 +101,7 @@ unnoticed. `controller.log` is the controller's own view (its Authorization is
 ## Update-body pruning on every census kind (#201)
 
 `prune_kinds.py` + `prune_kinds_table.py` + `prune_kinds_compare.py` measure, on ONE kind cluster
-and ONE stub, what the controller at the pin (rest-dynamic-controller 1.8.3, digest verified by
+and ONE stub, what the controller at the pin of the time (rest-dynamic-controller 1.8.3, digest verified by
 `scripts/prune_capture.py`'s guard) sends in the update body. A kind is a row in
 `prune_kinds_table.TABLE` (route, drifted field, sentinel spec), not new code. `up` builds the cluster,
 `run` drives it, `finish` redoes `run`'s kubectl-only second half, `down` tears it down and verifies.
