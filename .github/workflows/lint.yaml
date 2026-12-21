@@ -55,8 +55,12 @@ jobs:
             dir=$(dirname "$cf")
             echo "::group::${dir}"
             helm dependency update "$dir" 2>/dev/null || true
-            helm template release "$dir" >/dev/null \
+            vals=()
+            for f in "$dir"/ci/*-values.yaml; do
+              if [ -f "$f" ]; then vals+=(-f "$f"); fi
+            done
+            helm template release "$dir" "${vals[@]}" >/dev/null \
               || echo "::warning::helm template failed for ${dir} (may require values or private deps)"
-            helm lint "$dir" || true
+            helm lint "$dir" "${vals[@]}" || true
             echo "::endgroup::"
           done < <(find . -type f -name Chart.yaml -not -path '*/charts/*' -not -path './.git/*' -print0)
