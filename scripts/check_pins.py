@@ -480,10 +480,6 @@ def self_test(src):
              "`scripts/composition_rollup_probe.sh` pins 2.13.113", "docs/safe-observation.md:118:"),
             ("python-version in oas-drift.yaml", ".github/workflows/oas-drift.yaml",
              'python-version: "3.12"', 'python-version: "3.11"', "oas-drift.yaml:29:"),
-            ("action ref divergence in lint.yaml", ".github/workflows/lint.yaml",
-             "actions/checkout@v7", "actions/checkout@v6", "lint.yaml:32:"),
-            ("SHA labelled with another tag (security.yml)", ".github/workflows/security.yml",
-             "# 3.10.7", "# 3.10.6", "security.yml:38:"),
             ("literal chart version", "chart/Chart.yaml",
              "version: CHART_VERSION\n", "version: 0.3.8\n", "chart/Chart.yaml:16:"),
             ("present-tense pin inside a HISTORICAL doc (release.md)", "docs/release.md",
@@ -507,6 +503,35 @@ def self_test(src):
         d = fresh("py3")
         _append(d, "scripts/check_pins.py", "\n# we pin 0.84.0\n")
         expect("fixture: PY_FIXTURE_FILES (check_pins.py's own test data) is exempt", EXIT_OK, d)
+        shutil.rmtree(d)
+
+        # Dependabot rewrites these two refs, so they are read from the file, never written
+        # here: a literal broke this self-test on every bump (#267/#268, #270/#273).
+        def site(rel, rx):
+            hits = [(i, mm) for i, line in enumerate(_lines(base, rel), 1)
+                    for mm in [re.search(rx, line)] if mm]
+            if not hits:
+                raise RuntimeError(f"self-test plant site not found: {rel}: {rx!r}")
+            return hits[0]
+
+        rel = ".github/workflows/lint.yaml"
+        ln, mm = site(rel, r"actions/checkout@\S+")
+        d = fresh("ref")
+        _edit(d, rel, mm.group(0), "actions/checkout@v0")
+        expect("plant: action ref divergence in lint.yaml", EXIT_STALE, d, must=(f"lint.yaml:{ln}:",))
+        shutil.rmtree(d)
+
+        # The finding is a DISAGREEMENT, so it needs a second line with the same SHA. The plant
+        # adds its own: whether another workflow shares this SHA changes with every bump.
+        rel = ".github/workflows/security.yml"
+        ln, mm = site(rel, r"@([0-9a-f]{40}) # (\S+)")
+        partner = f"jobs:\n  p:\n    uses: self/test/.github/workflows/partner.yaml{mm.group(0)}\n"
+        d = fresh("sha")
+        _append(d, ".github/workflows/zz-partner.yaml", partner)
+        expect("control: the same SHA with the same tag in a second workflow passes", EXIT_OK, d)
+        _edit(d, rel, mm.group(0), f"@{mm.group(1)} # 0.0.0")
+        expect("plant: SHA labelled with another tag (security.yml)", EXIT_STALE, d,
+               must=(f"security.yml:{ln}: {mm.group(1)[:12]} is labelled `# 0.0.0`",))
         shutil.rmtree(d)
 
         for label, rel, old, new, loc in plants:
