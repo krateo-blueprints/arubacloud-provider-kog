@@ -1,0 +1,3 @@
+# CI-only render values; keep them out of the published package.
+ci/
+.helmignore

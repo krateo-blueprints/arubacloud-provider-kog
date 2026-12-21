@@ -605,7 +605,13 @@ jobs:
             # Same placeholder substitution validate.py does: the tree never holds a
             # version, so an unstamped chart cannot be rendered as-is.
             sed -i "s/^version: CHART_VERSION$/version: 0.0.0/" "$work/c/Chart.yaml"
-            if ! rendered=$(helm template ci "$work/c" 2>&1); then
+            # The chart has no default region or CIDR, so it is rendered with the
+            # ci/*-values.yaml it ships for CI.
+            vals=()
+            for f in "$work/c"/ci/*-values.yaml; do
+              if [ -f "$f" ]; then vals+=(-f "$f"); fi
+            done
+            if ! rendered=$(helm template ci "$work/c" "${vals[@]}" 2>&1); then
               echo "::error file=${chart}Chart.yaml::render failed: ${rendered}"
               fail=1; continue
             fi

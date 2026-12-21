@@ -6,7 +6,8 @@
     "projectId",
     "location",
     "name",
-    "tokenSecret"
+    "tokenSecret",
+    "subnet"
   ],
   "properties": {
     "namespace": {
@@ -19,7 +20,8 @@
     },
     "location": {
       "type": "string",
-      "description": "Aruba location value, e.g. ITBG-Bergamo"
+      "minLength": 1,
+      "description": "Aruba location value, e.g. ITBG-Bergamo. Required; the chart has no default region."
     },
     "apiVersion": {
       "type": "string",
@@ -82,7 +84,9 @@
           ]
         },
         "cidr": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1,
+          "description": "Subnet network address, e.g. 10.0.1.0/24. Required; the chart has no default range."
         },
         "default": {
           "type": "boolean"

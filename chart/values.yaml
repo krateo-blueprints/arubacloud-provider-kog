@@ -12,8 +12,10 @@ namespace: default
 # Aruba project the environment lives in.
 projectId: REPLACE_PROJECT_ID
 
-# Location/region value (e.g. "ITBG-Bergamo").
-location: ITBG-Bergamo
+# REQUIRED, no default: the Aruba location the environment is created in, e.g.
+# "ITBG-Bergamo". The schema rejects an empty value, so an install never picks a
+# region for you.
+location: ""
 
 # Tags applied to every resource.
 tags: []
@@ -49,7 +51,10 @@ subnet:
   # `Advanced` with an explicit CIDR. `Basic` lets the CMP choose the address,
   # which makes the declared value unmatchable and drift uncorrectable.
   type: Advanced
-  cidr: 10.0.1.0/24
+  # REQUIRED, no default: the subnet's network address, e.g. "10.0.1.0/24". The
+  # schema rejects an empty value, so an install never picks a range that may
+  # overlap a network you already have.
+  cidr: ""
   default: false
 
 securityGroup:
