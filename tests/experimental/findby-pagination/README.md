@@ -34,7 +34,7 @@ has to be the only Vpc definition the cluster ever sees.
 ## Running it
 
 ```sh
-CLUSTER_PROVIDER=gke GKE_ZONE=europe-west3-b OASGEN_VERSION=0.62.0 \
+OASGEN_VERSION=0.62.0 \
   CLUSTER=aruba-b5-arm RESTDEFS_DIR=tests/experimental/findby-pagination/ \
   CHAIN=tests/ga/chains/network-adoption.yaml SKIP_CHAIN=1 KEEP=1 \
   GA_PROJECT=<project> bash scripts/pin_verify.sh

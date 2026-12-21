@@ -87,11 +87,8 @@ note() { printf '    %s\n' "$*"; }
 # ---------------------------------------------------------------------------- inputs
 CLUSTER="${CLUSTER:-aruba-pin}"
 CLUSTER_PROVIDER="${CLUSTER_PROVIDER:-kind}"
-GKE_PROJECT="${GKE_PROJECT:-operations-dev-krateo-io}"
-GKE_ZONE="${GKE_ZONE:-europe-west3-a}"
 case "$CLUSTER_PROVIDER" in
   kind) CTX="kind-${CLUSTER}" ;;
-  gke)  CTX="gke_${GKE_PROJECT}_${GKE_ZONE}_${CLUSTER}" ;;
   existing)
         CTX="${KUBE_CONTEXT:-}"
         [ -n "$CTX" ] || die "CLUSTER_PROVIDER=existing needs KUBE_CONTEXT=<context>"

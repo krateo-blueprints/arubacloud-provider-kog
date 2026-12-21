@@ -161,9 +161,10 @@ Two things about it are easy to get wrong:
 - **It refuses to start without the chain's required variables**, deliberately, so that a credential
   window is not spent on an unset variable. `SKIP_CHAIN=1` bypasses that and stops after the
   cluster is ready.
-- **`CLUSTER_PROVIDER=kind` enforces a host-load gate; `gke` skips it** because the compute is
-  remote. On a loaded workstation the kind path will wait and then fail by design, and GKE is the
-  intended escape — at real cost, and the cluster must be deleted afterwards.
+- **A cluster on this host waits for the host-load gate; a remote one skips it.** On a loaded
+  workstation the default `CLUSTER_PROVIDER=kind` waits and then fails by design. The intended
+  escape is `CLUSTER_PROVIDER=existing KUBE_CONTEXT=<context>` against a remote cluster. The script
+  never creates or deletes that cluster, and what it installs there stays.
 
 ## What can and cannot be verified about the published artifact
 

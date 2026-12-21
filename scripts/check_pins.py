@@ -11,8 +11,7 @@ Order of preference, and where each pin landed:
                     chart/ carries the CHART_VERSION placeholder; this script fails on a literal.
   2. DERIVE         the authorities are read from where CI reads them: OASGEN_VERSION and
                     KIND_NODE_IMAGE from the `env:` block of .github/workflows/validate.yaml,
-                    CORE_PROVIDER_VERSION from scripts/composition_rollup_probe.sh. The GKE
-                    minor is DERIVED to equal the node image's minor.
+                    CORE_PROVIDER_VERSION from scripts/composition_rollup_probe.sh.
   3. CHECK          what cannot be collapsed (prose, shell defaults that must stay runnable
                     standalone, `uses:` refs across workflows) is compared to the authority,
                     and the finding names FILE:LINE.
@@ -112,7 +111,7 @@ NODE_LIT = re.compile(r"kindest/node:v(\d+\.\d+\.\d+)")
 # declared VOID rather than clean. Lowering one is a deliberate act with a visible diff.
 MINIMUMS = {
     "live-md-files": 20, "sh-files": 4, "workflow-files": 5,
-    "oasgen-prose": 8, "py-files": 20, "node-image-literals": 3, "gke-minor": 1, "core-provider-prose": 1,
+    "oasgen-prose": 8, "py-files": 20, "node-image-literals": 3, "core-provider-prose": 1,
     "install-version-literal": 6, "shell-consumers": 4, "uses-refs": 10, "python-version": 3, "chart-placeholder": 3,
 }
 
@@ -170,7 +169,6 @@ def authorities(root):
     m = _unique(root, ".github/workflows/validate.yaml",
                 r"^\s*KIND_NODE_IMAGE:\s*kindest/node:v(\d+)\.(\d+)\.(\d+)\s*$", "KIND_NODE_IMAGE")
     a["node"] = "%s.%s.%s" % m.groups()
-    a["node_minor"] = "%s.%s" % m.groups()[:2]
     env = {}
     for line in _read(root, "scripts/pins.env").splitlines():
         km = re.match(r"^([A-Z_]+)=(\S+)$", line)
@@ -280,15 +278,6 @@ def run(root="."):
                 if m.group(1) != a["node"]:
                     bad(rel, i, f"kindest/node:v{m.group(1)} but KIND_NODE_IMAGE in "
                                 f".github/workflows/validate.yaml is v{a['node']}")
-
-    # --- GKE minor derived from the node image --------------------------------------------
-    pv = "scripts/pin_verify.sh"
-    gm = _unique(root, pv, r'^GKE_K8S_MINOR="\$\{GKE_K8S_MINOR:-(\d+\.\d+)\}"', "GKE_K8S_MINOR default")
-    n["gke-minor"] += 1
-    if gm.group(1) != a["node_minor"]:
-        ln = _read(root, pv)[:gm.start()].count("\n") + 1
-        bad(pv, ln, f"GKE_K8S_MINOR defaults to {gm.group(1)} but the CI node image is "
-                    f"v{a['node']} (minor {a['node_minor']}); both exist to sit at the chart's floor")
 
     # --- core-provider pin prose -----------------------------------------------------------
     for rel in md_live:
@@ -479,8 +468,6 @@ def self_test(src):
              'NODE_IMAGE:-kindest/node:v1.36.4}', 'NODE_IMAGE:-kindest/node:v1.36.3}', "scripts/pin_verify.sh:52:"),
             ("shell NODE_IMAGE default (snowplow rig)", "tests/experimental/snowplow-911/snowplow_rig.sh",
              'kindest/node:v1.36.4}', 'kindest/node:v1.36.3}', "snowplow_rig.sh:18:"),
-            ("GKE_K8S_MINOR vs node image", "scripts/pin_verify.sh",
-             'GKE_K8S_MINOR:-1.36}', 'GKE_K8S_MINOR:-1.35}', "scripts/pin_verify.sh:"),
             ("shell comment `X is the PIN`", "scripts/pin_verify.sh",
              "# 1.8.3 is the PIN", "# 0.83.1 is the PIN", "scripts/pin_verify.sh:22:"),
             ("snowplow literal re-declared in the rig", "tests/experimental/snowplow-911/snowplow_rig.sh",

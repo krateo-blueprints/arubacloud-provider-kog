@@ -338,7 +338,7 @@ def verify_pin_restatements(errors):
 
     verify_pin_sources_agree/verify_documented_pin above cover the OASGEN pin in the workflow,
     pin_verify.sh and the `--version` install lines. This runs the rest -- prose assertions,
-    the kind node image, the GKE minor, shell defaults, workflow `uses:`/python refs, chart
+    the kind node image, shell defaults, workflow `uses:`/python refs, chart
     placeholders -- and treats a VOID (the instrument could not see its target) as an ERROR,
     never as clean. Hooked here because validate.py is already a CI step; the standalone
     script has its own --self-test.
