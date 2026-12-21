@@ -25,6 +25,13 @@ Usage:
     PROJECT=<id> scripts/paging_probe.py              # measure Aruba.Audit/events
     PROJECT=<id> scripts/paging_probe.py --scan       # find populated collections
     PROJECT=<id> scripts/paging_probe.py --path /projects/.../vpcs
+    PROJECT=<id> scripts/paging_probe.py --walk       # does offset reach every item?
+
+`--walk` pages the way the controller does with the `offsetLimit` paging our definitions
+declare: no `limit`, `offset` advanced by the items received, until `total` is reached.
+    exit 0  every item was returned exactly once
+    exit 1  an item was missed, repeated, or the walk could not finish
+    exit 2  the list fits on one page, so the walk proves nothing about offset
 
 The token is read from the ESO-managed Secret in the cluster, never from argv or
 a file. KUBE_CONTEXT selects the cluster (default kind-aruba-110).
@@ -174,13 +181,46 @@ def measure(path):
                 and int(lab.split("=")[1]) > sub[1]}
         if caps:
             print(f"And the page size is a HARD CAP: {', '.join(sorted(caps))} all "
-                  f"returned {sub[1]}.\nThere is no request that returns item "
-                  f"{sub[1] + 1}.")
+                  f"returned {sub[1]}.\nOnly `offset` can reach item {sub[1] + 1}: "
+                  f"see --walk.")
         return 1
 
     print("\nNo truncation without an explicit limit, and the control above proves "
           "that\nwould have been visible. At this collection's size findby reads a "
           "complete list.")
+    return 0
+
+
+def walk(path):
+    """Page through `path` by offset and count distinct items against the first `total`."""
+    seen, repeats, offset, first_total, pages = set(), 0, 0, None, 0
+    while pages < 1000:
+        code, b = get(path, offset=offset)
+        items = b.get("values") if isinstance(b, dict) else None
+        total = b.get("total") if isinstance(b, dict) else None
+        if code != 200 or not isinstance(items, list) or not isinstance(total, int):
+            print(f"FAILED at offset={offset}: HTTP {code}, no usable list or total")
+            return 1
+        pages += 1
+        first_total = total if first_total is None else first_total
+        for i in items:
+            key = json.dumps(i, sort_keys=True)
+            repeats += key in seen
+            seen.add(key)
+        print(f"offset={offset:<6} items={len(items):<4} total={total}")
+        offset += len(items)
+        if not items or offset >= total:
+            break
+    print(f"\n{pages} page(s), {len(seen)} distinct item(s), {repeats} repeated, "
+          f"total at the start {first_total}")
+    if pages < 2:
+        print("ONE PAGE ONLY: this list is too small to show whether offset works.")
+        return 2
+    if repeats or len(seen) < first_total:
+        print("NOT COMPLETE: offset paging missed or repeated items. If `total` changed "
+              "above, the list moved during the walk: run it again.")
+        return 1
+    print("COMPLETE: offset paging returned every item once.")
     return 0
 
 
@@ -193,7 +233,7 @@ def main(argv):
         if i + 1 >= len(argv):
             raise SystemExit("--path needs a value")
         path = argv[i + 1]
-    return measure(path)
+    return walk(path) if "--walk" in argv else measure(path)
 
 
 if __name__ == "__main__":
