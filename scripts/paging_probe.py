@@ -31,10 +31,13 @@ Usage:
 declare: no `limit`, `offset` advanced by the items received, until `total` is reached.
     exit 0  every item was returned exactly once
     exit 1  an item was missed, repeated, or the walk could not finish
-    exit 2  the list fits on one page, so the walk proves nothing about offset
+    exit 2  the list is too small to prove anything about offset
+A list that fits on one page is checked differently: a read at offset N, still without
+`limit`, must return exactly the items from N on, and pages of 10 must add up to the list.
 
 The token is read from the ESO-managed Secret in the cluster, never from argv or
-a file. KUBE_CONTEXT selects the cluster (default kind-aruba-110).
+a file. KUBE_CONTEXT selects the cluster (default kind-aruba-110). Without a cluster,
+`--credential-stdin` reads the client id and the client secret from stdin, one per line.
 """
 import base64
 import glob
@@ -43,6 +46,7 @@ import os
 import subprocess
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -52,6 +56,8 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 CONTEXT = os.environ.get("KUBE_CONTEXT", "kind-aruba-110")
 NS = os.environ.get("NS", "default")
 API = os.environ.get("ARUBA_API", "https://api.arubacloud.com")
+TOKEN_URL = os.environ.get("TOKEN_URL", "https://mylogin.aruba.it/auth/realms/"
+                           "cmp-new-apikey/protocol/openid-connect/token")
 PROJECT = required("PROJECT")
 
 # The one collection in the test account large enough to answer the question.
@@ -59,6 +65,15 @@ DEFAULT_PATH = f"/projects/{PROJECT}/providers/Aruba.Audit/events"
 
 
 def token():
+    if "--credential-stdin" in sys.argv:
+        client_id, secret = (sys.stdin.readline().strip() for _ in range(2))
+        form = urllib.parse.urlencode({"grant_type": "client_credentials",
+                                       "client_id": client_id, "client_secret": secret})
+        try:
+            with urllib.request.urlopen(TOKEN_URL, form.encode(), timeout=60) as resp:
+                return json.loads(resp.read())["access_token"]
+        except urllib.error.HTTPError as e:
+            raise SystemExit(f"the credential was refused: HTTP {e.code}")
     r = subprocess.run(["kubectl", "--context", CONTEXT, "get", "secret",
                         "arubacloud-token", "-n", NS,
                         "-o", "jsonpath={.data.token}"],
@@ -193,7 +208,7 @@ def measure(path):
 
 def walk(path):
     """Page through `path` by offset and count distinct items against the first `total`."""
-    seen, repeats, offset, first_total, pages = set(), 0, 0, None, 0
+    seen, repeats, offset, first_total, pages, first = set(), 0, 0, None, 0, None
     while pages < 1000:
         code, b = get(path, offset=offset)
         items = b.get("values") if isinstance(b, dict) else None
@@ -203,6 +218,7 @@ def walk(path):
             return 1
         pages += 1
         first_total = total if first_total is None else first_total
+        first = items if first is None else first
         for i in items:
             key = json.dumps(i, sort_keys=True)
             repeats += key in seen
@@ -214,13 +230,39 @@ def walk(path):
     print(f"\n{pages} page(s), {len(seen)} distinct item(s), {repeats} repeated, "
           f"total at the start {first_total}")
     if pages < 2:
-        print("ONE PAGE ONLY: this list is too small to show whether offset works.")
-        return 2
+        return one_page(path, first)
     if repeats or len(seen) < first_total:
         print("NOT COMPLETE: offset paging missed or repeated items. If `total` changed "
               "above, the list moved during the walk: run it again.")
         return 1
     print("COMPLETE: offset paging returned every item once.")
+    return 0
+
+
+def one_page(path, full):
+    """Check offset against a list we hold in full, because it fits on one page."""
+    n, size = len(full), 10
+    if n <= size:
+        print("ONE PAGE ONLY: this list is too small to show whether offset works.")
+        return 2
+    print("One page holds the whole list, so compare reads at an offset with it:")
+    cases = [({"offset": k}, full[k:]) for k in (1, n // 2, n - 1, n)]
+    cases += [({"offset": k, "limit": size}, full[k:k + size]) for k in range(0, n, size)]
+    bad = 0
+    for q, want in cases:
+        code, b = get(path, **q)
+        got = b.get("values") if isinstance(b, dict) else None
+        ok = code == 200 and (got or []) == want and b.get("total") == n
+        bad += not ok
+        print(f"{'&'.join(f'{k}={v}' for k, v in q.items()):20} HTTP {code}  expected "
+              f"{len(want):<3} got {len(got or []):<3} total={(b or {}).get('total')}  "
+              f"{'same items' if ok else 'DIFFERENT'}")
+    if bad:
+        print(f"NOT COMPLETE: {bad} read(s) differ. If `total` changed above, the list moved: "
+              "run it again.")
+        return 1
+    print(f"OFFSET WORKS: every read returned exactly the items from its offset on. The list "
+          f"has {n} items, so a second default page was not needed or seen.")
     return 0
 
 
