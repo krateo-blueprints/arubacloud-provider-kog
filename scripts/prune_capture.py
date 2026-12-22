@@ -15,7 +15,7 @@
               wins over exit 1.
 
 WHAT IS CAPTURED. rest-dynamic-controller (oasgen-provider, go/rest-dynamic-controller/
-internal/controllers/prune_announce.go, read at TAG 1.8.3, our pin) emits, when an update
+internal/controllers/prune_announce.go, read at TAG 1.8.3; the Event was re-read at 1.17.0 on 15 kinds and parses the same) emits, when an update
 body had nested fields removed, a Kubernetes Warning Event with reason `UpdateBodyPruned`
 (or `UpdateBodyObjectEmptied` when the prune left an object as `{}`), once per CHANGE of the
 removed set (annotation krateo.io/prune-announced), and a log line carrying the FULL list.
@@ -1394,7 +1394,12 @@ def self_test():
                             "sha256:3b20c1f9eb2de68c504ccef1a3e162ec2848d9f8a00da6f7f167475b853d768e",
                             "sha256:49e8d5cc7fb1c60554ebd4a722542b171ebf1cfbaa135de4975c867fc9485250",
                             ("sha256:2805bf5668d07c5da3e99a9424337d1e192fe2f07b08e135aa9c433bc2a9d64d",
-                             "sha256:3b66f98fbb791091116c928d42b679c2a623604d9e068938200ae3d01ada011a"))}
+                             "sha256:3b66f98fbb791091116c928d42b679c2a623604d9e068938200ae3d01ada011a")),
+                 "1.17.0": ("sha256:135c98d2b9f12d1b1cc7ff0890419b4e557927115168bdbd76bb2c77bab812cd",
+                            "sha256:80ec61f1ef0e982c3bc1f92db6dc1f2ef35b1e25b6b8be230d116b527ef0db93",
+                            "sha256:43303c73f3b5dd57b25ef27c06835181efc99f98705f179ece3c8e48660c6ccd",
+                            ("sha256:10fe93dc3e9d9f24acdb12a2b38a0ef48a91bf2f9552e7d12f8b44f149e7458a",
+                             "sha256:a2a480203f2389de671d39da40a56b3c6a41c756561099014d897d0ceffe474d"))}
     # An independent second copy of what was pulled from the registry on 2026-12-07: a typo in the
     # data file fails here. A regression check for these versions, not a source of truth; a new
     # version is a data edit plus one entry here.
@@ -1425,10 +1430,10 @@ def self_test():
                     real[v]["platforms"].get("linux/arm64"), tuple(real[v]["attestations"]))
                 if v in real else None for v in want_real}
     ok = got_real == want_real
-    print(f"  [{'ok' if ok else 'FAIL'}] (y) recorded 1.8.3, 1.10.0, 1.11.0, 1.12.0, 1.13.0, 1.14.0 and 1.15.0 digests equal the "
+    print(f"  [{'ok' if ok else 'FAIL'}] (y) recorded 1.8.3, 1.10.0, 1.11.0, 1.12.0, 1.13.0, 1.14.0, 1.15.0 and 1.17.0 digests equal the "
           f"values pulled from the registry (1.8.3/1.10.0/1.11.0 on 2026-12-07, 1.12.0 and "
           f"1.13.0 and 1.14.0 on 2026-12-08, 1.15.0 on 2026-12-09; 1.14.0 cross-checked by a second reader, "
-                 f"5 of 5 identical, and 1.15.0 likewise 5 of 5; 1.10.0's attestations remain one party only)")
+                 f"5 of 5 identical, and 1.15.0 likewise 5 of 5; 1.10.0's attestations and all of 1.17.0 (2026-12-21) are one party only)")
     fails += [] if ok else ["recorded digests differ from the pulled values"]
 
     def loader_arm(label, body, want):

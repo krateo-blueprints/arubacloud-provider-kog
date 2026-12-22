@@ -1,25 +1,72 @@
 ---
 type: Runbook
 title: oasgen-provider pin plan
-description: Which oasgen-provider version this repo pins, the two-step path forward, and the evidence each step rests on.
+description: Which oasgen-provider version this repo pins, how it got there, and the evidence each step rests on.
 tags: [aruba, kog, oasgen-provider, pin, upgrade]
-timestamp: 2026-12-05T00:00:00Z
+timestamp: 2026-12-21T00:00:00Z
 ---
 
 # The oasgen-provider pin, and the path forward
 
-The pinned version lives in one place: `PIN="${OASGEN_VERSION:-1.8.3}"` in
+The pinned version lives in one place: `PIN="${OASGEN_VERSION:-1.17.0}"` in
 `scripts/pin_verify.sh`. Nothing else in the repo names a version, so this document is the only
 record of *why* that number is what it is and what it moves to next.
 
-**Current pin: `1.8.3`.** Moved there on 2026-12-07 (step two, #197). The pin before it was 0.84.0, which had been set on 2026-11-18 on three measured axes.
+**Current pin: `1.17.0`.** Moved there in step three, for findby paging (#261). The pin before it was 1.8.3, set on 2026-12-07 (step two, #197).
 
-## The two steps
+## The steps
 
 | step | target | status |
 |---|---|---|
 | one | `0.86.0` | not yet run |
-| two | `1.8.3` | **done / current** since 2026-12-07 (re-targeted from `1.8.2` on 2026-12-05) |
+| two | `1.8.3` | done 2026-12-07 (re-targeted from `1.8.2` on 2026-12-05) |
+| three | `1.17.0` | **current** |
+
+## Step three: `1.17.0`
+
+**Why move.** A findby with no paging block reads the first page only, and Aruba's page is 50 items.
+A resource further on looks absent, so the controller sends a create for something that exists.
+1.16.0 added `offsetLimit` paging, and 1.17.0 fixes that release's known issue with declined creates.
+
+**Measured on 2026-12-21** with a stub in place of Aruba, 1.8.3 and 1.17.0 side by side, on kind
+clusters on GitHub runners. The evidence files were not committed.
+
+| check | 1.8.3 | 1.17.0 |
+|---|---|---|
+| definitions Ready | 36 of 36 | 36 of 36 |
+| generated CRDs | baseline | one optional field added, `status.conditions[].observedGeneration` |
+| update bodies, 15 kinds | baseline | identical |
+| status fields filled in | 63 of 64, 1 void | 63 of 64, 1 void |
+| in-place upgrade, 15 resources | | no create or delete sent, specs unchanged |
+| adopting item 111 of 120, no paging block | create sent | create sent |
+| adopting item 111 of 120, with paging | CRD refuses the block | adopted, no create |
+
+**Measured live on 2026-12-22**, against Aruba:
+
+- `pin_verify.sh` passed at 1.17.0 on a disposable machine. `Vpc`, `Subnet`, `SecurityGroup` and
+  `SecurityRule` were created and observed, drift was corrected on 4 of 4, and the deletes left nothing
+  behind. Their findby already used the new paging block, on lists of one page.
+- `paging_probe.py --walk` on the audit events, 46 items that day: reads at offsets 1, 23, 45 and 46
+  without `limit`, and all five pages of 10, returned exactly the items from that offset on.
+- **Not seen live: a second default page.** No list in the account held more than 50 items. The step
+  from item 50 to 51 rests on the offset reads above and on the stub.
+
+**Upgrade order.** Upgrade both oasgen-provider charts first, then apply the definitions. A CRD
+older than 1.16.0 refuses them.
+
+**Changes an operator can see**
+- RestDefinitions move to the finalizer `managedresource.krateo.io/finalizer`. Do not roll back past
+  oasgen-provider 1.8.2: older versions cannot remove it, and deletes hang.
+- An update delegated to a RESTAction (`CloudServer`) reads `Ready=False` until the next observe
+  confirms it, so a `kubectl wait` can take longer.
+- `UpdateBodyComplete=False` appears after an update that left some fields out. The update sent is
+  the same as before.
+- `SecurityRule`, `VpnRoute`, `VpcPeering` and `VpcPeeringRoute` also get `RequestBodyAddressable=False`:
+  Aruba's update accepts none of their `properties`, so an edit there is never sent.
+
+**`KeyPair` has no paging block**, because Aruba's document declares no `total` on its list.
+The live API did return `total: 0` for the account's empty list (2026-12-22), so the document may be
+what is incomplete. A list with key pairs in it has not been read.
 
 Step two was `1.8.2` until 2026-12-05. **The reasoning that kept it there was wrong and is
 retracted here rather than quietly replaced:** the argument was "1.8.3 does not resolve #1093, so

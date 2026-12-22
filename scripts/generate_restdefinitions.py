@@ -704,6 +704,7 @@ def build(provider, spec):
                        if has_list else False),
             get_q=query_params(spec, get_op[0], "get") if get_op else [],
             list_q=query_params(spec, coll, "get") if has_list else [],
+            findby_pagination=findby_pagination(spec, coll) if has_list else None,
         ))
     return results
 
@@ -901,7 +902,7 @@ def id_mapping_for(r, idp):
 # `values: []`) and nothing looks at it. No large collection and no pagination needed.
 #
 # `limit` is the same hazard from the other end (the target may not be in the first N),
-# `sort` reorders a list that findby only ever reads one page of, and `filter` narrows
+# `sort` reorders a list while findby walks it page by page, and `filter` narrows
 # it outright. `projection` had no observable effect on any value tried, but it is
 # shipped with an EMPTY description like the other three, so its semantics are unknown
 # and it is excluded on the same grounds rather than on a measured effect.
@@ -919,6 +920,30 @@ def id_mapping_for(r, idp):
 # We are the only consumer able to exercise the path at all (findby in 36 of 36 kinds,
 # configurationFields in 36 of 36), so a muddled result here is not recoverable elsewhere.
 VIEW_NARROWING_FINDBY_QUERY = ("offset", "limit", "filter", "sort", "projection")
+
+
+def findby_pagination(spec, coll):
+    """The findby `pagination` block, or None when the document cannot support one.
+
+    Aruba pages by offset (50 items by default), and a findby with no block reads page one
+    only, so an existing resource further on looks absent and is created again (#261). The walk
+    ends on the envelope's `total`: a list whose schema declares no `total` gets no block, and
+    oasgen then warns FindByPaginationNotDeclared for it. `limit` is not sent: Aruba honours it
+    downward only, and the walk advances by the items actually received.
+    """
+    op = spec["paths"][coll]["get"]
+    params = {deref(spec, p).get("name") for p in op.get("parameters", [])}
+    schema = deref(spec, op["responses"]["200"]["content"]["application/json"]["schema"])
+    if "offset" not in params or "total" not in merged_props(spec, schema)[0]:
+        return None
+    return {
+        "type": "offsetLimit",
+        "offsetLimit": {
+            "maxPages": 1000,
+            "request": {"offsetIn": "query", "offsetPath": "offset", "startOffset": 0},
+            "response": {"body": {"totalItemsPath": "total"}},
+        },
+    }
 
 
 def config_fields(r):
@@ -966,7 +991,10 @@ def render(r):
     excluded.update(q for q in r["list_q"] if q in VIEW_NARROWING_FINDBY_QUERY)
 
     if r["has_list"]:
-        verbs.append({"action": "findby", "method": "GET", "path": r["coll"]})
+        findby = {"action": "findby", "method": "GET", "path": r["coll"]}
+        if r["findby_pagination"]:
+            findby["pagination"] = r["findby_pagination"]
+        verbs.append(findby)
     if r["get_op"]:
         path, idp = r["get_op"]
         v = {"action": "get", "method": "GET", "path": path,

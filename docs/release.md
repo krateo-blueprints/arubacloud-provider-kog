@@ -199,8 +199,9 @@ patched OAS, every `requestFieldMapping.inPath` against the path parameters, eve
 
 ## Compatibility
 
-These manifests require **oasgen-provider >= 0.36.0**. That is the FLOOR, not the pin:
-the pin is **1.8.3** and is what CI validates (see [Usage](usage.md#prerequisites)). The
+These manifests require **oasgen-provider >= 1.16.0**, the first release whose CRD accepts
+the `offsetLimit` paging they declare. That is the FLOOR, not the pin:
+the pin is **1.17.0** and is what CI validates (see [Usage](usage.md#prerequisites)). The
 two were the same number when this section was written and have not been since; keeping
 them distinct matters because the floor explains what cannot be lowered, while the pin is
 what the evidence was gathered on. It is no longer a fork:
@@ -347,7 +348,7 @@ inferred, re-measured 2026-11-13 across the whole range the pin has travelled:
 |---|---|
 | 0.27.1 (a former pin) | `>=1.33.0-0` |
 | 0.34.0 | `>=1.36.0-0` |
-| 0.36.0 (**the floor**) | `>=1.36.0-0` |
+| 0.36.0 (a former floor) | `>=1.36.0-0` |
 | 0.37.0 | `>=1.36.0-0` |
 | 0.61.0 (a former pin) | `>=1.36.0-0` |
 | 0.63.1 (a former pin) | `>=1.36.0-0` |
@@ -355,9 +356,11 @@ inferred, re-measured 2026-11-13 across the whole range the pin has travelled:
 | 0.65.0 (a former pin) | `>=1.36.0-0` |
 | 0.66.0 (**skipped**, see below) | `>=1.36.0-0` |
 | 0.67.0 (a former pin) | `>=1.36.0-0` |
-| **0.84.0 (the pin)** | `>=1.36.0-0` |
+| 0.84.0 (a former pin) | `>=1.36.0-0` |
+| 1.8.3 (a former pin) | `>=1.36.0-0` |
+| **1.17.0 (the pin)** | `>=1.36.0-0` |
 
-So the floor has not moved since 0.34.0, and the pin reaching **0.84.0** costs nothing
+So the Kubernetes floor has not moved since 0.34.0, and the pin reaching **1.17.0** costs nothing
 further in cluster version — read from the published chart on 2026-11-18, not inferred:
 
 ```
@@ -451,7 +454,7 @@ resource — `profile/AiKey`, which is generated from `profile.json`:
   `{"metadata": {"name": "..."}}` against a full-replacement body, silently dropping
   the vendor's `location` and `tags`. No warning at generation time.
 
-So **0.36.0 is a floor, not a preference**: pinning lower ships an AiKey that is
+So **0.36.0 was the floor until paging raised it to 1.16.0**: pinning lower ships an AiKey that is
 either absent or wrong. If the pin is ever lowered, `profile` must come out of
 `scripts/providers.py` in the same change.
 

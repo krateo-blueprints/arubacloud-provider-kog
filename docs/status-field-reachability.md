@@ -76,8 +76,8 @@ example that `AiKey` and `LoadBalancer` declare no create verb, and that `CloudS
 
 **#198 stays open with its acceptance unmet.** This section records evidence for **64 of the 76**
 unobserved declarations (55 failure-only + 9 identifiers of unread parameterless kinds), produced by
-`tests/experimental/stub-harness/status_fields.py` against the pinned controller (rest-dynamic-controller
-1.8.3, image-pin guard OK) with a stub in place of Aruba. **The 64 are computed from the definitions, not
+`tests/experimental/stub-harness/status_fields.py` against rest-dynamic-controller 1.8.3, the pin
+at the time (image-pin guard OK), with a stub in place of Aruba. A re-run on 2026-12-21 gave the same 63 of 64 at 1.17.0. **The 64 are computed from the definitions, not
 typed**: the count agrees (55 on 28 kinds, 9, and the 12 left out are 10 parent-scoped + 2 vendor-404).
 
 What a row in the last column means, exactly: **the controller lifted the field out of a response that the

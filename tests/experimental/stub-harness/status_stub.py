@@ -97,8 +97,7 @@ class S(stub.H):
         for t in TABLE:
             m = t["list"].match(path)
             if m and self.command == "GET":
-                vals = list(t["items"].values())
-                return 200, {"total": len(vals), "self": path, "values": vals}
+                return 200, stub.list_page(list(t["items"].values()), path, q)
             if m and self.command == "POST":
                 b = json.loads(raw or b"{}")
                 name = (b.get("metadata") or {}).get("name")
