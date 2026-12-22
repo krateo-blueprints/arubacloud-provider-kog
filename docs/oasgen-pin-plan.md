@@ -41,6 +41,16 @@ clusters on GitHub runners. The evidence files were not committed.
 | adopting item 111 of 120, no paging block | create sent | create sent |
 | adopting item 111 of 120, with paging | CRD refuses the block | adopted, no create |
 
+**Measured live on 2026-12-22**, against Aruba:
+
+- `pin_verify.sh` passed at 1.17.0 on a disposable machine. `Vpc`, `Subnet`, `SecurityGroup` and
+  `SecurityRule` were created and observed, drift was corrected on 4 of 4, and the deletes left nothing
+  behind. Their findby already used the new paging block, on lists of one page.
+- `paging_probe.py --walk` on the audit events, 46 items that day: reads at offsets 1, 23, 45 and 46
+  without `limit`, and all five pages of 10, returned exactly the items from that offset on.
+- **Not seen live: a second default page.** No list in the account held more than 50 items. The step
+  from item 50 to 51 rests on the offset reads above and on the stub.
+
 **Upgrade order.** Upgrade both oasgen-provider charts first, then apply the definitions. A CRD
 older than 1.16.0 refuses them.
 
@@ -55,6 +65,8 @@ older than 1.16.0 refuses them.
   Aruba's update accepts none of their `properties`, so an edit there is never sent.
 
 **`KeyPair` has no paging block**, because Aruba's document declares no `total` on its list.
+The live API did return `total: 0` for the account's empty list (2026-12-22), so the document may be
+what is incomplete. A list with key pairs in it has not been read.
 
 Step two was `1.8.2` until 2026-12-05. **The reasoning that kept it there was wrong and is
 retracted here rather than quietly replaced:** the argument was "1.8.3 does not resolve #1093, so

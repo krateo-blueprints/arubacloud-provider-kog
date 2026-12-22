@@ -425,6 +425,9 @@ option the two sides leave.
 | `limit=500` | 200 | 1175 | **50** | yes |
 | `limit=2000` | 200 | 1175 | **50** | yes |
 
+*Added 2026-12-22:* the same list held 46 items by then. Reads at an `offset`, with and without
+`limit`, returned exactly the items from that offset on (`paging_probe.py --walk`).
+
 So the default page is 50, `limit` is honoured **downward only**, and a larger
 `limit` is silently ignored. There is no request that returns item 51 — you
 cannot opt out of paging by asking for one big page.

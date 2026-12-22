@@ -17,7 +17,7 @@ The answer measured on 2026-11-06 was: default page 50, `limit` honoured
 DOWNWARD ONLY (limit=2000 still returns 50). It only shows up on a collection
 with more than 50 objects; every resource collection in the test account holds
 at most 6, so `--scan` exists to find one that is big enough. In that account
-only `Aruba.Audit/events` qualifies, with 1175.
+only `Aruba.Audit/events` qualified, with 1175. On 2026-12-22 it held 46.
 
 This is READ-ONLY: GET only, nothing created, nothing billed.
 
