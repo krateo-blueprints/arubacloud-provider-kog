@@ -2696,3 +2696,32 @@ rather than merely absent from a log.
 the provider is an unrelated moving part — and 36 generated controllers on one kind
 node saturate the node's systemd, which is how the full-stack attempt died.
 
+
+### CloudServer at 1.17.0, and an endpoint token that expired (2026-12-24)
+
+`tests/ga/chains/cloudserver.yaml` on the released stack (oasgen-provider and
+rest-dynamic-controller 1.17.0, snowplow 1.12.57), on a disposable kind cluster: `Vpc`,
+`Subnet`, `SecurityGroup`, `BlockStorage` and `CloudServer` were created, a change made
+behind the controller's back was corrected on all five, and all five ended with
+`delete verified`. Nothing was left on the account. This is the live check that the
+delegated delete of `CloudServer` waited for (#208).
+
+**The fault found while preparing it.** The RESTActions call Aruba through the
+`arubacloud-endpoint` Secret, and `pin_verify.sh` copied a token into it once. A token
+lasts about an hour. Rehearsed against a stand-in for Aruba whose tokens expire after 4
+minutes:
+
+| endpoint Secret | drift on `CloudServer` | delete of `CloudServer` |
+|---|---|---|
+| copied in once | not corrected | 401 each time, the server stays |
+| `eso/endpoint-externalsecret.yaml` | corrected | `delete verified` |
+
+**What Aruba does with a shorter update body (#201).** The controller leaves out of a PUT
+the fields its update schema does not have. Three of the 12 affected kinds were in this
+chain. Aruba accepted each PUT, and the values read before and after it are the same:
+
+| kind | left out of the PUT | answer | afterwards |
+|---|---|---|---|
+| `Subnet` | `network.address`, `type` | 200 | both unchanged |
+| `BlockStorage` | `bootable`, `image` | 202 | both unchanged |
+| `SecurityGroup` | `preset` | 200 | not readable: Aruba never returns `preset` |

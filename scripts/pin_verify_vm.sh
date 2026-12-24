@@ -12,6 +12,9 @@
 #   2. scripts/paging_probe.py --walk: read-only, does `offset` reach every item of a long list?
 #   3. one key pair list, read-only: does Aruba return the `total` its document omits?
 #
+# Another chain: set CHAIN, CHAIN_ARGS and WITH_SNOWPLOW, which scripts/pin_verify.sh reads. For
+# the paid CloudServer: CHAIN=tests/ga/chains/cloudserver.yaml CHAIN_ARGS=--with-billable WITH_SNOWPLOW=1
+#
 # Exit 0 only if 1 and 2 both pass. The logs are in RESULTS_DIR (default /tmp/results).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -47,6 +50,7 @@ sudo install "$D/kind" "$D/kubectl" "$D/helm" /usr/local/bin/
 
 export CLUSTER=aruba-pin GA_PROJECT KEEP=1 CRED_SOURCE=bootstrap PIN_KUBECONFIG="$D/kubeconfig"
 export KUBE_CONTEXT="kind-$CLUSTER"
+export SKIP_LOAD_GATE=1      # nothing else runs on this machine, and the gate reads macOS tools
 trap 'kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true' EXIT
 
 # pin_verify.sh builds the cluster and then waits for this Secret to appear.

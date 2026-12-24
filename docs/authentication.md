@@ -352,8 +352,11 @@ thing standing between them.
 ## RESTAction credentials
 
 The CloudServer RESTActions run under Snowplow's identity and therefore use their
-own **Endpoint** Secret (`restactions/compute/endpoint.yaml`) carrying the same
-`server-url` + `token`. Keep it in sync with the token Secret above.
+own **Endpoint** Secret, `krateo-system/arubacloud-endpoint`, with the `server-url`
+and the same kind of `token`. `eso/endpoint-externalsecret.yaml` creates and refreshes
+it. Do not paste a token there by hand: a CloudServer is deleted through this Secret,
+so once that token expires (after about an hour) the delete is answered 401 and the
+server keeps running and billing.
 
 
 ## Rotation: use External Secrets Operator
@@ -374,6 +377,8 @@ here drifted from what actually works and cost an afternoon:
 - `eso/clustersecretstore.yaml` — the webhook generator performing the
   client-credentials exchange
 - `eso/externalsecret.yaml` — writes `default/arubacloud-token`, key `token`
+- `eso/endpoint-externalsecret.yaml` — writes `krateo-system/arubacloud-endpoint`
+  for the CloudServer RESTActions
 - `scripts/eso-bootstrap.sh` — stores the client credential once; this is the only
   step that needs the client secret, and it prompts on the terminal so the value
   never reaches your shell history or a process listing
