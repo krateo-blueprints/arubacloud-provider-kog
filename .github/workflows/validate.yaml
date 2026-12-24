@@ -43,7 +43,7 @@ env:
   #   0.52.0  #424  OAS 3.0 `nullable: true` and `minProperties` reach the CRD --
   #           these documents are 3.0.1 and this closes evolution-doc item A1
   #           #421  a fieldMapping no longer deletes the spec property it reads
-  #           from; every get/update/delete here uses requestFieldMapping
+  #           from; every get/update/delete here used requestFieldMapping then
   #           #456  an excludedSpecFields entry matching nothing is now reported
   #
   # NOT 0.53.0, deliberately: it bumps plumbing v1.14.2 -> v1.27.0, which stamps
@@ -93,7 +93,7 @@ jobs:
       - name: scripts/validate.py
         # Enforces: the vendored OAS is byte-for-byte unmodified (sha256 vs
         # CHECKSUMS.txt), every verb path+method exists in its document, every
-        # requestFieldMapping.inPath is a real path parameter, async poll paths
+        # fieldMapping.inPath is a real path parameter, async poll paths
         # match verbatim and carry their {handleParam}, oasPath satisfies the CRD
         # regex, sample apiVersions match the derived CRD versions, and every chart
         # lints and renders.

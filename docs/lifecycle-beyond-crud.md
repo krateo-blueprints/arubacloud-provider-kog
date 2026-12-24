@@ -86,7 +86,7 @@ resource:
   verbsDescription:            # observe only — this is what verifies convergence
     - {action: findby, method: GET, path: .../cloudServers}
     - {action: get,    method: GET, path: .../cloudServers/{cloudServerId},
-       requestFieldMapping: [{inPath: cloudServerId, inCustomResource: status.metadata.id}]}
+       fieldMapping: [{inPath: cloudServerId, inCustomResource: status.metadata.id}]}
 ```
 
 - The controller invokes the **create** RESTAction every reconcile until the

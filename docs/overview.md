@@ -47,7 +47,7 @@ exist only in **oasgen-provider** of oasgen-provider and RDC:
 - `identifiers: [metadata.name]` — a **nested identifier**, no flattening proxy.
 - `additionalStatusFields: [metadata.id]` — surfaces the server-assigned id into
   `status.metadata.id`.
-- `requestFieldMapping` — feeds `status.metadata.id` back into the `{id}` path
+- `fieldMapping` — feeds `status.metadata.id` back into the `{id}` path
   parameter of `get`/`update`/`delete`.
 - `excludedSpecFields` — drops fields the API returns but must not appear in spec.
 

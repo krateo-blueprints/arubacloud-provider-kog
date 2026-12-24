@@ -29,7 +29,7 @@ For each provider spec it:
 3. **Detects the metadata wrapper** — if the create body has a top-level
    `metadata` object, it uses the nested-identifier recipe.
 4. **Emits** identifiers, status fields, excluded fields, per-verb
-   `requestFieldMapping`, and `configurationFields` from each operation's query
+   `fieldMapping`, and `configurationFields` from each operation's query
    parameters (`api-version` for all verbs; list params for `findby`; etc.).
 
 ### Field rules

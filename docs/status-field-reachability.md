@@ -221,9 +221,8 @@ reported unreachable). `--self-test` plants an undeclared field, an empty tree a
 
 - **#234, question 3** (how `spec` is derived for a `createApiRef`-only kind): nothing here settles it.
   `createApiRef` appears in none of the 36 definitions. Question 1 (does `fieldMapping[].inPath` behave
-  like `requestFieldMapping[].inPath`) is touched only in that `AlertRule` is the one kind with a
-  findby `fieldMapping`; its declared `id` resolves in the unmapped schema, so the reachability result
-  does not depend on the answer.
+  like `requestFieldMapping[].inPath`) is answered by #259: yes. With the name changed on all 36 kinds, the
+  generated CRDs and the requests are the same (1.17.0, a stub in place of Aruba, requests on 15 kinds).
 - **#208** (`deleteApiRef` orphan risk): `CloudServer` is one of the unread kinds (3 declarations) and
   its delete is delegated. Closing those fields needs a billable create whose teardown rests on the
   path #208 says has no end-to-end guarantee. Do not close them without a residue check.

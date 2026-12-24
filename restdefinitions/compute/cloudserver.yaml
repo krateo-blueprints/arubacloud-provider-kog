@@ -50,7 +50,7 @@ spec:
     - action: get
       method: GET
       path: /projects/{projectId}/providers/Aruba.Compute/cloudServers/{cloudServerId}
-      requestFieldMapping:
+      fieldMapping:
       - inPath: cloudServerId
         inCustomResource: status.metadata.id
     - action: create

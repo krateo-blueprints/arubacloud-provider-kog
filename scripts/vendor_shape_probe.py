@@ -602,7 +602,7 @@ def build_plan(root=ROOT):
             entry["get"] = gb
             if gb is not None:
                 gp = needs_parent(gb["verb"]["path"])
-                maps = gb["verb"].get("requestFieldMapping") or []
+                maps = gb["verb"].get("fieldMapping") or []
                 src = {m.get("inPath"): m.get("inCustomResource") for m in maps}
                 if len(gp) == 1 and str(src.get(gp[0], "")).startswith("status."):
                     entry["get_param"] = gp[0]

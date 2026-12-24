@@ -39,7 +39,7 @@ spec:
     - action: get
       method: GET
       path: /projects/{projectId}/providers/Aruba.Network/loadBalancers/{id}
-      requestFieldMapping:
+      fieldMapping:
       - inPath: id
         inCustomResource: status.metadata.id
     configurationFields:

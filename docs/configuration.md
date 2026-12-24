@@ -87,11 +87,11 @@ Each `RestDefinition` (`ogen.krateo.io/v1alpha1`) declares:
 | `resource.identifiers` | nested identifier(s), e.g. `[metadata.name]` — no flattening proxy |
 | `resource.additionalStatusFields` | fields surfaced into `status`, e.g. `[metadata.id]` |
 | `resource.excludedSpecFields` | fields the API returns but that must not appear in spec |
-| `resource.verbsDescription[]` | one entry per verb: `action`, `method`, `path`, optional `requestFieldMapping` |
+| `resource.verbsDescription[]` | one entry per verb: `action`, `method`, `path`, optional `fieldMapping` |
 | `resource.configurationFields[]` | maps OpenAPI query params to actions → the `<Kind>Configuration` surface |
 | `resource.createApiRef` / `updateApiRef` / `deleteApiRef` | delegate that verb to a Snowplow RESTAction (multi-call lifecycle) |
 
-`requestFieldMapping` feeds a status field back into a path parameter (e.g.
+`fieldMapping` feeds a status field back into a path parameter (e.g.
 `inPath: id` ← `inCustomResource: status.metadata.id`), which is what lets
 `get`/`update`/`delete` address a resource by its server-assigned id.
 

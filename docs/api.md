@@ -48,7 +48,7 @@ Top-level `spec`:
 | `action` | string | one of `findby`, `get`, `create`, `update`, `delete` |
 | `method` | string | HTTP method |
 | `path` | string | OpenAPI path template (path params in `{braces}`) |
-| `requestFieldMapping` | []object | `{inPath: <param>, inCustomResource: <field>}` — feeds a CR/status field into a path param |
+| `fieldMapping` | []object | `{inPath: <param>, inCustomResource: <field>}` — feeds a CR/status field into a path param. With `inResponse` instead of `inPath` it reads a field of the answer into the CR (`AlertRule`). The older name for the request side, `requestFieldMapping`, is deprecated upstream and not used here since #259 |
 
 Example (`restdefinitions/network/subnet.yaml`):
 
@@ -67,7 +67,7 @@ spec:
     excludedSpecFields: [id]
     verbsDescription:
     - {action: get, method: GET, path: /projects/{projectId}/providers/Aruba.Network/vpcs/{vpcId}/subnets/{id},
-       requestFieldMapping: [{inPath: id, inCustomResource: status.metadata.id}]}
+       fieldMapping: [{inPath: id, inCustomResource: status.metadata.id}]}
     # ...findby/create/update/delete likewise
 ```
 

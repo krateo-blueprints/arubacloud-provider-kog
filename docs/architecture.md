@@ -79,7 +79,7 @@ handles it declaratively:
 
 - `identifiers: [metadata.name]` — a **nested** identifier;
 - `additionalStatusFields: [metadata.id]` — lifts the server id into `status`;
-- `requestFieldMapping: [{inPath: id, inCustomResource: status.metadata.id}]` on
+- `fieldMapping: [{inPath: id, inCustomResource: status.metadata.id}]` on
   get/update/delete — feeds the `{id}` path parameter from status.
 
 See [adding-a-resource](adding-a-resource.md) for the exact rules and
