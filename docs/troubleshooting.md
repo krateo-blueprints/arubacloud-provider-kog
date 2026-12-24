@@ -126,6 +126,37 @@ RESTAction's jq against the contract in
 
 Checking the jq is necessary but not sufficient, and a `200` does not prove the delegation worked: do not trust it here, and assert on the resource itself (does it exist, does it have the expected state). A write stage whose path jq fails is skipped with no stage outcome and the call still answers `200`, so a failing jq is indistinguishable from success at the HTTP layer. This is [snowplow#1001](https://github.com/krateo-platformops/snowplow/issues/1001), **open** as of 2026-11-28; on 2026-11-03 it was widened from writes to cover reads as well.
 
+## A resource stays at `CreateOutcomeUnknown` or `CreateOutcomeUnresolved`
+
+The controller sent a create and never learned the result: the connection broke, Aruba answered with a server
+error, or the controller was stopped in between. The CR carries the annotation `krateo.io/external-create-pending`,
+and after 15 minutes the reason changes from `CreateOutcomeUnknown` to `CreateOutcomeUnresolved`.
+
+**It waits on purpose.** The create may have worked, and a second one could make a second resource that costs money.
+The controller keeps looking the resource up by name at every resync (3 minutes), but "not in the list" is no
+proof that it does not exist, so it never sends the create again by itself. Upstream:
+[oasgen-provider#901](https://github.com/krateo-platformops/oasgen-provider/issues/901).
+
+**Look for the resource at Aruba, by its name and in the right project, then:**
+
+| at Aruba | what to do |
+|---|---|
+| it exists | nothing. The next lookup finds it, and the CR becomes `Ready` without a second create |
+| it does not exist | remove the annotation. The controller then sends one create |
+| you cannot tell | wait, or ask Aruba support. Do not remove the annotation |
+
+```sh
+kubectl annotate <kind> <name> -n <namespace> krateo.io/external-create-pending-
+```
+
+Both ways were tested at 1.17.0 with a stub in place of Aruba (#255). A resource that is only created **before
+its controller may read the token Secret** is a different case: it shows `ObserveFailed`, sends nothing, and goes on by
+itself once the Role exists.
+
+**We do not use oasgen's `absenceIsAuthoritative`,** which ends the wait after a set time. It requires that the fields a
+resource is looked up by can never change at the vendor. Ours are looked up by name, and Aruba's update accepts a new
+name on 28 of the 36 kinds: a renamed resource would look absent and be created again.
+
 ## A resource stays in `Deleting` because Aruba never finishes the delete
 
 Aruba can accept a `DELETE`, move the resource to state `Deleting`, and never finish. The API keeps

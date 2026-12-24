@@ -113,8 +113,10 @@ column below drifts from `tests/experimental/stub-harness/evidence-status-fields
 stub-harness self-test recomputes from the committed CRs.
 
 Run caveat, recorded because it cost the first two collections: oasgen provisions each kind's
-credential-Secret Role lazily (27 of 28 after about 90 minutes at host load 60). A CR whose controller
-tried before that is stuck on `krateo.io/external-create-pending` and does not recover. The driver's `redo`
+credential-Secret Role lazily (27 of 28 after about 90 minutes at host load 60). Some CRs stayed on
+`krateo.io/external-create-pending`. We blamed the missing Role; that was wrong (#255, 2026-12-24): a CR that is only
+too early recovers by itself, one whose create was interrupted waits
+([troubleshooting](troubleshooting.md)). The driver's `redo`
 waits until every controller can read the token, recreates the unobserved CRs, and a CR with `Ready=Unknown`
 / `ObserveFailed` counts as NOT observed (the first judging counted it as observed and printed 46 false
 `EMPTY` verdicts; the planted arm now catches that).
