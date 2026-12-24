@@ -2768,11 +2768,14 @@ def verify_findby_query_params_cannot_exclude_target(errors):
     or a body schema that does not resolve is its own error naming the stage, never a
     "no defect" result.
 
-    Known instances live in KNOWN_FINDBY_FILTER_HAZARD and are REPORTED, not failed:
-    there is no local remedy (findby query parameters are pruned here, a findby cannot
-    be blinded via a Configuration, and the vendored OAS is never modified), and a
-    permanently red gate gets ignored. A kind NOT in the list fails the build, and a
-    listed kind that no longer hits is an error (a stale exemption stops guarding).
+    THE LOCAL REMEDY is to hold the parameter out of both places a user can set it: list
+    it in excludedSpecFields AND leave it out of configurationFields. Then nothing can give
+    it a value. Such a parameter is counted as held out, not as a hit; one half alone is
+    still a hit. AlertRule's serviceTypology was the one instance (#203).
+
+    An instance with no remedy would go into KNOWN_FINDBY_FILTER_HAZARD, which is REPORTED,
+    not failed. A kind NOT in the list fails the build, and a listed kind that no longer
+    hits is an error (a stale exemption stops guarding).
 
     What it cannot see: a write that changes the field through a path other than the
     create/update body (e.g. a dedicated sub-resource verb); oneOf/anyOf body branches
@@ -2780,11 +2783,7 @@ def verify_findby_query_params_cannot_exclude_target(errors):
     oasgen actually maps the shared name at runtime. It is a static over-approximation of
     "can disagree", not a proof that the filter is sent.
     """
-    KNOWN_FINDBY_FILTER_HAZARD = {
-        "AlertRule": "findby GET alertRules declares query parameter serviceTypology, and "
-                     "the create/update body carries alertInfo.serviceTypology; "
-                     "oasgen-provider#1090. No local remedy exists.",
-    }
+    KNOWN_FINDBY_FILTER_HAZARD = {}
     docs = _load_configmap_docs()
     all_docs = [(n, k, d) for n, kd in sorted(docs.items()) for k, d in sorted(kd.items())]
     if not all_docs:
@@ -2851,7 +2850,7 @@ def verify_findby_query_params_cannot_exclude_target(errors):
             return None
         return body_names(doc, schema, frozenset())
 
-    examined_params, kinds, hits = 0, 0, {}
+    examined_params, held_total, kinds, hits = 0, 0, 0, {}
     delegated_unread = []  # (kind, path, problem): a delegated body that could not be read
     native_read = delegated_read = 0   # write bodies examined, by route
     no_findby = 0
@@ -2874,6 +2873,12 @@ def verify_findby_query_params_cannot_exclude_target(errors):
         qp = query_params(found[0], found[1], found[2])
         examined_params += len(qp)
         excluded = set(res.get("excludedSpecFields") or [])
+        # Settable on findby through the Configuration. Held out = in neither place.
+        settable = {(f.get("fromOpenAPI") or {}).get("name")
+                    for f in res.get("configurationFields") or []
+                    if {"*", "findby"} & set((f.get("fromRestDefinition") or {}).get("actions") or [])}
+        held_out = {q for q in qp if q in excluded and q not in settable}
+        held_total += len(held_out)
         for action in ("create", "update"):
             if action not in verbs:
                 continue
@@ -2881,7 +2886,7 @@ def verify_findby_query_params_cannot_exclude_target(errors):
             if names is None:
                 continue
             native_read += 1
-            for q in sorted(qp):
+            for q in sorted(set(qp) - held_out):
                 if q in names and not (names[q] == 1 and q in excluded):
                     hits.setdefault(kind, []).append((q, action, names[q], path))
         # The delegated bodies: static keys of each RESTAction stage payload. A top-level
@@ -2890,7 +2895,7 @@ def verify_findby_query_params_cannot_exclude_target(errors):
         delegated_unread.extend((kind, path, pr) for pr in problems)
         for verb, rpath, names, raw, _code in reads:
             delegated_read += 1
-            for q in sorted(qp):
+            for q in sorted(set(qp) - held_out):
                 if q in names and not (names[q] == 1 and q in excluded):
                     line = _line_of(raw, r"[{,]\s*\"?" + re.escape(q) + r"\"?\s*:")
                     hits.setdefault(kind, []).append(
@@ -2908,8 +2913,9 @@ def verify_findby_query_params_cannot_exclude_target(errors):
                 "body can change -- %s. oasgen-provider#1090: that parameter is sent as a "
                 "list filter, can exclude the resource being looked for, findby reports "
                 "not-found and the controller CREATES A DUPLICATE billable resource. "
-                "Remove the parameter from findby, or add the kind to "
-                "KNOWN_FINDBY_FILTER_HAZARD with the reason if no remedy exists."
+                "Hold it out: list it in excludedSpecFields and leave it out of "
+                "configurationFields (VIEW_NARROWING_FINDBY_QUERY in "
+                "generate_restdefinitions.py does both)."
                 % (kind, items[0][3], detail))
     for kind, kpath, pr in delegated_unread:
         errors.append("%s (%s): %s, so a findby query parameter colliding with that write "
@@ -2924,11 +2930,11 @@ def verify_findby_query_params_cannot_exclude_target(errors):
                       "findby query parameters. There were 36 kinds on 2026-12-06, so "
                       "zero means the walk broke, not that the repository changed.")
     else:
-        print("Examined %d findby query parameter(s) across %d kind(s) (%d definition(s) "
+        print("Examined %d findby query parameter(s) (%d held out) across %d kind(s) (%d definition(s) "
               "have no findby): %d write body(ies) read from the OAS, %d delegated body(ies) "
               "read from a RESTAction payload, %d delegated body(ies) unreadable; %d kind(s) "
               "with a write-body collision (%d known)"
-              % (examined_params, kinds, no_findby, native_read, delegated_read,
+              % (examined_params, held_total, kinds, no_findby, native_read, delegated_read,
                  len(delegated_unread), len(hits),
                  len(set(hits) & set(KNOWN_FINDBY_FILTER_HAZARD))))
 

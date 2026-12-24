@@ -19,7 +19,7 @@ kubectl logs deploy/oasgen-provider -n krateo-system
 Common causes:
 
 - **Wrong provider image or version.** These RestDefinitions need
-  oasgen-provider **≥ 0.84.0**. Check the deployment image is
+  oasgen-provider **≥ 1.16.0**. Check the deployment image is
   `ghcr.io/krateo-platformops/oasgen-provider` at that version or newer; older
   lineages reject or mis-handle these definitions. Below **0.35.0** the failure is
   total and unhelpfully silent: libopenapi cannot parse these OAS documents, so
@@ -125,6 +125,51 @@ RESTAction's jq against the contract in
 [lifecycle-beyond-crud](lifecycle-beyond-crud.md#runtime-contracts-verified-against-rdc-source).
 
 Checking the jq is necessary but not sufficient, and a `200` does not prove the delegation worked: do not trust it here, and assert on the resource itself (does it exist, does it have the expected state). A write stage whose path jq fails is skipped with no stage outcome and the call still answers `200`, so a failing jq is indistinguishable from success at the HTTP layer. This is [snowplow#1001](https://github.com/krateo-platformops/snowplow/issues/1001), **open** as of 2026-11-28; on 2026-11-03 it was widened from writes to cover reads as well.
+
+## A resource stays in `Deleting` because Aruba never finishes the delete
+
+Aruba can accept a `DELETE`, move the resource to state `Deleting`, and never finish. The API keeps
+answering 200 for it, so the controller keeps the finalizer and tries again. That is correct: the
+resource still exists. We have measured it on `BackupPolicyAssignment`, and on a `BackupPolicy` that
+such an assignment refers to; the longest was 56 days
+([aruba-api-blockers](aruba-api-blockers.md), raised as [#34](https://github.com/Arubacloud/api/issues/34)).
+
+**1. Do not trust the message in the condition.** It can be days old: a repeated identical error does not
+move `lastTransitionTime`, and a controller scaled to 0 updates nothing. One condition we read was about 10
+days old and named a problem that was gone. Look at its age, and check that the controller runs:
+
+```sh
+kubectl get <kind> <name> -n <namespace> -o jsonpath='{range .status.conditions[*]}{.type}{"\t"}{.reason}{"\t"}{.lastTransitionTime}{"\n"}{end}'
+kubectl get deploy -A | grep <kind-in-lower-case>
+```
+
+**2. Ask the API.** Send a `GET` for the resource by its id. The path is the `get` path in
+`restdefinitions/`, the id is in the CR's `status`:
+
+| answer | meaning | what to do |
+|---|---|---|
+| 404 | the resource is gone | nothing: the controller removes the finalizer at its next pass |
+| 200, state `Deleting`, for minutes | an ordinary slow delete | wait |
+| 200, state `Deleting`, for hours or days | stuck at Aruba | step 3 |
+| 401 | the token has expired, which says nothing about the resource | refresh the token and ask again |
+
+**3. Report the id to Aruba support, and leave the CR where it is.** Nothing in the cluster can finish the
+delete. The CR costs nothing, holds the id, and goes away by itself once the API answers 404.
+
+**4. Only if the CR has to go first** (a namespace or a cluster that must be removed): write down the kind and
+the id, then remove the finalizer by hand. From then on nothing in Kubernetes knows about the resource. **Never do
+this while the resource can still cost money**, a `Kaas` or a `CloudServer` for example: get a 404 first.
+
+```sh
+kubectl patch <kind> <name> -n <namespace> --type=merge -p '{"metadata":{"finalizers":null}}'
+```
+
+**Until Aruba has removed it:**
+
+- Give a new resource of this kind another name. The controller looks a resource up by name, so with the old
+  name it adopts the one in `Deleting` and reports it `Ready` (measured).
+- A volume with a stuck `BackupPolicyAssignment` refuses a new one: `There is already a backup policy assigned
+  to the resource`. The volume itself shows nothing. Use another volume; the old one can still be deleted.
 
 ## Async polling never completes (or the RestDefinition is rejected)
 

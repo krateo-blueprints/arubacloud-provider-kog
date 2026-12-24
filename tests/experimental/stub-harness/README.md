@@ -85,6 +85,12 @@ against the AlertRule kind. A sentinel `SENTINEL-TYPOLOGY-7f3a` was set on
 unnoticed. `controller.log` is the controller's own view (its Authorization is
 `***REDACTED***`); `cr.json` is the applied CR.
 
+**Since #203 a Configuration can no longer set `serviceTypology` or `serviceName`.** `evidence-203/requests-all.json`
+(2026-12-24, at 1.17.0) is `control.py` with those definitions: the API server drops the field, `api-version=9.9` still
+reaches the query, and neither parameter is sent at all, not even empty. The same run with the definitions from before
+still sent `serviceTypology=CONFIG-TYPOLOGY-C1`. `control.py --self-test` holds the new run to that and shows that the
+old one fails it.
+
 ## What this cannot show
 
 - **How the real vendor interprets a parameter.** The stub answers from memory with shapes
@@ -141,10 +147,14 @@ builds one cluster per version (`kog-v1110-0`, `-1`; `PRUNE_KINDS_OASGEN` is the
 explicit pin (a VOID stops the run), and tears down with verification. `compare` is offline. Evidence:
 `evidence-v1110/{1.8.3,1.11.0}/` and `evidence-v1110/compare.txt`, re-read by `v1110_compare.py --self-test`.
 
-- **Control fired at 1.8.3** (15 of 15 kinds): `UnmodelledKeysPresent` says an update sends `spec.metadata: id, project, uri`
-  WHOLE; none of the three is in any PUT body.
-- **Run 1, 1.11.0: the misreport SURVIVES.** The Event text is **byte-identical** at both versions on all 15 kinds, and
-  the first PUT body is identical too. So the 1152 fix (first carried by 1.8.7) does not change this Event in this setup.
+- **Control fired at 1.8.3** (15 of 15 kinds): `UnmodelledKeysPresent` names `spec.metadata: id, project, uri`; none of the
+  three is in any PUT body.
+- **Run 1, 1.11.0:** the Event text is **byte-identical** at both versions on all 15 kinds, and the first PUT body is
+  identical too. 1.17.0 gives the same text for `Image`, `SecurityGroup` and `Subnet` (2026-12-24).
+- **RETRACTED 2026-12-24: this was called a misreport, and it is not one (#243).** We read the Event as "`id`, `project`
+  and `uri` are sent". It says that `spec.metadata` is sent whole, and the names after the colon are the keys the vendor
+  holds and the CR does not: "whether the vendor then drops the keys it was **not sent**" comes right after. That is
+  what the PUT shows. The full sentence was in our own evidence from the start; we quoted half of it.
 - **Run 2, pruned set: identical on all 15 kinds** (every path the PUT lost, and the `properties`-key bit). No regression.
 - **New at 1.11.0, `UpdateBody*` conditions** (none exist at 1.8.3). On the 10 kinds whose update succeeded in the stub:
   `UpdateBodyComplete=False` / `UpdateBodyPathsPruned` naming the paths, or, for **`SecurityRule` and `VpnRoute`**,
