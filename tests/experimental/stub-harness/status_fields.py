@@ -546,8 +546,8 @@ def apply_and_collect(repo, out, rows):
 
 def redo(repo, out, rows):
     """kubectl only. oasgen provisions each kind's credential-Secret Role LAZILY (observed: 27 of 28 after ~90 minutes at
-    host load 60). A CR whose controller tried before that is stuck with `krateo.io/external-create-pending` ("the create
-    outcome is unresolved") and does not recover on its own. So: wait until EVERY kind's controller may read the token
+    host load 60). Some CRs stayed at `krateo.io/external-create-pending` ("the create outcome is unresolved"), which an
+    interrupted create leaves behind and a missing Role alone does not (#255). So: wait until EVERY kind's controller may read the token
     Secret, delete each CR that is not yet observed (stripping its finalizer), and let apply_and_collect recreate it.
     The same CR spec is re-applied; the stub is stateful by name, so a half-made item is adopted, not duplicated."""
     import time
