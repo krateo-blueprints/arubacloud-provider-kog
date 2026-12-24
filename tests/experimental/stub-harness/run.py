@@ -77,37 +77,41 @@ def capture_requests(fetch_log_text, waiter=None, timeout=CAPTURE_TIMEOUT, step=
 
 RD = "arubacloud-metering-alertrule"
 
+# At column 0 on purpose: an indented `---` is not a document separator, and kubectl then refuses the whole input.
+STUB_MANIFEST = """
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: aruba-stub, namespace: aruba-stub}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: aruba-stub}}
+  template:
+    metadata: {labels: {app: aruba-stub}}
+    spec:
+      containers:
+      - name: stub
+        image: python:3.12-alpine
+        imagePullPolicy: IfNotPresent
+        command: [python3, -u, /src/stub.py, "8080"]
+        volumeMounts: [{name: src, mountPath: /src}]
+      volumes: [{name: src, configMap: {name: stub-src}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: aruba-stub, namespace: aruba-stub}
+spec:
+  selector: {app: aruba-stub}
+  ports: [{port: 8080, targetPort: 8080}]
+"""
+
 
 def main():
     sh("docker", "pull", "-q", "python:3.12-alpine", check=False)
-    sh("kind", "load", "docker-image", "python:3.12-alpine", "--name", CL)
+    # Only saves a pull: it fails with a containerd image store, and the node then pulls the image itself.
+    sh("kind", "load", "docker-image", "python:3.12-alpine", "--name", CL, check=False)
     create_idem(K, ["ns", "aruba-stub"])
     create_idem([*K, "-n", "aruba-stub"], ["configmap", "stub-src", f"--from-file=stub.py={HERE}/stub.py"])
-    sh(*K, "apply", "-f", "-", inp=f"""
-    apiVersion: apps/v1
-    kind: Deployment
-    metadata: {{name: aruba-stub, namespace: aruba-stub}}
-    spec:
-      replicas: 1
-      selector: {{matchLabels: {{app: aruba-stub}}}}
-      template:
-        metadata: {{labels: {{app: aruba-stub}}}}
-        spec:
-          containers:
-          - name: stub
-            image: python:3.12-alpine
-            imagePullPolicy: IfNotPresent
-            command: [python3, -u, /src/stub.py, "8080"]
-            volumeMounts: [{{name: src, mountPath: /src}}]
-          volumes: [{{name: src, configMap: {{name: stub-src}}}}]
-    ---
-    apiVersion: v1
-    kind: Service
-    metadata: {{name: aruba-stub, namespace: aruba-stub}}
-    spec:
-      selector: {{app: aruba-stub}}
-      ports: [{{port: 8080, targetPort: 8080}}]
-    """)
+    sh(*K, "apply", "-f", "-", inp=STUB_MANIFEST)
     sh(*K, "-n", "aruba-stub", "rollout", "status", "deploy/aruba-stub", "--timeout=120s")
 
     wait("RestDefinition Ready", lambda: sh(*K, "-n", "krateo-system", "get", "restdefinition", RD, "-o",
@@ -170,6 +174,9 @@ def self_test():
     deploy = lambda name, avail: json.dumps({"items": [{"metadata": {"name": name},
                                                          "status": ({"availableReplicas": avail} if avail is not None else {})}]})
 
+    print("self-test: the stub's manifest")
+    docs = list(yaml.safe_load_all(STUB_MANIFEST))
+    arm("it parses as a Deployment and a Service", [d["kind"] for d in docs] == ["Deployment", "Service"])
     print("self-test: controller wait (#241 4) -- readiness, not a name")
     arm("a Deployment NAMED for the kind with 0 available replicas is NOT available (the old name match said yes)",
         not controller_available(deploy(RD + "-v1-0-0-controller", 0)))

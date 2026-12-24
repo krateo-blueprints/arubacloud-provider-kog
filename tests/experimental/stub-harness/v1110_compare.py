@@ -313,7 +313,7 @@ def self_test():
                 and all(pkc.census_state(x["rows"], c)[0] == "PRUNED" for c in pc.CENSUS.get(k, ()))
                 for run_ in (a, b) for k, x in run_.items()))
         arm("evidence-v1110: the UnmodelledKeysPresent text is byte-identical at both versions on every kind, and each "
-            "names only fields the first PUT does not hold (the misreport SURVIVES 1.11.0)",
+            "names only fields the first PUT does not hold (as it says: the keys the vendor was not sent)",
             all(a[k]["unmodelled_texts"] == b[k]["unmodelled_texts"] and len(b[k]["unmodelled_texts"]) == 1
                 and not any(b[k]["claim_vs_first_put"][0].values()) for k in b))
         arm("evidence-v1110: no UpdateBody* condition exists at 1.8.3; at 1.11.0 SecurityRule and VpnRoute read "

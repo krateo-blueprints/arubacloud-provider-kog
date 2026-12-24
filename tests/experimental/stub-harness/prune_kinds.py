@@ -131,7 +131,8 @@ def run(repo, out, kinds=None):
     os.makedirs(out, exist_ok=True)
     kinds_json = json.dumps([{"coll": t["coll"], "drift": t["drift"]} for t in TABLE])
     sh("docker", "pull", "-q", "python:3.12-alpine", check=False)
-    sh("kind", "load", "docker-image", "python:3.12-alpine", "--name", CL)
+    # Only saves a pull: it fails with a containerd image store, and the node then pulls the image itself.
+    sh("kind", "load", "docker-image", "python:3.12-alpine", "--name", CL, check=False)
     sh(*K, "create", "ns", "aruba-stub", check=False)
     sh(*K, "-n", "aruba-stub", "delete", "configmap", "stub-src", check=False)
     open(f"{out}/kinds.json", "w").write(kinds_json)

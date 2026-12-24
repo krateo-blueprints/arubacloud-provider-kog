@@ -95,7 +95,8 @@ def conditions():
 def run(repo, out):
     os.makedirs(out, exist_ok=True)
     sh("docker", "pull", "-q", "python:3.12-alpine", check=False)
-    sh("kind", "load", "docker-image", "python:3.12-alpine", "--name", CL)
+    # Only saves a pull: it fails with a containerd image store, and the node then pulls the image itself.
+    sh("kind", "load", "docker-image", "python:3.12-alpine", "--name", CL, check=False)
     sh(*K, "create", "ns", "aruba-stub", check=False)
     sh(*K, "-n", "aruba-stub", "delete", "configmap", "stub-src", check=False)
     sh(*K, "-n", "aruba-stub", "create", "configmap", "stub-src", f"--from-file=stub.py={HERE}/stub.py")

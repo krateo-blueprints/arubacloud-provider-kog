@@ -18,6 +18,8 @@ spec:
     - limit
     - offset
     - projection
+    - serviceName
+    - serviceTypology
     - sort
     verbsDescription:
     - action: findby
@@ -65,15 +67,3 @@ spec:
       fromRestDefinition:
         actions:
         - '*'
-    - fromOpenAPI:
-        name: serviceTypology
-        in: query
-      fromRestDefinition:
-        actions:
-        - findby
-    - fromOpenAPI:
-        name: serviceName
-        in: query
-      fromRestDefinition:
-        actions:
-        - findby

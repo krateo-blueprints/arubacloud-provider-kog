@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Positive controls on the live harness. usage: control.py <outdir> [--cluster NAME]
 
-Step A: Configuration findby api-version '1.0' -> '9.9' and findby.serviceTypology -> CONFIG-TYPOLOGY-C1.
-        Read the Configuration back (does the API server keep the field?), then apply a NEW CR
-        (new CR => immediate findby) and diff the findby query.
+Step A: Configuration findby api-version '1.0' -> '9.9', plus findby.serviceTypology = CONFIG-TYPOLOGY-C1,
+        which the Configuration no longer has (#203). Read the Configuration back (the API server must
+        have dropped it), then apply a NEW CR (new CR => immediate findby) and read the findby query:
+        api-version 9.9 shows that a Configuration value reaches it, serviceTypology must not.
 Step B: a CR whose spec serviceTypology differs again (SPEC-TYPOLOGY-B2), to show the spec value is not
         what moves the query.
 
@@ -76,7 +77,7 @@ def judge_step(recs, query_has, query_absent, post_has):
     return out
 
 
-STEP_A = (["api-version=9.9", "serviceTypology=CONFIG-TYPOLOGY-C1"], ["SPEC-TYPOLOGY-A1"], "SPEC-TYPOLOGY-A1")
+STEP_A = (["api-version=9.9"], ["CONFIG-TYPOLOGY-C1", "SPEC-TYPOLOGY-A1"], "SPEC-TYPOLOGY-A1")
 STEP_B = (["api-version=1.0"], ["CONFIG-TYPOLOGY-C1", "SPEC-TYPOLOGY-B2"], "SPEC-TYPOLOGY-B2")
 
 
@@ -89,19 +90,19 @@ def report(tag, results):
 def main():
     # Step A
     cfg = json.loads(run("get", "alertruleconfiguration", "alertrule-config", "-o", "json"))
-    applied = {"api-version": "9.9", "serviceTypology": "CONFIG-TYPOLOGY-C1"}
-    cfg["spec"]["configuration"]["query"]["findby"] = applied
+    cfg["spec"]["configuration"]["query"]["findby"] = {"api-version": "9.9", "serviceTypology": "CONFIG-TYPOLOGY-C1"}
     for k in ("resourceVersion", "uid", "creationTimestamp", "generation", "managedFields"):
         cfg["metadata"].pop(k, None)
-    print(run("apply", "-f", "-", inp=json.dumps(cfg)))
+    # kubectl refuses an unknown field by itself; ignore lets the API server decide, as another client would.
+    print(run("apply", "--validate=ignore", "-f", "-", inp=json.dumps(cfg)))
     back = json.loads(run("get", "alertruleconfiguration", "alertrule-config", "-o", "json"))
     stored = back["spec"]["configuration"]["query"].get("findby")
     print("Configuration stored findby =", json.dumps(stored))
-    failed = report("A", [("the API server kept the findby we applied (readback equals applied)", stored == applied)])
+    failed = report("A", [("the API server kept api-version and dropped serviceTypology", stored == {"api-version": "9.9"})])
     n0 = len(stub_lines())
     print(run("apply", "-f", "-", inp=new_cr("control-a", "SPEC-TYPOLOGY-A1")))
     ra, met_a = wait_for("control-a", n0, "api-version=9.9")
-    show("A: Configuration findby={api-version:9.9, serviceTypology:CONFIG-TYPOLOGY-C1}, spec typology SPEC-TYPOLOGY-A1", ra)
+    show("A: Configuration findby={api-version:9.9}, serviceTypology dropped, spec typology SPEC-TYPOLOGY-A1", ra)
 
     # Step B: restore config findby to the sample's, new CR with different spec value
     cfg["spec"]["configuration"]["query"]["findby"] = {"api-version": "1.0"}
@@ -127,34 +128,48 @@ def self_test():
         print(f"  [{'ok' if ok else 'FAIL'}] {name}")
         if not ok:
             fails.append(name)
-    ev = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "evidence", "requests-all.json")))
-    ia = next(i for i, r in enumerate(ev) if is_request(r, "GET", LIST, "api-version=9.9"))
-    A, B = ev[ia:ia + 2], ev[ia + 2:ia + 4]
+    here = os.path.dirname(os.path.abspath(__file__))
+
+    def windows(folder):
+        """Step A's and step B's requests in a saved run: each a findby GET and the create POST after it."""
+        ev = json.load(open(os.path.join(here, folder, "requests-all.json")))
+        ia = next(i for i, r in enumerate(ev) if is_request(r, "GET", LIST, "api-version=9.9"))
+        ib = next(i for i, r in enumerate(ev) if i > ia and is_request(r, "GET", LIST, "api-version=1.0")
+                  and any(is_request(x, "POST", LIST) and "SPEC-TYPOLOGY-B2" in json.dumps(x.get("body")) for x in ev[i:]))
+        return ev[ia:ib], ev[ib:]
+    A, B = windows("evidence-203")
+
+    def planted(recs, method, f):
+        """A copy with f applied to EVERY such list request: findby reads page by page, so there are several GETs."""
+        m = copy.deepcopy(recs)
+        if not [f(x) for x in m if is_request(x, method, LIST)]:
+            raise SystemExit(f"nothing planted: no {method} {LIST} in the evidence")
+        return m
     holds = lambda recs, spec: all(o for _, o in judge_step(recs, *spec))
     print("self-test: the judge on the committed evidence (the real run)")
     arm("step A holds on the evidence", holds(A, STEP_A))
     arm("step B holds on the evidence", holds(B, STEP_B))
     print("self-test: the judge must be ABLE TO FAIL (planted breakage)")
-    m = copy.deepcopy(A)
-    m[0]["raw_query"] = "api-version=1.0&serviceName=&serviceTypology="
+    arm("the run from BEFORE #203, where the Configuration still had the field -> step A FAILS",
+        not holds(windows("evidence")[0], STEP_A))
+    m = planted(A, "GET", lambda x: x.update(raw_query="api-version=1.0"))
     arm("planted: the Configuration value did NOT reach the query -> step A FAILS", not holds(m, STEP_A))
-    m = copy.deepcopy(A)
-    m[0]["raw_query"] += "&x=SPEC-TYPOLOGY-A1"
+    m = planted(A, "GET", lambda x: x.update(raw_query=x["raw_query"] + "&x=SPEC-TYPOLOGY-A1"))
     arm("planted: the SPEC value leaked into the findby query -> step A FAILS", not holds(m, STEP_A))
-    m = copy.deepcopy(A)
-    m[1]["body"] = {"metadata": {}}
+    m = planted(A, "POST", lambda x: x.update(body={"metadata": {}}))
     arm("planted: the POST lacks the spec value (channel dead) -> step A FAILS, absence is not trusted",
         not holds(m, STEP_A))
     arm("planted: an EMPTY window FAILS (absence assertions must not pass vacuously)", not holds([], STEP_B))
+    posts = [x for x in B if is_request(x, "POST", LIST)]
+    if not posts:
+        raise SystemExit("no create POST in step B's evidence")
     arm("planted: a window with the POST but NO findby GET FAILS (the GET-exists assertion is what stops it)",
-        not holds([B[1]], STEP_B) and not all(o for _, o in judge_step([B[1]], *STEP_B)[:1]))
-    m = copy.deepcopy(B)
-    m[0]["raw_query"] += "&serviceTypology=CONFIG-TYPOLOGY-C1"
+        not holds(posts, STEP_B) and not all(o for _, o in judge_step(posts, *STEP_B)[:1]))
+    m = planted(B, "GET", lambda x: x.update(raw_query=x["raw_query"] + "&serviceTypology=CONFIG-TYPOLOGY-C1"))
     arm("planted: step B still carries step A's Configuration value (restore failed) -> step B FAILS",
         not holds(m, STEP_B))
-    m = copy.deepcopy(B)
-    m[0]["path"] += "/abc"
-    arm("planted: the only GET is on a sub-path, not the list -> step B FAILS", not holds(m, STEP_B))
+    m = planted(B, "GET", lambda x: x.update(path=x["path"] + "/abc"))
+    arm("planted: every GET is on a sub-path, not the list -> step B FAILS", not holds(m, STEP_B))
     print(f"self-test: {'FAILED ' + str(fails) if fails else 'all arms ok'}")
     return 1 if fails else 0
 

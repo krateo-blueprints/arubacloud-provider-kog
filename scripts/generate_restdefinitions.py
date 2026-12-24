@@ -910,6 +910,11 @@ def id_mapping_for(r, idp):
 # None of these has a legitimate use: narrowing the collection a controller uses to
 # find its own resource can only make it fail to find it. api-version is kept, being
 # required rather than view-narrowing.
+#
+# `serviceTypology` and `serviceName` (AlertRule's list, the only kind that declares them)
+# select which rules the list returns, on a value the PUT body can change. Measured on
+# 1.8.3 with a stub: the CR's own value never reaches the query, a Configuration's value
+# does (#203). Both are optional in the document.
 # DO NOT delete this on the grounds that oasgen "should" handle it. oasgen-provider#512
 # would make the Configuration generator refuse these five upstream, and when it ships this
 # exclusion comes out -- but as its OWN change, after the release carrying the refusal has
@@ -919,7 +924,8 @@ def id_mapping_for(r, idp):
 # pin move leaves a later failure with two candidate causes that cannot be separated.
 # We are the only consumer able to exercise the path at all (findby in 36 of 36 kinds,
 # configurationFields in 36 of 36), so a muddled result here is not recoverable elsewhere.
-VIEW_NARROWING_FINDBY_QUERY = ("offset", "limit", "filter", "sort", "projection")
+VIEW_NARROWING_FINDBY_QUERY = ("offset", "limit", "filter", "sort", "projection",
+                               "serviceTypology", "serviceName")
 
 
 def findby_pagination(spec, coll):
