@@ -142,8 +142,8 @@ def self_test():
     def planted(recs, method, f):
         """A copy with f applied to EVERY such list request: findby reads page by page, so there are several GETs."""
         m = copy.deepcopy(recs)
-        n = [f(x) for x in m if is_request(x, method, LIST)]
-        assert n, f"nothing planted: no {method} {LIST}"
+        if not [f(x) for x in m if is_request(x, method, LIST)]:
+            raise SystemExit(f"nothing planted: no {method} {LIST} in the evidence")
         return m
     holds = lambda recs, spec: all(o for _, o in judge_step(recs, *spec))
     print("self-test: the judge on the committed evidence (the real run)")
@@ -161,7 +161,8 @@ def self_test():
         not holds(m, STEP_A))
     arm("planted: an EMPTY window FAILS (absence assertions must not pass vacuously)", not holds([], STEP_B))
     posts = [x for x in B if is_request(x, "POST", LIST)]
-    assert posts
+    if not posts:
+        raise SystemExit("no create POST in step B's evidence")
     arm("planted: a window with the POST but NO findby GET FAILS (the GET-exists assertion is what stops it)",
         not holds(posts, STEP_B) and not all(o for _, o in judge_step(posts, *STEP_B)[:1]))
     m = planted(B, "GET", lambda x: x.update(raw_query=x["raw_query"] + "&serviceTypology=CONFIG-TYPOLOGY-C1"))
