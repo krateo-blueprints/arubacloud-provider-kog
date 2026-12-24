@@ -740,49 +740,17 @@ if [ "$WITH_SNOWPLOW" = "1" ]; then
 fi
 
 if [ "$WITH_SNOWPLOW" = "1" ]; then
-  say "building the Snowplow endpoint Secret from the ESO-minted token"
-  # restactions/compute/endpoint.yaml ships with REPLACE_WITH_ARUBA_JWT, because a
-  # live token must never be committed. Built here from the Secret ESO just minted,
-  # piped cluster-internally, so the token touches neither disk nor argv nor this
-  # log -- the same handling as the client credential above.
-  SP_TOKEN="$(kubectl --context "$CTX" get secret arubacloud-token -n default \
-    -o jsonpath='{.data.token}' | base64 --decode)"
-  [ -n "$SP_TOKEN" ] || die "arubacloud-token is present but empty"
-  kubectl --context "$CTX" create secret generic arubacloud-endpoint \
-    -n krateo-system \
-    --from-literal=server-url="$ARUBA_API" \
-    --from-literal=token="$SP_TOKEN" \
-    --dry-run=client -o yaml | kubectl --context "$CTX" apply -f - >/dev/null \
-    || die "could not create the arubacloud-endpoint Secret"
-  unset SP_TOKEN
+  # ESO owns this Secret, as it owns arubacloud-token. It used to be built here once, from
+  # the token of that moment, which lasts about an hour: a CloudServer deleted later than
+  # that got a 401 and kept running.
+  say "applying the Snowplow endpoint ExternalSecret"
+  sed "s|https://api.arubacloud.com|${ARUBA_API}|" eso/endpoint-externalsecret.yaml \
+    | kubectl --context "$CTX" apply -f - || die "the endpoint ExternalSecret failed to apply"
+  kubectl --context "$CTX" wait externalsecret/arubacloud-endpoint -n krateo-system \
+    --for=condition=Ready --timeout=5m || die "ESO never produced arubacloud-endpoint"
   say "applying the CloudServer RESTActions"
-  # NAMED FILES, never `-f restactions/compute/`. That directory also contains
-  # endpoint.yaml -- the Secret, shipping `token: REPLACE_WITH_ARUBA_JWT` because a
-  # live token must never be committed -- so a directory apply OVERWRITES the
-  # endpoint Secret built from the ESO token eight lines above, with the placeholder.
-  #
-  # It used to do exactly that, behind `>/dev/null 2>&1 ||` with a named-file apply as
-  # the fallback. The first command SUCCEEDS (every file is valid), so the fallback
-  # never ran, the clobber was silent, and the swallowed stderr meant there was
-  # nothing to notice. A delegated call would then authenticate to snowplow correctly
-  # and fail at Aruba with a bogus bearer token -- an auth failure two layers from
-  # its cause.
-  #
-  # Found by an audit prompted by a peer's finding about checks that cannot fail:
-  # `|| fallback` with stderr discarded is not a safety net, it is a way to not know.
-  for f in restactions/compute/cloudserver-create.restaction.yaml \
-           restactions/compute/cloudserver-update.restaction.yaml \
-           restactions/compute/cloudserver-delete.restaction.yaml; do
-    kubectl --context "$CTX" apply -n krateo-system -f "$f" >/dev/null \
-      || die "RESTAction ${f} failed to apply -- expected kind RESTAction (templates.krateo.io/v1) from snowplow-crds"
-  done
-  # And prove the Secret still holds a real token rather than the placeholder, because
-  # the whole point of the above is that this can be clobbered without a word.
-  if kubectl --context "$CTX" get secret arubacloud-endpoint -n krateo-system \
-       -o jsonpath='{.data.token}' 2>/dev/null | base64 --decode \
-       | grep -q 'REPLACE_WITH_ARUBA_JWT'; then
-    die "the arubacloud-endpoint Secret holds the committed PLACEHOLDER, not a live token"
-  fi
+  kubectl --context "$CTX" apply -n krateo-system -f restactions/compute/ >/dev/null \
+    || die "a RESTAction failed to apply -- expected kind RESTAction (templates.krateo.io/v1) from snowplow-crds"
 fi
 
 HELM_SETS=()

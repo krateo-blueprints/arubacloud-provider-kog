@@ -97,8 +97,10 @@ resource:
 - **delete** is held by the finalizer until its RESTAction succeeds.
 
 The RESTActions live in [`restactions/compute/`](../restactions/compute/):
-`cloudserver-create`, `cloudserver-update`, `cloudserver-delete`, plus the
-`arubacloud-endpoint` Secret they call through.
+`cloudserver-create`, `cloudserver-update`, `cloudserver-delete`. They call Aruba
+through the `arubacloud-endpoint` Secret, which
+[`eso/endpoint-externalsecret.yaml`](../eso/endpoint-externalsecret.yaml) creates and
+keeps fresh.
 
 ### How idempotency is expressed without a conditional keyword
 

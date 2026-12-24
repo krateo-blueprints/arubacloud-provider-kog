@@ -214,8 +214,11 @@ kubectl patch <kind> <name> -n <namespace> --type=merge -p '{"metadata":{"finali
 
 ## CloudServer never converges
 
-- Apply the RESTActions and their Endpoint Secret:
-  `kubectl apply -f restactions/compute/`.
+- Apply the RESTActions and the Endpoint Secret they call Aruba through:
+  `kubectl apply -f restactions/compute/ -f eso/endpoint-externalsecret.yaml`.
+- A delete that never finishes: `kubectl -n krateo-system get externalsecret arubacloud-endpoint`
+  must be Ready. A token pasted into that Secret by hand expires after about an hour, and
+  Aruba then answers the delete with 401.
 - The RESTActions assume the CR spec is reachable under `.spec` in the Snowplow
   context and that Aruba's action payloads match; both need validation on a live
   cluster (see [lifecycle-beyond-crud](lifecycle-beyond-crud.md#caveats)). Enable

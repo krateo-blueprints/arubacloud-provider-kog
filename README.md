@@ -39,7 +39,7 @@ helm install oasgen-provider oci://ghcr.io/krateo-platformops/charts/oasgen-prov
 #        live-cluster verification uses (scripts/pin_verify.sh installs ESO 2.11.0).
 #        Needs ESO on the cluster, plus the client credential stored once:
 #          scripts/eso-bootstrap.sh
-kubectl apply -f eso/   # ClusterSecretStore + ExternalSecret -> arubacloud-token
+kubectl apply -f eso/   # the store, arubacloud-token, and arubacloud-endpoint for CloudServer
 #    (b) or paste a token into a Secret by hand — a first look only, it expires:
 # kubectl apply -f samples/arubacloud-token-secret.yaml
 
