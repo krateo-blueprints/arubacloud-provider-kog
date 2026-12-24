@@ -38,7 +38,7 @@ spec:
     - action: get
       method: GET
       path: /folders/{id}
-      requestFieldMapping:
+      fieldMapping:
       - inPath: id
         inCustomResource: status.id
     - action: create
@@ -47,13 +47,13 @@ spec:
     - action: update
       method: PUT
       path: /folders/{id}
-      requestFieldMapping:
+      fieldMapping:
       - inPath: id
         inCustomResource: status.id
     - action: delete
       method: DELETE
       path: /folders/{id}
-      requestFieldMapping:
+      fieldMapping:
       - inPath: id
         inCustomResource: status.id
     configurationFields:

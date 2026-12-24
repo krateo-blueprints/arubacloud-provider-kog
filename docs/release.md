@@ -194,7 +194,7 @@ contract instead. Any generation gap is a
 concrete oasgen-provider gap, analysed in
 [oasgen-provider evolution](oasgen-provider-evolution.md). `validate.py` must exit
 zero before a release: it checks every RestDefinition verb path+method against its
-patched OAS, every `requestFieldMapping.inPath` against the path parameters, every
+patched OAS, every `fieldMapping.inPath` against the path parameters, every
 `oasPath` ConfigMap reference, and `helm lint` + `helm template` on the chart.
 
 ## Compatibility

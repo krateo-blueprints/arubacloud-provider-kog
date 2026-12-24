@@ -17,7 +17,7 @@ pinned at **1.17.0**; **1.16.0** is the hard floor, and every move since 0.41.0 
 measured — including 0.53.0 and 0.54.0, both skipped. See the
 pin appendices in
 [oasgen-provider-evolution](docs/oasgen-provider-evolution.md))
-remove that need through nested identifiers, `requestFieldMapping`,
+remove that need through nested identifiers,
 `fieldMapping`, `secretRef`, `async` and Snowplow `*ApiRef` delegation. This repo
 uses those features to cover **36 resources across 11 providers with zero
 plugins**, and every load-bearing claim has been
@@ -224,7 +224,7 @@ resource:
   excludedSpecFields: [id]
   verbsDescription:
     - {action: get,    method: GET,    path: .../subnets/{id},
-       requestFieldMapping: [{inPath: id, inCustomResource: status.metadata.id}]}
+       fieldMapping: [{inPath: id, inCustomResource: status.metadata.id}]}
     # ...create/update/delete likewise
 ```
 
@@ -245,7 +245,7 @@ whole-environment provisioning. See
   beta, experimental or blocked precisely because they have *not* earned that, and
   every serious defect this project found was invisible to static review.
 - The metadata-wrapped recipe (`identifiers: [metadata.name]` +
-  `additionalStatusFields: [metadata.id]` + `requestFieldMapping id →
+  `additionalStatusFields: [metadata.id]` + `fieldMapping id →
   status.metadata.id`) is the exact pattern the fork ships as its Subnet example,
   replicated across resources.
 - `findby` relies on the controller unwrapping Aruba's `{total, values[]}` list

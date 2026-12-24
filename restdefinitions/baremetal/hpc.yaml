@@ -40,7 +40,7 @@ spec:
     - action: get
       method: GET
       path: /projects/{projectId}/providers/Aruba.Baremetal/hpcs/{id}
-      requestFieldMapping:
+      fieldMapping:
       - inPath: id
         inCustomResource: status.metadata.id
     - action: create

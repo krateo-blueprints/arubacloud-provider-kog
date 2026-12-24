@@ -40,7 +40,7 @@ spec:
     - action: get
       method: GET
       path: /projects/{projectId}/providers/Aruba.Schedule/jobs/{jobId}
-      requestFieldMapping:
+      fieldMapping:
       - inPath: jobId
         inCustomResource: status.metadata.id
       responseTransform:
@@ -54,13 +54,13 @@ spec:
     - action: update
       method: PUT
       path: /projects/{projectId}/providers/Aruba.Schedule/jobs/{jobId}
-      requestFieldMapping:
+      fieldMapping:
       - inPath: jobId
         inCustomResource: status.metadata.id
     - action: delete
       method: DELETE
       path: /projects/{projectId}/providers/Aruba.Schedule/jobs/{jobId}
-      requestFieldMapping:
+      fieldMapping:
       - inPath: jobId
         inCustomResource: status.metadata.id
     configurationFields:

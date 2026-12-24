@@ -39,7 +39,7 @@ spec:
     - action: get
       method: GET
       path: /projects/{projectId}/providers/Aruba.Security/kms/{id}/kmip/{kmipId}
-      requestFieldMapping:
+      fieldMapping:
       - inPath: kmipId
         inCustomResource: status.id
       notFoundBody:
@@ -56,13 +56,13 @@ spec:
     - action: update
       method: PUT
       path: /projects/{projectId}/providers/Aruba.Security/kms/{id}/kmip/{kmipId}
-      requestFieldMapping:
+      fieldMapping:
       - inPath: kmipId
         inCustomResource: status.id
     - action: delete
       method: DELETE
       path: /projects/{projectId}/providers/Aruba.Security/kms/{id}/kmip/{kmipId}
-      requestFieldMapping:
+      fieldMapping:
       - inPath: kmipId
         inCustomResource: status.id
     configurationFields:

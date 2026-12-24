@@ -40,7 +40,7 @@ the get verb's responseTransform; this script reads whatever body you give it. R
 RAW body to see what needs a transform, and a transformed one to confirm it was fixed.
 (2) The fixture in tests/value-drift is synthesised from the recorded observation, not
 captured. (3) The CR spec is what the controller is ASKED to send; nothing here proves the
-bytes on the wire (defaults, requestFieldMapping, excludedSpecFields happen in between).
+bytes on the wire (defaults, fieldMapping, excludedSpecFields happen in between).
 """
 import argparse
 import copy

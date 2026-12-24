@@ -42,7 +42,7 @@ spec:
     - action: get
       method: GET
       path: /projects/{projectId}/providers/Aruba.Insight/alertRules/{alertRulesId}
-      requestFieldMapping:
+      fieldMapping:
       - inPath: alertRulesId
         inCustomResource: status.id
     - action: create
@@ -51,13 +51,13 @@ spec:
     - action: update
       method: PUT
       path: /projects/{projectId}/providers/Aruba.Insight/alertRules/{alertRulesId}
-      requestFieldMapping:
+      fieldMapping:
       - inPath: alertRulesId
         inCustomResource: status.id
     - action: delete
       method: DELETE
       path: /projects/{projectId}/providers/Aruba.Insight/alertRules/{alertRulesId}
-      requestFieldMapping:
+      fieldMapping:
       - inPath: alertRulesId
         inCustomResource: status.id
     configurationFields:

@@ -13,7 +13,7 @@ Almost every Aruba resource wraps its human name and server id inside a
 ``metadata`` object (``metadata.name`` on create, ``metadata.id`` on read). The
 original blueprint needed a Go "subnet-plugin" to flatten that object. The
 braghettos oasgen-provider fork removes the need: it accepts *nested* identifiers
-(``metadata.name``) and status fields (``metadata.id``), and ``requestFieldMapping``
+(``metadata.name``) and status fields (``metadata.id``), and ``fieldMapping``
 sources the ``{id}`` path parameter from ``status.metadata.id``. That is exactly
 the pattern the fork ships as its canonical Subnet example, replicated here for
 every metadata-wrapped resource.
@@ -1004,7 +1004,7 @@ def render(r):
     if r["get_op"]:
         path, idp = r["get_op"]
         v = {"action": "get", "method": "GET", "path": path,
-             "requestFieldMapping": id_mapping_for(r, idp)}
+             "fieldMapping": id_mapping_for(r, idp)}
         verbs.append(v)
         if not ov.get("idField"):
             excluded.add(idp)
@@ -1057,13 +1057,13 @@ def render(r):
     if r["put_op"]:
         path, idp = r["put_op"]
         verbs.append({"action": "update", "method": "PUT", "path": path,
-                      "requestFieldMapping": id_mapping_for(r, idp)})
+                      "fieldMapping": id_mapping_for(r, idp)})
         if not ov.get("idField") or idp != ov["idField"]:
             excluded.add(idp)
     if r["del_op"]:
         path, idp = r["del_op"]
         verbs.append({"action": "delete", "method": "DELETE", "path": path,
-                      "requestFieldMapping": id_mapping_for(r, idp)})
+                      "fieldMapping": id_mapping_for(r, idp)})
         if not ov.get("idField") or idp != ov["idField"]:
             excluded.add(idp)
 

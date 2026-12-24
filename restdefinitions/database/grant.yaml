@@ -36,7 +36,7 @@ spec:
     - action: get
       method: GET
       path: /projects/{projectId}/providers/Aruba.Database/dbaas/{dbaasId}/databases/{databaseName}/grants/{username}
-      requestFieldMapping:
+      fieldMapping:
       - inPath: username
         inCustomResource: spec.user.username
     - action: create
@@ -45,7 +45,7 @@ spec:
     - action: delete
       method: DELETE
       path: /projects/{projectId}/providers/Aruba.Database/dbaas/{dbaasId}/databases/{databaseName}/grants/{username}
-      requestFieldMapping:
+      fieldMapping:
       - inPath: username
         inCustomResource: spec.user.username
     configurationFields:

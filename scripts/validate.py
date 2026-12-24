@@ -2,7 +2,7 @@
 """Static validation of the generated artifacts (no cluster needed):
   * the vendored Aruba OAS documents are UNMODIFIED (sha256 vs openapi/CHECKSUMS.txt);
   * every RestDefinition verb path+method exists in its referenced OAS;
-  * every requestFieldMapping.inPath is a real path parameter of that verb's path;
+  * every fieldMapping.inPath is a real path parameter of that verb's path;
   * every oasPath configmap:// reference resolves to a generated ConfigMap;
   * all RestDefinition / ConfigMap / sample / restaction YAML is parseable;
   * every Composition chart passes `helm lint` and renders valid YAML with
@@ -101,7 +101,7 @@ def main():
             elif m not in vspec["paths"][p]:
                 errors.append(f"{f}: method {m.upper()} not on {p} in {vlabel} OAS")
             pps = re.findall(r"\{([^}]+)\}", p)
-            for rfm in v.get("requestFieldMapping", []):
+            for rfm in v.get("fieldMapping", []):
                 if "inPath" in rfm and rfm["inPath"] not in pps:
                     errors.append(f"{f}: {v['action']} inPath '{rfm['inPath']}' not in {pps}")
             # Async poll path contract, mirroring oasgen >= 0.18.0's own admission

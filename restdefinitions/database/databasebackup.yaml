@@ -41,7 +41,7 @@ spec:
     - action: get
       method: GET
       path: /projects/{projectId}/providers/Aruba.Database/backups/{id}
-      requestFieldMapping:
+      fieldMapping:
       - inPath: id
         inCustomResource: status.metadata.id
     - action: create
@@ -50,7 +50,7 @@ spec:
     - action: delete
       method: DELETE
       path: /projects/{projectId}/providers/Aruba.Database/backups/{id}
-      requestFieldMapping:
+      fieldMapping:
       - inPath: id
         inCustomResource: status.metadata.id
     configurationFields:
