@@ -2725,3 +2725,34 @@ chain. Aruba accepted each PUT, and the values read before and after it are the 
 | `Subnet` | `network.address`, `type` | 200 | both unchanged |
 | `BlockStorage` | `bootable`, `image` | 202 | both unchanged |
 | `SecurityGroup` | `preset` | 200 | not readable: Aruba never returns `preset` |
+
+### Six more kinds with a shorter update body (2026-12-25)
+
+The same released stack (1.17.0), on a disposable kind cluster, with four short chains: peering, storage,
+VPN and a one-node `Kaas`. A change made behind the controller's back was corrected on all seven resources
+that had one, every delete was verified, and nothing was left on the account.
+
+Each resource was read on Aruba before the change and after the controller's PUT. **No value of
+`properties` was different**, so Aruba keeps what the PUT leaves out:
+
+| kind | left out of the PUT | answer | values compared |
+|---|---|---|---|
+| `VpcPeering` | `remoteVpc`, `metadata.location` | 200 | 1 |
+| `VpcPeeringRoute` | `localNetworkAddress`, `remoteNetworkAddress`, `billingPlan`, `metadata.location` | 200 | 3 |
+| `Snapshot` | `volume` | 202 | 6 |
+| `Backup` | `sourceVolume`, `retentionDays`, `type` | 202 | 5 |
+| `VpnTunnel` | `ipConfigurations`, `billingPlan` | 202 | 22 |
+| `Kaas` | `vpc`, `subnet`, `nodeCidr`, `securityGroup`, `preset` | 200 | 25 |
+
+Limits: `metadata.location` was left out for the two peering kinds but not compared. The `VpnTunnel` was still
+`Updating` at its last reading, because the chain deleted it seconds later. Aruba returns the
+`Kaas` node network as `nodecidr` and without its name, and the security group as a uri, so those two names
+could not be compared.
+
+With the three kinds of 2026-12-24 that is **9 of the 12 kinds** whose PUT is shortened (#201). The other
+three cannot be tested on this account: a created `Image` cannot be deleted, and `Registry` and `KaasBackup`
+go to `Failed` after about half an hour (a failed `KaasBackup` answered 400 to every PUT). For `Image` the shortened PUT itself
+was measured against a stand-in.
+
+Seen on the way: Aruba refused the `Kaas` create six times with `Subnet must be in an valid status` while the
+subnet was still being set up. The controller tried again and the seventh was accepted.

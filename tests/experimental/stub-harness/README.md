@@ -180,4 +180,4 @@ Result: 63 of 64 declarations POPULATED with their control arm clean, 1 VOID (`D
 create (400 / 500 / 503, including a body carrying the declared paths) populated nothing on any kind.
 
 **This is controller-half evidence only.** It shows the controller lifts a declared field from a response that
-contains it. It does not show Aruba sends it, and it does NOT meet #198's acceptance: #198 stays open.
+contains it. It does not show Aruba sends it, which `docs/status-field-reachability.md` records separately.
