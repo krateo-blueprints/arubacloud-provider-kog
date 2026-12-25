@@ -19,8 +19,11 @@ by status_fields.py). No cluster, no credential, no network.
 
 THE CONTROLLER-HALF COLUMN is evidence that the controller lifts a declared field out of a response that CONTAINS
 it (a stub served it), and leaves it empty when the stub omitted it. It is NOT evidence that Aruba sends the field,
-and it does not meet #198's acceptance. The result file must cover EXACTLY the 64 in-scope declarations (the
+which is what the next column is for. The result file must cover EXACTLY the 64 in-scope declarations (the
 failure-only 55 and the 9 unread-kind identifiers) or the run is VOID.
+
+THE "READ FROM ARUBA" COLUMN is recorded, not re-derived: LIVE_ID and LIVE_FAILED below carry what live runs showed,
+with the date. A field without an entry prints "no".
 
 WHAT IT SEPARATES (the two groups have different dispositions):
   UNREACHABLE BY DECLARATION  the path is in no response schema of the get/findby verb. A declaration
@@ -77,9 +80,32 @@ RECORDED_UNREAD = {
 }
 
 
+# LIVE evidence, after the 2026-11-14 census. LIVE_ID: the declared identifier was filled in a CR from Aruba's own
+# answer (sources: docs/live-cluster-test.md and docs/coverage.md). A kind without an entry has no such record.
+LIVE_ID = {
+    "CloudServer": "2026-12-24", "Subnet": "2026-12-24", "SecurityGroup": "2026-12-24",
+    "Kaas": "2026-12-25", "VpnTunnel": "2026-12-25", "VpcPeering": "2026-12-25", "VpcPeeringRoute": "2026-12-25",
+    "KaasBackup": "2026-10-23", "Kmip": "2026-10-23", "VpnRoute": "2026-10-20",
+    "ScheduledJob": "yes, as `Job`, its earlier name", "DatabaseBackup": "2026-10-21",
+    "Dbaas": "yes, database chain", "SecurityRule": "yes, network-security chain", "Key": "yes, security chain", "Restore": "yes, storage chain",
+}
+NOT_ON_ACCOUNT = "no: cannot be created over the API, and none on the account"
+LIVE_NO_ID = {
+    "AiKey": NOT_ON_ACCOUNT, "LoadBalancer": NOT_ON_ACCOUNT,
+    "AlertRule": "no: Aruba answers 404", "Hpc": "no: Aruba answers 404",
+    "Registry": "not recorded: it was created, its id was not written down",
+}
+# A resource of the kind reached Failed on Aruba, and what the declared failure fields held.
+LIVE_FAILED = {
+    ("Kms", "status.failureReason"): "sent: `Ecommerce` (2026-10-26, read from the API, not through a CR)",
+    ("Registry", "status.failureReason"): "resource `Failed`, field empty", ("Registry", "status.error"): "resource `Failed`, field empty",
+    ("KaasBackup", "status.failureReason"): "resource `Failed`, field empty", ("KaasBackup", "status.error"): "resource `Failed`, field empty",
+}
+
+
 # CONTROLLER-HALF evidence (#198, part of): the verdict per in-scope declaration from the stub-harness run
 # tests/experimental/stub-harness/status_fields.py. It proves "the controller populates a declared field GIVEN A
-# RESPONSE THAT CONTAINS IT", never that Aruba sends it, and it does not meet #198's acceptance.
+# RESPONSE THAT CONTAINS IT", never that Aruba sends it.
 RESULTS = os.path.join(ROOT, "tests", "experimental", "stub-harness", "evidence-status-fields", "results.json")
 CTL_GROUPS = ("FAILURE", "UNREAD")          # the groups the stub run exercises (the 64); PARENT and VENDOR are out of scope
 
@@ -209,6 +235,27 @@ def classify(m):
     return rows
 
 
+def live(kind, fld):
+    """What live runs showed for one declaration that the census did not read."""
+    if fld in FAILURE_ONLY:
+        return LIVE_FAILED.get((kind, fld), "no: no failed resource of this kind recorded")
+    if kind in LIVE_ID:
+        v = LIVE_ID[kind]
+        return v if v.startswith("yes") else "yes, " + v
+    return LIVE_NO_ID[kind]
+
+
+def check_live(rows, ids=None, no_ids=None, failed=None):
+    """Every unread identifier has exactly one live entry, and no entry names a declaration that is not there."""
+    ids, no_ids, failed = (LIVE_ID if ids is None else ids), (LIVE_NO_ID if no_ids is None else no_ids), (LIVE_FAILED if failed is None else failed)
+    want = {k for k, f, g, _ in rows if g in ("UNREAD", "PARENT", "VENDOR")}
+    if set(ids) & set(no_ids) or set(ids) | set(no_ids) != want:
+        raise Void("the live record and the definitions name different kinds: %s" % sorted((set(ids) & set(no_ids)) | ((set(ids) | set(no_ids)) ^ want)))
+    extra = set(failed) - {(k, f) for k, f, g, _ in rows if g == "FAILURE"}
+    if extra:
+        raise Void("LIVE_FAILED names declarations that do not exist: %s" % sorted(extra))
+
+
 def check_consistency(m):
     by = {k["kind"]: k for k in m["kinds"]}
     for kind, (basis, _why) in RECORDED_UNREAD.items():
@@ -255,7 +302,7 @@ def counts(m, rows):
 
 def markdown(m, rows, ctl):
     out = [BEGIN, "",
-           "| Kind | Field path | Group | Declaration fact | Controller half (stub; NOT Aruba) |", "|---|---|---|---|---|"]
+           "| Kind | Field path | Group | Declaration fact | Controller half (stub; NOT Aruba) | Read from Aruba |", "|---|---|---|---|---|---|"]
     label = {"FAILURE": "reachable; failure-only", "UNREAD": "reachable; needs a live resource", "VENDOR": "declared and unserved: vendor 404",
              "PARENT": "reachable; needs a live parent and child", "UNREACHABLE": "UNREACHABLE BY DECLARATION"}
     for kind, fld, g, fact in rows:
@@ -266,7 +313,7 @@ def markdown(m, rows, ctl):
             half = "%s (`%s` vs `%s`)" % (r["verdict"], r["positive_arm"], r["negative_arm"])
         else:
             half = "not exercised (%s)" % ("parent-scoped" if g == "PARENT" else "vendor 404" if g == "VENDOR" else "unreachable")
-        out.append("| `%s` | `%s` | %s | %s | %s |" % (kind, fld, label[g], fact, half))
+        out.append("| `%s` | `%s` | %s | %s | %s | %s |" % (kind, fld, label[g], fact, half, live(kind, fld)))
     out += ["", END]
     return "\n".join(out) + "\n"
 
@@ -287,8 +334,11 @@ def summary(m, rows, ctl=None):
         for r in ctl.values():
             tally[r["verdict"]] = tally.get(r["verdict"], 0) + 1
         lines.append("controller half (stub, %d of the 76 unobserved declarations): %s -- proves the controller lifts a field from a response "
-                     "that contains it; does NOT prove Aruba sends it, and #198's acceptance is NOT met"
+                     "that contains it; does NOT prove Aruba sends it"
                      % (len(ctl), ", ".join("%s %d" % kv for kv in sorted(tally.items()))))
+    ids = sorted({r[0] for r in rows if r[2] in ("UNREAD", "PARENT", "VENDOR")})
+    lines.append("read from Aruba since the census: %d of the %d identifiers it had not read; failure fields: %d of %d seen with a value"
+                 % (sum(1 for k in ids if k in LIVE_ID), len(ids), sum(1 for v in LIVE_FAILED.values() if v.startswith("sent")), c["FAILURE"]))
     return c, "\n".join(lines)
 
 
@@ -297,6 +347,7 @@ def run(check_doc=None, md=False, results=RESULTS):
     check_consistency(m)
     controls(m)
     rows = classify(m)
+    check_live(rows)
     ctl = load_ctl(rows, results)
     c, text = summary(m, rows, ctl)
     if md:
@@ -330,6 +381,15 @@ def self_test():
     c = counts(m, rows)
     assert c["UNREACHABLE"] == 0, "baseline has an unreachable declaration"
     assert sum(c[g] for g in ("OBSERVED", "FAILURE", "UNREAD", "VENDOR", "PARENT")) == c["decls"]
+    check_live(rows)
+    for label, kw in (("a missing kind", dict(ids={k: v for k, v in LIVE_ID.items() if k != "Kaas"})),
+                      ("a kind on both lists", dict(no_ids=dict(LIVE_NO_ID, Kaas="no"))),
+                      ("an undeclared failure field", dict(failed={("Vpc", "planted"): "sent"}))):
+        try:
+            check_live(rows, **kw)
+        except Void:
+            continue
+        raise AssertionError("the live record check accepted %s" % label)
     # 2. a planted undeclared field is caught by a real resolver pass.
     bad = classify(measure(extra_field=("Subnet", "plantedField")))
     assert any(r[2] == "UNREACHABLE" and r[1] == "plantedField" for r in bad), "planted field not caught"
