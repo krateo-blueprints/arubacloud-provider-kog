@@ -29,7 +29,9 @@
     },
     "name": {
       "type": "string",
-      "description": "Environment name prefix"
+      "minLength": 1,
+      "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$",
+      "description": "Name of the environment, e.g. team-a-dev. Required; unique in the Aruba project, and not changed afterwards. Environments installed without one before it was required are called demo."
     },
     "tokenSecret": {
       "type": "object",

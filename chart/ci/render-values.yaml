@@ -1,9 +1,10 @@
 # Values CI renders this chart with. NOT defaults, and not in the published package
 # (see ../.helmignore).
 #
-# The chart has no default region or CIDR, so it does not render bare. Every renderer
+# The chart has no default region, name or CIDR, so it does not render bare. Every renderer
 # passes ci/*-values.yaml, Helm's chart-testing convention: scripts/validate.py,
 # validate.yaml, lint.yaml, and the release path's image gate (chart-images.yaml).
 location: ITBG-Bergamo
+name: demo
 subnet:
   cidr: 10.0.1.0/24

@@ -2367,9 +2367,9 @@ def validate_composition_generated(errors):
 # needs to know is "is what must be there, there".
 SHIPPED_CHARTS = ("chart", "config-chart")
 
-# Values `chart` must never default: the region billable resources land in, and a network
-# range that can overlap one the user already has.
-NO_DEFAULT_VALUES = (("location",), ("subnet", "cidr"))
+# Values `chart` must never default: the region billable resources land in, a network range
+# that can overlap one the user already has, and the name the resources are found by.
+NO_DEFAULT_VALUES = (("location",), ("name",), ("subnet", "cidr"))
 
 
 def _check_no_defaults(helm, work, ci_values, errors):

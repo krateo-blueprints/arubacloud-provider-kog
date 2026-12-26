@@ -32,8 +32,11 @@ tokenSecret:
 # The `api-version` query parameter sent on every call.
 apiVersion: "1.0"
 
-# Environment name prefix applied to every generated resource.
-name: demo
+# REQUIRED, no default: the environment's name, e.g. "team-a-dev". Every resource is named
+# after it, here and on Aruba, and is found by that name: give every environment in the same
+# Aruba project its own, and don't change it afterwards. An environment installed with an
+# earlier version that never set it is called "demo": set `name: demo` to keep it.
+name: ""
 
 # The VPC that Subnet and SecurityGroup hang off. Aruba takes vpcId as a PATH
 # parameter, and the id only exists after the Vpc is created, so it cannot be
