@@ -19,15 +19,15 @@ the features these RestDefinitions rely on (nested identifiers, `fieldMapping`,
 | Component | Minimum | Why |
 |-----------|---------|-----|
 | `ghcr.io/krateo-platformops/oasgen-provider` | <!-- pins:floor -->**1.16.0** | a hard floor (the same floor as in the [README](../README.md) table, which explains it): older CRDs refuse the `offsetLimit` paging these definitions declare. Below 0.35.0 libopenapi cannot parse these OAS documents at all, and `metadata` properties are dropped from generated CRDs until [#236](https://github.com/krateo-platformops/oasgen-provider/issues/236) |
-| `ghcr.io/krateo-platformops/rest-dynamic-controller` | **1.17.0** | derived from the chart's `appVersion`, so not separately selectable |
-| chart `oci://ghcr.io/krateo-platformops/charts/oasgen-provider` | **1.17.0** | released in lockstep with the provider |
-| chart `oci://ghcr.io/krateo-platformops/charts/oasgen-provider-crds` | **1.17.0** | a **separate** install; without it there is no `RestDefinition` CRD |
+| `ghcr.io/krateo-platformops/rest-dynamic-controller` | **1.24.0** | derived from the chart's `appVersion`, so not separately selectable |
+| chart `oci://ghcr.io/krateo-platformops/charts/oasgen-provider` | **1.24.0** | released in lockstep with the provider |
+| chart `oci://ghcr.io/krateo-platformops/charts/oasgen-provider-crds` | **1.24.0** | a **separate** install; without it there is no `RestDefinition` CRD |
 
 ```sh
 helm install oasgen-provider-crds oci://ghcr.io/krateo-platformops/charts/oasgen-provider-crds \
-  --version 1.17.0 --namespace krateo-system --create-namespace
+  --version 1.24.0 --namespace krateo-system --create-namespace
 helm install oasgen-provider oci://ghcr.io/krateo-platformops/charts/oasgen-provider \
-  --version 1.17.0 --namespace krateo-system
+  --version 1.24.0 --namespace krateo-system
 ```
 
 > **Install from `krateo-platformops`, not from anywhere else.** oasgen-provider is

@@ -37,7 +37,7 @@ This walks through installing the provider and managing your first resource (a
   green while reconciling no instance at all. Upstream's own framing, which is the right
   one: a refused install is the better failure.
 
-  > **You need Kubernetes 1.36 or newer.** We pin oasgen-provider 1.17.0, whose chart
+  > **You need Kubernetes 1.36 or newer.** We pin oasgen-provider 1.24.0, whose chart
   > declares `kubeVersion: '>=1.36.0-0'`, and Helm refuses the chart on anything older.
   > CI verifies on `kindest/node:v1.36.4`. The floor is the same at 0.34.0 and 0.37.0,
   > so it is the 1.36 bound that costs you something, not the exact pin.
@@ -65,15 +65,15 @@ This walks through installing the provider and managing your first resource (a
   > features these RestDefinitions rely on (nested identifiers, `fieldMapping`,
   > `async`, `*ApiRef`, `apiKey` auth).
   >
-  > **1.17.0 is the pin; 1.16.0 is the floor.** An older CRD refuses the `offsetLimit`
+  > **1.24.0 is the pin; 1.16.0 is the floor.** An older CRD refuses the `offsetLimit`
   > paging these definitions declare, so install the provider before the definitions. Install from `ghcr.io/krateo-platformops` (note the
   > hyphen); `charts.krateo.io` serves a version far below this floor.
 
   ```sh
   helm install oasgen-provider-crds oci://ghcr.io/krateo-platformops/charts/oasgen-provider-crds \
-    --version 1.17.0 --namespace krateo-system --create-namespace
+    --version 1.24.0 --namespace krateo-system --create-namespace
   helm install oasgen-provider oci://ghcr.io/krateo-platformops/charts/oasgen-provider \
-    --version 1.17.0 --namespace krateo-system
+    --version 1.24.0 --namespace krateo-system
   ```
 - An Aruba Cloud Bearer token — see [authentication](authentication.md) and
   <https://api.arubacloud.com/docs/authentication/>.

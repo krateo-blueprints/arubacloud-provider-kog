@@ -8,11 +8,11 @@ timestamp: 2026-12-21T00:00:00Z
 
 # The oasgen-provider pin, and the path forward
 
-The pinned version lives in one place: `PIN="${OASGEN_VERSION:-1.17.0}"` in
+The pinned version lives in one place: `PIN="${OASGEN_VERSION:-1.24.0}"` in
 `scripts/pin_verify.sh`. Nothing else in the repo names a version, so this document is the only
 record of *why* that number is what it is and what it moves to next.
 
-**Current pin: `1.17.0`.** Moved there in step three, for findby paging (#261). The pin before it was 1.8.3, set on 2026-12-07 (step two, #197).
+**Current pin: `1.24.0`.** Moved there in step four. The pin before it was 1.17.0, set on 2026-12-22 (step three, for findby paging, #261).
 
 ## The steps
 
@@ -20,7 +20,36 @@ record of *why* that number is what it is and what it moves to next.
 |---|---|---|
 | one | `0.86.0` | not yet run |
 | two | `1.8.3` | done 2026-12-07 (re-targeted from `1.8.2` on 2026-12-05) |
-| three | `1.17.0` | **current** |
+| three | `1.17.0` | done 2026-12-22 |
+| four | `1.24.0` | **current** |
+
+## Step four: `1.24.0`
+
+Updating to 1.24.0 is recommended.
+
+**Before you update.** Wait until no Aruba resource is still being created or deleted. Upstream warns
+that an update during an asynchronous operation can create a resource twice; `Dbaas`, `Registry` and
+`Hpc` are created that way here.
+
+**Measured on 2026-12-26** with a stub in place of Aruba, on kind clusters on disposable machines.
+The evidence files were not committed.
+
+| check | 1.24.0 compared with 1.17.0 |
+|---|---|
+| definitions Ready, controllers replaced in place | 36 of 36, also on the way back to 1.17.0 |
+| generated CRDs | identical |
+| read, create and update requests, 15 kinds | identical |
+| create and delete requests, all 34 kinds that can be created | identical; 32 have a delete, one request each |
+| status fields filled in | 63 of 64, 1 void, the same fields |
+| resources created during the update | 106, one create each; 118 on the way back |
+| asynchronous creates in flight during the update | 6 of 6, one create each, in both directions |
+| 30 resources at rest | no write sent, specs and ids unchanged, still Ready |
+| rights | none removed; each generated Role gains `get` on its controller's own `-digest-key` Secret, and oasgen-provider gains `get` and `create` on Secrets |
+
+**Not measured:** a create cut off before Aruba answered. The controllers finished their open creates
+before they stopped. Nothing here ran against the real Aruba.
+
+**All generated controllers restart once** during the update.
 
 ## Step three: `1.17.0`
 
@@ -194,6 +223,7 @@ convenience and not the authority:
 
 - **`0.66.0`** — deliberately skipped: a write loop delivering 2839 updates.
 - **`0.92.0` and `0.93.0`** — step two must never land on these.
+- **`1.23.0`** — skipped here; use 1.24.0. See the upstream release notes.
 - Retracted as of 2026-12-05: `0.53.0`, `0.54.0`, `0.66.0`, `0.69.0`, `0.70.0`, `0.77.0`,
   `0.83.0`, `0.85.0`, `0.85.1`, `0.91.0`, `1.0.1`, `1.8.0`.
 
