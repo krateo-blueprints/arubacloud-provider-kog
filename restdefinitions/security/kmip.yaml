@@ -4,6 +4,7 @@ apiVersion: ogen.krateo.io/v1alpha1
 kind: RestDefinition
 metadata:
   name: arubacloud-security-kmip
+  namespace: krateo-system
 spec:
   oasPath: configmap://krateo-system/arubacloud-security-openapi/security.json
   resourceGroup: arubacloud.ogen.krateo.io

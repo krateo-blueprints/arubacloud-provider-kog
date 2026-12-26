@@ -1241,7 +1241,9 @@ def render(r):
     rd = {
         "apiVersion": "ogen.krateo.io/v1alpha1",
         "kind": "RestDefinition",
-        "metadata": {"name": f"arubacloud-{r['provider']}-{r['kind'].lower()}"},
+        # A fixed namespace: without one, the definitions and their controllers land in whatever
+        # namespace the kubectl context points at. docs/usage.md says how to keep another one.
+        "metadata": {"name": f"arubacloud-{r['provider']}-{r['kind'].lower()}", "namespace": CM_NS},
         "spec": {
             "oasPath": f"configmap://{CM_NS}/arubacloud-{r['provider']}-openapi/{r['provider']}.json",
             "resourceGroup": GROUP,

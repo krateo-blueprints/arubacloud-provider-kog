@@ -57,7 +57,8 @@ kubectl apply -f samples/arubacloud-token-secret.yaml
 # 2. OAS ConfigMaps (the oasPath sources) — must live in the oasgen-provider namespace
 kubectl apply -n krateo-system -f configmaps/
 
-# 3. The RestDefinitions (all providers, or pick a subset)
+# 3. The RestDefinitions (all providers, or pick a subset). They go to krateo-system;
+#    if you already have them, read "Update an existing installation" first
 kubectl apply -R -f restdefinitions/
 
 # 4. Wait for the generated controllers to become Ready
@@ -66,6 +67,29 @@ kubectl get restdefinitions.ogen.krateo.io -A | awk 'NR==1 || /arubacloud/'
 
 Each `RestDefinition` triggers oasgen-provider to generate a CRD (group
 `arubacloud.ogen.krateo.io`) and deploy a rest-dynamic-controller for it.
+
+### Update an existing installation
+
+The definitions name the namespace `krateo-system`. Earlier versions named none, so yours may be
+somewhere else. Look before you apply the new files:
+
+```sh
+kubectl get restdefinitions.ogen.krateo.io -A | awk 'NR==1 || /arubacloud/'
+```
+
+- **In `krateo-system`:** apply the files as above.
+- **In another namespace:** keep them there, don't apply the files as above. Set `NS` to that
+  namespace and apply them like this:
+
+  ```sh
+  NS=default
+  for f in restdefinitions/*/*.yaml; do
+    sed "s/^  namespace: krateo-system\$/  namespace: $NS/" "$f" | kubectl apply -f -
+  done
+  ```
+
+One installation serves the whole cluster. For another Aruba project or account, add
+`<Kind>Configuration` objects, not another installation.
 
 ## Manage your first resource
 

@@ -3,6 +3,7 @@ apiVersion: ogen.krateo.io/v1alpha1
 kind: RestDefinition
 metadata:
   name: arubacloud-profile-aikey
+  namespace: krateo-system
 spec:
   oasPath: configmap://krateo-system/arubacloud-profile-openapi/profile.json
   resourceGroup: arubacloud.ogen.krateo.io

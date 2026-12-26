@@ -4,6 +4,7 @@ apiVersion: ogen.krateo.io/v1alpha1
 kind: RestDefinition
 metadata:
   name: arubacloud-database-grant
+  namespace: krateo-system
 spec:
   oasPath: configmap://krateo-system/arubacloud-database-openapi/database.json
   resourceGroup: arubacloud.ogen.krateo.io

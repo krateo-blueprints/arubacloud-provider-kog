@@ -46,7 +46,8 @@ kubectl apply -f eso/   # the store, arubacloud-token, and arubacloud-endpoint f
 # 2. OAS ConfigMaps (the oasPath sources) — must be in the oasgen-provider namespace
 kubectl apply -n krateo-system -f configmaps/
 
-# 3. The RestDefinitions (all providers, or pick a subset)
+# 3. The RestDefinitions (all providers, or pick a subset). They go to krateo-system;
+#    updating an existing installation: see docs/usage.md first
 kubectl apply -R -f restdefinitions/
 
 # 4. Wait for the generated controllers to become Ready
