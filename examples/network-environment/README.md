@@ -52,6 +52,17 @@ Files:
   `Vpc`/`Subnet`/`SecurityGroup` CRDs exist).
 - An Aruba Cloud Bearer token and a project id.
 
+## Give every environment its own `name`
+
+`name` defaults to `demo`. Set a different one for each environment you create in
+the same Aruba project, for example `team-a-dev` and `team-a-prod`.
+
+The Aruba resources are named after it (`<name>-vpc`, `<name>-subnet`, `<name>-sg`),
+and the controller finds an existing resource by its name. Two environments with the
+same `name` would therefore manage the same VPC, also when they use different
+Kubernetes namespaces, and deleting one of them would delete resources the other
+still uses.
+
 ## Run it
 
 ```sh
@@ -111,6 +122,7 @@ spec:
   location: ITBG-Bergamo
   tags: []
   apiVersion: "1.0"
+  # Unique per environment in this Aruba project -- see above.
   name: demo
   tokenSecret:
     name: arubacloud-token
