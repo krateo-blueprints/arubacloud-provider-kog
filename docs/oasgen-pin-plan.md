@@ -39,7 +39,7 @@ The evidence files were not committed.
 | definitions Ready, controllers replaced in place | 36 of 36, also on the way back to 1.17.0 |
 | generated CRDs | identical |
 | read, create and update requests, 15 kinds | identical |
-| create and delete requests, all 34 kinds that can be created | identical; 32 have a delete, one request each |
+| create and delete requests, every kind that can be created (34) | identical; 32 have a delete, one request each |
 | status fields filled in | 63 of 64, 1 void, the same fields |
 | resources created during the update | 106, one create each; 118 on the way back |
 | asynchronous creates in flight during the update | 6 of 6, one create each, in both directions |
