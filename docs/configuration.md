@@ -120,8 +120,12 @@ typed by `values.schema.json`):
 | `tags` | — | `[]` | tags applied to every resource |
 
 > **Updating an environment that never set `name`:** until 0.8.0 the default was `demo`. Set
-> `name: demo` to keep the environment as it is. Without it the update is refused and nothing
-> changes. Any other name would delete the environment and create a new one.
+> `name: demo` to keep the environment as it is. Without it nothing changes on Aruba: Helm
+> refuses the update, and in Krateo the environment reports `Ready=False` until you set the name.
+>
+> **Don't change `name` afterwards.** A new name creates a second environment. With Helm the
+> old one is not removed cleanly: its resources stay on Aruba and hang in deletion here, because
+> Helm deletes their Configurations at the same time.
 
 > Cross-resource references are a known gap: the VPC's id exists only after the VPC is
 > created, so `vpcId` is filled in by hand and the chart applied again; see
