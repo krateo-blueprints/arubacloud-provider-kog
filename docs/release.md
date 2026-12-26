@@ -201,7 +201,7 @@ patched OAS, every `fieldMapping.inPath` against the path parameters, every
 
 These manifests require **oasgen-provider >= 1.16.0**, the first release whose CRD accepts
 the `offsetLimit` paging they declare. That is the FLOOR, not the pin:
-the pin is **1.17.0** and is what CI validates (see [Usage](usage.md#prerequisites)). The
+the pin is **1.24.0** and is what CI validates (see [Usage](usage.md#prerequisites)). The
 two were the same number when this section was written and have not been since; keeping
 them distinct matters because the floor explains what cannot be lowered, while the pin is
 what the evidence was gathered on. It is no longer a fork:
@@ -358,9 +358,10 @@ inferred, re-measured 2026-11-13 across the whole range the pin has travelled:
 | 0.67.0 (a former pin) | `>=1.36.0-0` |
 | 0.84.0 (a former pin) | `>=1.36.0-0` |
 | 1.8.3 (a former pin) | `>=1.36.0-0` |
-| **1.17.0 (the pin)** | `>=1.36.0-0` |
+| 1.17.0 (a former pin) | `>=1.36.0-0` |
+| **1.24.0 (the pin)** | `>=1.36.0-0` |
 
-So the Kubernetes floor has not moved since 0.34.0, and the pin reaching **1.17.0** costs nothing
+So the Kubernetes floor has not moved since 0.34.0, and the pin reaching **1.24.0** costs nothing
 further in cluster version — read from the published chart on 2026-11-18, not inferred:
 
 ```

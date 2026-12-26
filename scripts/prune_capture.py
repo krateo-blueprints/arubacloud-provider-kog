@@ -1399,7 +1399,12 @@ def self_test():
                             "sha256:80ec61f1ef0e982c3bc1f92db6dc1f2ef35b1e25b6b8be230d116b527ef0db93",
                             "sha256:43303c73f3b5dd57b25ef27c06835181efc99f98705f179ece3c8e48660c6ccd",
                             ("sha256:10fe93dc3e9d9f24acdb12a2b38a0ef48a91bf2f9552e7d12f8b44f149e7458a",
-                             "sha256:a2a480203f2389de671d39da40a56b3c6a41c756561099014d897d0ceffe474d"))}
+                             "sha256:a2a480203f2389de671d39da40a56b3c6a41c756561099014d897d0ceffe474d")),
+                 "1.24.0": ("sha256:b5b38a53655adae591a3d5a114a8b7cc8f65f3fca108adf5917bf7b5e1c80837",
+                            "sha256:0794c08c95e557adcd431c2c32764eb3983fcb06912c5a9a02691a8ab6b78b8f",
+                            "sha256:155e1d63b242f1bc6925dd401f08c5bd6d318e12789cfed72c4b1ab3342980ee",
+                            ("sha256:81bf4ad9f7e3ed940762cda7a2829d4ff3b0b8ddc4b5eef8769ce0f515780da5",
+                             "sha256:d006e76d6c1d2d6e6b150ff87358058c5540c167d1284d504efd0c351686c58a"))}
     # An independent second copy of what was pulled from the registry on 2026-12-07: a typo in the
     # data file fails here. A regression check for these versions, not a source of truth; a new
     # version is a data edit plus one entry here.
@@ -1430,10 +1435,10 @@ def self_test():
                     real[v]["platforms"].get("linux/arm64"), tuple(real[v]["attestations"]))
                 if v in real else None for v in want_real}
     ok = got_real == want_real
-    print(f"  [{'ok' if ok else 'FAIL'}] (y) recorded 1.8.3, 1.10.0, 1.11.0, 1.12.0, 1.13.0, 1.14.0, 1.15.0 and 1.17.0 digests equal the "
+    print(f"  [{'ok' if ok else 'FAIL'}] (y) recorded 1.8.3, 1.10.0, 1.11.0, 1.12.0, 1.13.0, 1.14.0, 1.15.0, 1.17.0 and 1.24.0 digests equal the "
           f"values pulled from the registry (1.8.3/1.10.0/1.11.0 on 2026-12-07, 1.12.0 and "
           f"1.13.0 and 1.14.0 on 2026-12-08, 1.15.0 on 2026-12-09; 1.14.0 cross-checked by a second reader, "
-                 f"5 of 5 identical, and 1.15.0 likewise 5 of 5; 1.10.0's attestations and all of 1.17.0 (2026-12-21) are one party only)")
+                 f"5 of 5 identical, and 1.15.0 likewise 5 of 5; 1.10.0's attestations, all of 1.17.0 (2026-12-21) and all of 1.24.0 (2026-12-26) are one party only)")
     fails += [] if ok else ["recorded digests differ from the pulled values"]
 
     def loader_arm(label, body, want):
