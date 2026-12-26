@@ -40,7 +40,7 @@ Files:
 - [`compositiondefinition.yaml`](compositiondefinition.yaml) — registers the
   `aruba-network-environment` chart as a Composition.
 - [`values.yaml`](values.yaml) — the environment input set (project, location,
-  subnet CIDR, token reference), the same defaults the chart ships. Note there is no
+  subnet CIDR, token reference). Set your own `name`, `projectId` and location. Note there is no
   VPC CIDR and no flavor: Aruba's VPC create body is `{default, preset}`, and no
   `CloudServer` is rendered.
 
@@ -54,8 +54,9 @@ Files:
 
 ## Give every environment its own `name`
 
-`name` defaults to `demo`. Set a different one for each environment you create in
-the same Aruba project, for example `team-a-dev` and `team-a-prod`.
+`name` has no default. Set a different one for each environment you create in
+the same Aruba project, for example `team-a-dev` and `team-a-prod`, and don't change it
+afterwards.
 
 The Aruba resources are named after it (`<name>-vpc`, `<name>-subnet`, `<name>-sg`),
 and the controller finds an existing resource by its name. Two environments with the
@@ -122,8 +123,8 @@ spec:
   location: ITBG-Bergamo
   tags: []
   apiVersion: "1.0"
-  # Unique per environment in this Aruba project -- see above.
-  name: demo
+  # Unique per environment in this Aruba project -- see above. Refused until you replace it.
+  name: REPLACE_WITH_YOUR_ENVIRONMENT_NAME
   tokenSecret:
     name: arubacloud-token
     namespace: default

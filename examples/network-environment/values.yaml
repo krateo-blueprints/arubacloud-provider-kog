@@ -22,8 +22,9 @@ tokenSecret:
 
 apiVersion: "1.0"
 
-# Environment name prefix applied to every generated resource.
-name: demo
+# The environment's name, unique in the Aruba project, e.g. "team-a-dev". Refused until you
+# replace it.
+name: REPLACE_WITH_YOUR_ENVIRONMENT_NAME
 
 # Subnet and SecurityGroup take vpcId as a PATH parameter, and the id only exists
 # once the Vpc is created. Apply, read the Vpc's status.metadata.id, set this,
