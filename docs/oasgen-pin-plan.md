@@ -44,7 +44,7 @@ The evidence files were not committed.
 | resources created during the update | 106, one create each; 118 on the way back |
 | asynchronous creates in flight during the update | 6 of 6, one create each, in both directions |
 | 30 resources at rest | no write sent, specs and ids unchanged, still Ready |
-| rights | none removed; each generated Role gains `get` on its controller's own `-digest-key` Secret, and oasgen-provider gains `get` and `create` on Secrets |
+| rights | none removed; each generated Role gains `get` on its controller's own `-digest-key` Secret, and oasgen-provider gains `create` on Secrets in any namespace (it could already read them) |
 
 **Not measured:** a create cut off before Aruba answered. The controllers finished their open creates
 before they stopped. Nothing here ran against the real Aruba.
