@@ -874,8 +874,8 @@ kubectl --context "$CTX" get deploy -n krateo-system \
   -o jsonpath='{range .items[*]}    {.metadata.name}{"\t"}{.spec.template.spec.containers[0].image}{"\n"}{end}'
 
 say "applying OAS ConfigMaps and RestDefinitions"
-# -n krateo-system is not decoration: the manifests declare no namespace, and oasgen
-# deploys each generated controller into its RestDefinition's namespace.
+# oasgen deploys each generated controller into its RestDefinition's namespace. The
+# definitions name krateo-system since 2026-12-26; -n stays for RESTDEFS_DIR with older ones.
 kubectl --context "$CTX" apply -n krateo-system -f configmaps/ >/dev/null \
   || die "configmaps failed"
 [ "$RESTDEFS_DIR" = "restdefinitions/" ] || say "RestDefinitions from ${RESTDEFS_DIR}"

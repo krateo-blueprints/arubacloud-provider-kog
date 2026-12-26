@@ -3,6 +3,7 @@ apiVersion: ogen.krateo.io/v1alpha1
 kind: RestDefinition
 metadata:
   name: arubacloud-metering-alertrule
+  namespace: krateo-system
 spec:
   oasPath: configmap://krateo-system/arubacloud-metering-openapi/metering.json
   resourceGroup: arubacloud.ogen.krateo.io

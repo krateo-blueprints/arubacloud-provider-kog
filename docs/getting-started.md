@@ -88,7 +88,9 @@ kubectl apply -n krateo-system -f configmaps/
 
 ## 2. Apply the RestDefinitions
 
-Apply everything, or a single provider/resource:
+Apply everything, or a single provider/resource. The definitions and their controllers go to
+`krateo-system`. If they are already installed, read
+[Update an existing installation](usage.md#update-an-existing-installation) first.
 
 ```sh
 kubectl apply -R -f restdefinitions/                 # all providers

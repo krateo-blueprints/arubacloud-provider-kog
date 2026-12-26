@@ -381,15 +381,12 @@ jobs:
       - name: Apply OAS ConfigMaps and RestDefinitions
         run: |
           kubectl apply -n krateo-system -f configmaps/
-          # -n krateo-system is NOT decoration. The manifests declare no namespace, so
-          # without it they land in `default` -- and oasgen deploys each generated
-          # controller into its RestDefinition's own namespace, so all 34 controllers
-          # follow them there. The readiness check below counts with -A, so this job
-          # stayed green for the whole life of the repo while proving a layout nobody
-          # installs: docs/usage.md, the Helm chart and the live clusters all put these
-          # in krateo-system. Caught 2026-10-20 by mirroring this job locally and
-          # counting in krateo-system, where the answer was 0/34.
-          kubectl apply -n krateo-system -R -f restdefinitions/
+          # The documented command, without -n: the definitions name krateo-system themselves.
+          # oasgen deploys each controller into its definition's namespace, and the readiness
+          # check below counts with -A, so the namespace is checked here.
+          kubectl apply -R -f restdefinitions/
+          elsewhere=$(kubectl get restdefinitions.ogen.krateo.io -A --no-headers | awk '$1 != "krateo-system"')
+          [ -z "$elsewhere" ] || { echo "RestDefinitions outside krateo-system:"; echo "$elsewhere"; exit 1; }
 
       - name: Every RestDefinition reaches Ready
         run: |

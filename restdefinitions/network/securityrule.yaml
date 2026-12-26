@@ -3,6 +3,7 @@ apiVersion: ogen.krateo.io/v1alpha1
 kind: RestDefinition
 metadata:
   name: arubacloud-network-securityrule
+  namespace: krateo-system
 spec:
   oasPath: configmap://krateo-system/arubacloud-network-openapi/network.json
   resourceGroup: arubacloud.ogen.krateo.io

@@ -4,6 +4,7 @@ apiVersion: ogen.krateo.io/v1alpha1
 kind: RestDefinition
 metadata:
   name: arubacloud-schedule-scheduledjob
+  namespace: krateo-system
 spec:
   oasPath: configmap://krateo-system/arubacloud-schedule-openapi/schedule.json
   resourceGroup: arubacloud.ogen.krateo.io
