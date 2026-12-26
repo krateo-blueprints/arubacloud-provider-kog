@@ -98,8 +98,9 @@ Each `RestDefinition` (`ogen.krateo.io/v1alpha1`) declares:
 ## 4. Composition chart values {#composition-chart-values}
 
 The `aruba-network-environment` chart takes one high-level input set and fans
-it out into `Vpc` + `Subnet` + `SecurityGroup` + `CloudServer` and their
-Configurations. Values (`chart/values.yaml`,
+it out into `Vpc` + `Subnet` + `SecurityGroup` and their Configurations.
+`CloudServer` is not part of it; the
+[example](../examples/network-environment/README.md) says why. Values (`chart/values.yaml`,
 typed by `values.schema.json`):
 
 | Value | Required | Default | Meaning |
@@ -108,15 +109,16 @@ typed by `values.schema.json`):
 | `projectId` | **yes** | `REPLACE_PROJECT_ID` | Aruba project id the environment lives in |
 | `location` | **yes** | none | Aruba location/region value, e.g. `ITBG-Bergamo`; an install that leaves it unset is rejected |
 | `apiVersion` | — | `"1.0"` | Aruba API version for the query config |
-| `name` | **yes** | `demo` | name prefix applied to every generated resource |
+| `name` | **yes** | `demo` | name prefix applied to every generated resource. Use a different one for every environment in the same Aruba project: resources are found by name, so two environments with the same `name` would manage the same ones |
 | `tokenSecret.{name,namespace,key}` | **yes** | `arubacloud-token`/`default`/`token` | reference to the auth Secret |
 | `subnet.cidr` | **yes** | none | subnet network address, e.g. `10.0.1.0/24`; an install that leaves it unset is rejected |
 | `subnet.type` | — | `Advanced` | one of `Basic`, `Advanced` |
-| `securityGroup` | — | `{}` | security group settings (open object) |
-| `cloudServer.flavorName` | — | `A1` | server flavor |
-| `cloudServer.bootVolume` | — | `{sizeGb: 40}` | boot volume, passed through to `spec.properties` |
-| `cloudServer.userData` | — | `""` | cloud-init user data, passed through verbatim |
+| `subnet.default` | — | `false` | the subnet's `default` create setting |
+| `vpc.{default,preset}` | — | `false`/`false` | the VPC's create settings; `preset` only works where the location has no VPC yet |
+| `securityGroup.{default,preset}` | — | `false`/`false` | the security group's create settings |
+| `vpcId` | — | `REPLACE_WITH_VPC_ID` | id of the created VPC, needed by the subnet and the security group; set it on a second pass |
+| `tags` | — | `[]` | tags applied to every resource |
 
-> Cross-resource references (wiring the created VPC/subnet/SG runtime URIs into the
-> `CloudServer`) are a known gap — the chart passes desired selections through
-> `spec.properties`; see [Lifecycle beyond CRUD](lifecycle-beyond-crud.md).
+> Cross-resource references are a known gap: the VPC's id exists only after the VPC is
+> created, so `vpcId` is filled in by hand and the chart applied again; see
+> [Lifecycle beyond CRUD](lifecycle-beyond-crud.md).
