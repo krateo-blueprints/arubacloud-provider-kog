@@ -38,7 +38,7 @@ appVersion: CHART_VERSION
 # vendor's logo is not ours to decide. Verified to serve image/svg+xml, and note the
 # HYPHENATED org -- krateoplatformops/.github 404s, the same install-source confusion
 # scripts/validate.py already screens for in the install docs.
-icon: https://raw.githubusercontent.com/krateo-platformops/.github/main/brand/logo.svg
+icon: https://raw.githubusercontent.com/krateo-platformops/.github/f3ec1b9a1b91c76c58a4957a17c19a72c1e852f1/brand/logo.svg
 # R3: `home` and `sources` both name the publishing repository, and R1 is satisfied as of
 # 2026-11-25 -- the repository was renamed from krateo-arubacloud-provider-kog, and these
 # three strings moved in the pull request merged immediately after, with no tag between the
