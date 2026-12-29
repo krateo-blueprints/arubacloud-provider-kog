@@ -2412,8 +2412,8 @@ def _check_no_defaults(helm, work, ci_values, errors):
 
 
 def _check_text_fields(chart_dir, errors):
-    """Text fields are checked and quoted: every value a template writes is quoted (or a
-    boolean by its schema), and `name` and `namespace` have a pattern."""
+    """Text fields are checked and quoted: every value a template writes is quoted, goes
+    through `aruba.yaml`, or is a boolean by its schema, and `name` and `namespace` have a pattern."""
     with open(os.path.join(chart_dir, "values.schema.json")) as fh:
         schema = json.load(fh)
     for field in ("name", "namespace"):
@@ -2428,13 +2428,13 @@ def _check_text_fields(chart_dir, errors):
             if ".Values" not in expr or re.match(r"(include|range|if|with|else|\$\w+\s*:?=)\b", expr):
                 continue
             seen += 1
-            if re.search(r"\|\s*quote$|\|\s*toYaml\s*\|\s*nindent \d+$", expr):
+            if re.search(r'\|\s*quote$|\|\s*include "aruba\.yaml"\s*\|\s*nindent \d+$', expr):
                 continue
             node = schema
             for seg in re.sub(r"^\$?\.Values\.", "", expr).split("."):
                 node = (node.get("properties") or {}).get(seg) or {}
             if node.get("type") != "boolean":
-                errors.append(f"{path}: `{expr}` is written without `| quote`")
+                errors.append(f"{path}: `{expr}` is written without `| quote` or `aruba.yaml`")
     if not seen:
         errors.append(f"{chart_dir}/templates: no value found, so nothing was checked")
 

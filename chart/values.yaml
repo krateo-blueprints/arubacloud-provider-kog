@@ -7,6 +7,7 @@
 # `vpc.cidr`: a VPC takes {default, preset} and the CIDR belongs to the subnet.
 
 # Target namespace for the generated Custom Resources.
+# Empty: the namespace of the installation. Don't change it afterwards.
 namespace: default
 
 # Aruba project the environment lives in.

@@ -14,3 +14,17 @@ query:
     api-version: {{ $v | quote }}
 {{- end }}
 {{- end -}}
+
+{{/*
+  aruba.yaml: use it wherever toYaml would be used, as (include "aruba.yaml" $value) or at the
+  end of a pipeline. Writes YAML, reads it back and compares it with the input; anything else
+  stops the render.
+*/}}
+{{- define "aruba.yaml" -}}
+{{- $out := toYaml . -}}
+{{- $back := fromYaml (printf "x:\n%s\n" (indent 4 $out)) -}}
+{{- if or (not $out) (hasKey $back "Error") (ne (toJson $back.x) (toJson .)) -}}
+{{-   fail "a text field cannot be written as given: remove control characters and unusual line breaks from the values" -}}
+{{- end -}}
+{{- $out -}}
+{{- end -}}
