@@ -14,8 +14,8 @@
 apiVersion: {{ include (printf "aruba.gen.configApiVersion.%s" $kind) $ }}
 kind: {{ $kind }}Configuration
 metadata:
-  name: {{ $.Values.name }}-{{ $kind | lower }}-config
-  namespace: {{ $.Values.namespace }}
+  name: {{ printf "%s-%s-config" $.Values.name (lower $kind) | quote }}
+  namespace: {{ $.Values.namespace | quote }}
 spec:
   {{- include (printf "aruba.gen.auth.%s" $kind) $ | nindent 2 }}
   configuration:

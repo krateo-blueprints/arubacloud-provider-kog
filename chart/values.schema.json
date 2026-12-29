@@ -12,7 +12,11 @@
   "properties": {
     "namespace": {
       "type": "string",
-      "default": "default"
+      "default": "default",
+      "minLength": 1,
+      "maxLength": 63,
+      "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+      "description": "Namespace the environment's objects are created in."
     },
     "projectId": {
       "type": "string",

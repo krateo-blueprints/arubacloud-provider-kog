@@ -2411,6 +2411,34 @@ def _check_no_defaults(helm, work, ci_values, errors):
                           f"(rc={r.returncode}): {r.stderr.strip()[:400]}")
 
 
+def _check_text_fields(chart_dir, errors):
+    """Text fields are checked and quoted: every value a template writes is quoted (or a
+    boolean by its schema), and `name` and `namespace` have a pattern."""
+    with open(os.path.join(chart_dir, "values.schema.json")) as fh:
+        schema = json.load(fh)
+    for field in ("name", "namespace"):
+        if not schema["properties"][field].get("pattern"):
+            errors.append(f"{chart_dir}/values.schema.json: `{field}` has no pattern")
+    seen = 0
+    for path in sorted(glob.glob(os.path.join(chart_dir, "templates", "*"))):
+        with open(path) as fh:
+            text = re.sub(r"\{\{-?/\*.*?\*/-?\}\}", "", fh.read(), flags=re.S)
+        for expr in re.findall(r"\{\{-?\s*(.*?)\s*-?\}\}", text, flags=re.S):
+            # `include` passes values on; the helper that writes them is checked itself.
+            if ".Values" not in expr or re.match(r"(include|range|if|with|else|\$\w+\s*:?=)\b", expr):
+                continue
+            seen += 1
+            if re.search(r"\|\s*quote$|\|\s*toYaml\s*\|\s*nindent \d+$", expr):
+                continue
+            node = schema
+            for seg in re.sub(r"^\$?\.Values\.", "", expr).split("."):
+                node = (node.get("properties") or {}).get(seg) or {}
+            if node.get("type") != "boolean":
+                errors.append(f"{path}: `{expr}` is written without `| quote`")
+    if not seen:
+        errors.append(f"{chart_dir}/templates: no value found, so nothing was checked")
+
+
 def validate_charts(errors):
     """helm lint + helm template each shipped chart; render must be valid YAML."""
     chart_dirs = [d for d in SHIPPED_CHARTS if os.path.isfile(os.path.join(d, "Chart.yaml"))]
@@ -2428,6 +2456,8 @@ def validate_charts(errors):
             "If the chart moved, this gate and .github/workflows/validate.yaml's "
             "render-against-the-CRDs loop both need the new path -- neither follows it.")
         return 0
+    for chart_dir in chart_dirs + ["tests/compositions/no-create-rollup"]:
+        _check_text_fields(chart_dir, errors)
     helm = find_helm()
     if not helm:
         print("WARNING: helm not found (PATH or ~/go/bin) - skipping chart lint/template.")
