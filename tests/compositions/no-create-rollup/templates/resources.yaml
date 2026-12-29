@@ -23,35 +23,35 @@
 apiVersion: {{ include "aruba.gen.apiVersion.LoadBalancer" . }}
 kind: LoadBalancer
 metadata:
-  name: {{ .Values.name }}-lb
-  namespace: {{ .Values.namespace }}
+  name: {{ printf "%s-lb" .Values.name | quote }}
+  namespace: {{ .Values.namespace | quote }}
   annotations:
     krateo.io/connector-verbose: "true"
 spec:
   configurationRef:
-    name: {{ .Values.name }}-loadbalancer-config
-    namespace: {{ .Values.namespace }}
+    name: {{ printf "%s-loadbalancer-config" .Values.name | quote }}
+    namespace: {{ .Values.namespace | quote }}
   projectId: {{ .Values.projectId | quote }}
   # The whole spec a no-create kind has: findby selects an EXISTING object by this
   # value. Nothing on Aruba carries this name, which is the point -- the resource
   # cannot be found and cannot be created either.
   metadata:
-    name: {{ .Values.name }}-lb
+    name: {{ printf "%s-lb" .Values.name | quote }}
 ---
 apiVersion: {{ include "aruba.gen.apiVersion.Vpc" . }}
 kind: Vpc
 metadata:
-  name: {{ .Values.name }}-vpc
-  namespace: {{ .Values.namespace }}
+  name: {{ printf "%s-vpc" .Values.name | quote }}
+  namespace: {{ .Values.namespace | quote }}
   annotations:
     krateo.io/connector-verbose: "true"
 spec:
   configurationRef:
-    name: {{ .Values.name }}-vpc-config
-    namespace: {{ .Values.namespace }}
+    name: {{ printf "%s-vpc-config" .Values.name | quote }}
+    namespace: {{ .Values.namespace | quote }}
   projectId: {{ .Values.projectId | quote }}
   metadata:
-    name: {{ .Values.name }}-vpc
+    name: {{ printf "%s-vpc" .Values.name | quote }}
     location:
       value: {{ .Values.location | quote }}
     tags: {{ .Values.tags | default list | toYaml | nindent 6 }}
