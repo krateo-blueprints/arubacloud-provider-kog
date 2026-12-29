@@ -24,13 +24,17 @@ apiVersion: {{ include "aruba.gen.apiVersion.LoadBalancer" . }}
 kind: LoadBalancer
 metadata:
   name: {{ printf "%s-lb" .Values.name | quote }}
+  {{- if .Values.namespace }}
   namespace: {{ .Values.namespace | quote }}
+  {{- end }}
   annotations:
     krateo.io/connector-verbose: "true"
 spec:
   configurationRef:
     name: {{ printf "%s-loadbalancer-config" .Values.name | quote }}
+    {{- if .Values.namespace }}
     namespace: {{ .Values.namespace | quote }}
+    {{- end }}
   projectId: {{ .Values.projectId | quote }}
   # The whole spec a no-create kind has: findby selects an EXISTING object by this
   # value. Nothing on Aruba carries this name, which is the point -- the resource
@@ -42,19 +46,23 @@ apiVersion: {{ include "aruba.gen.apiVersion.Vpc" . }}
 kind: Vpc
 metadata:
   name: {{ printf "%s-vpc" .Values.name | quote }}
+  {{- if .Values.namespace }}
   namespace: {{ .Values.namespace | quote }}
+  {{- end }}
   annotations:
     krateo.io/connector-verbose: "true"
 spec:
   configurationRef:
     name: {{ printf "%s-vpc-config" .Values.name | quote }}
+    {{- if .Values.namespace }}
     namespace: {{ .Values.namespace | quote }}
+    {{- end }}
   projectId: {{ .Values.projectId | quote }}
   metadata:
     name: {{ printf "%s-vpc" .Values.name | quote }}
     location:
       value: {{ .Values.location | quote }}
-    tags: {{ .Values.tags | default list | toYaml | nindent 6 }}
+    tags: {{ .Values.tags | default list | include "aruba.yaml" | nindent 6 }}
   properties:
     default: {{ .Values.vpc.default }}
     preset: {{ .Values.vpc.preset }}

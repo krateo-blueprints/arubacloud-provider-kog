@@ -9,12 +9,12 @@
     "tokenSecret"
   ],
   "properties": {
-    "namespace": { "type": "string", "default": "default", "minLength": 1, "maxLength": 63, "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" },
+    "namespace": { "type": "string", "default": "default", "maxLength": 63, "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?)?$" },
     "projectId": { "type": "string", "description": "Aruba project id" },
     "location": { "type": "string", "description": "Aruba location value, e.g. ITBG-Bergamo" },
     "apiVersion": { "type": "string", "default": "1.0" },
     "name": { "type": "string", "minLength": 1, "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$", "description": "Name prefix for both children" },
-    "tags": { "type": "array", "items": { "type": "string" } },
+    "tags": { "type": "array", "items": { "type": "string", "pattern": "^[^\\x7f-\\x9f]*$" } },
     "tokenSecret": {
       "type": "object",
       "required": ["name", "namespace", "key"],

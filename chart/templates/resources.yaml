@@ -43,19 +43,23 @@ apiVersion: {{ include "aruba.gen.apiVersion.Vpc" . }}
 kind: Vpc
 metadata:
   name: {{ printf "%s-vpc" .Values.name | quote }}
+  {{- if .Values.namespace }}
   namespace: {{ .Values.namespace | quote }}
+  {{- end }}
   annotations:
     krateo.io/connector-verbose: "true"
 spec:
   configurationRef:
     name: {{ printf "%s-vpc-config" .Values.name | quote }}
+    {{- if .Values.namespace }}
     namespace: {{ .Values.namespace | quote }}
+    {{- end }}
   projectId: {{ .Values.projectId | quote }}
   metadata:
     name: {{ printf "%s-vpc" .Values.name | quote }}
     location:
       value: {{ .Values.location | quote }}
-    tags: {{ .Values.tags | default list | toYaml | nindent 6 }}
+    tags: {{ .Values.tags | default list | include "aruba.yaml" | nindent 6 }}
   properties:
     default: {{ .Values.vpc.default }}
     preset: {{ .Values.vpc.preset }}
@@ -64,13 +68,17 @@ apiVersion: {{ include "aruba.gen.apiVersion.Subnet" . }}
 kind: Subnet
 metadata:
   name: {{ printf "%s-subnet" .Values.name | quote }}
+  {{- if .Values.namespace }}
   namespace: {{ .Values.namespace | quote }}
+  {{- end }}
   annotations:
     krateo.io/connector-verbose: "true"
 spec:
   configurationRef:
     name: {{ printf "%s-subnet-config" .Values.name | quote }}
+    {{- if .Values.namespace }}
     namespace: {{ .Values.namespace | quote }}
+    {{- end }}
   projectId: {{ .Values.projectId | quote }}
   # Path parameter, not a body field: set once the Vpc above reports
   # status.metadata.id. Aruba has no way to express "the VPC this chart just made".
@@ -79,7 +87,7 @@ spec:
     name: {{ printf "%s-subnet" .Values.name | quote }}
     location:
       value: {{ .Values.location | quote }}
-    tags: {{ .Values.tags | default list | toYaml | nindent 6 }}
+    tags: {{ .Values.tags | default list | include "aruba.yaml" | nindent 6 }}
   properties:
     # `Advanced` with an explicit CIDR on purpose: `Basic` lets the CMP pick the
     # address, which makes the declared value unmatchable and drift uncorrectable.
@@ -92,20 +100,24 @@ apiVersion: {{ include "aruba.gen.apiVersion.SecurityGroup" . }}
 kind: SecurityGroup
 metadata:
   name: {{ printf "%s-sg" .Values.name | quote }}
+  {{- if .Values.namespace }}
   namespace: {{ .Values.namespace | quote }}
+  {{- end }}
   annotations:
     krateo.io/connector-verbose: "true"
 spec:
   configurationRef:
     name: {{ printf "%s-securitygroup-config" .Values.name | quote }}
+    {{- if .Values.namespace }}
     namespace: {{ .Values.namespace | quote }}
+    {{- end }}
   projectId: {{ .Values.projectId | quote }}
   vpcId: {{ .Values.vpcId | quote }}
   metadata:
     name: {{ printf "%s-sg" .Values.name | quote }}
     location:
       value: {{ .Values.location | quote }}
-    tags: {{ .Values.tags | default list | toYaml | nindent 6 }}
+    tags: {{ .Values.tags | default list | include "aruba.yaml" | nindent 6 }}
   properties:
     default: {{ .Values.securityGroup.default }}
     preset: {{ .Values.securityGroup.preset }}
