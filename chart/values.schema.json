@@ -96,7 +96,7 @@
             "Basic",
             "Advanced"
           ],
-          "description": "Advanced uses your cidr. With Basic, Aruba chooses the range and ignores cidr. Can't be changed afterwards."
+          "description": "Advanced uses your cidr. With Basic, Aruba chooses the range: enter that range as cidr once the subnet exists, otherwise it doesn't become Ready. Can't be changed afterwards."
         },
         "cidr": {
           "type": "string",

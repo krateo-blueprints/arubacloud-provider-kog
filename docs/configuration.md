@@ -112,7 +112,7 @@ typed by `values.schema.json`):
 | `name` | **yes** | none | the environment's name, e.g. `team-a-dev`, in lowercase letters, digits, `-` and `.`; an install that leaves it unset is rejected. Every resource is named after it. Use a different one for every environment in the same Aruba project: resources are found by name, so two environments with the same `name` would manage the same ones |
 | `tokenSecret.{name,namespace,key}` | **yes** | `arubacloud-token`/`default`/`token` | reference to the auth Secret |
 | `subnet.cidr` | **yes** | none | address range of the subnet, e.g. `10.0.1.0/24`, inside `10.0.0.0/8`, `172.16.0.0/12` or `192.168.0.0/16`; an install that leaves it unset is rejected. Can't be changed afterwards |
-| `subnet.type` | — | `Advanced` | `Advanced` uses your `cidr`. With `Basic`, Aruba chooses the range and ignores `cidr`. Can't be changed afterwards |
+| `subnet.type` | — | `Advanced` | `Advanced` uses your `cidr`. With `Basic`, Aruba chooses the range: enter that range as `cidr` once the subnet exists, otherwise it doesn't become `Ready`. Can't be changed afterwards |
 | `subnet.default` | — | `false` | the subnet's `default` create setting |
 | `vpc.{default,preset}` | — | `false`/`false` | the VPC's create settings; `preset` only works where the location has no VPC yet |
 | `securityGroup.{default,preset}` | — | `false`/`false` | the security group's create settings; `preset` can't be changed afterwards |
@@ -125,7 +125,8 @@ typed by `values.schema.json`):
 >
 > **Updating to 0.10.0:** a `projectId` that is unset or has dashes, and a `subnet.cidr` that is no
 > private range, are now refused. Aruba's own rules exclude both; only for a `Basic` subnet does it
-> ignore the `cidr`. Nothing changes on Aruba; correct the value and the update goes on.
+> ignore the `cidr`. Nothing changes on Aruba; correct the value and the update goes on. For a
+> `Basic` subnet the right `cidr` is the range Aruba chose.
 >
 > **Don't change `name` afterwards.** A new name creates a second environment. With Helm the
 > old one is not removed cleanly: its resources stay on Aruba and hang in deletion here, because
