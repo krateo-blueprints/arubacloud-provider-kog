@@ -10,13 +10,15 @@
 # Empty: the namespace of the installation. Don't change it afterwards.
 namespace: default
 
-# Aruba project the environment lives in.
-projectId: REPLACE_PROJECT_ID
+# REQUIRED, no default: `projectId`, the Aruba project the environment lives in, without the
+# dashes that Aruba's web page shows.
+#
+# The required values are not listed as keys here, not even empty: Krateo would then stop
+# requiring them.
 
-# REQUIRED, no default: the Aruba location the environment is created in, e.g.
+# REQUIRED, no default: `location`, the Aruba location the environment is created in, e.g.
 # "ITBG-Bergamo". The schema rejects an empty value, so an install never picks a
 # region for you.
-location: ""
 
 # Tags applied to every resource.
 tags: []
@@ -33,11 +35,10 @@ tokenSecret:
 # The `api-version` query parameter sent on every call.
 apiVersion: "1.0"
 
-# REQUIRED, no default: the environment's name, e.g. "team-a-dev". Every resource is named
+# REQUIRED, no default: `name`, the environment's name, e.g. "team-a-dev". Every resource is named
 # after it, here and on Aruba, and is found by that name: give every environment in the same
 # Aruba project its own, and don't change it afterwards. An environment installed with an
 # earlier version that never set it is called "demo": set `name: demo` to keep it.
-name: ""
 
 # The VPC that Subnet and SecurityGroup hang off. Aruba takes vpcId as a PATH
 # parameter, and the id only exists after the Vpc is created, so it cannot be
@@ -55,10 +56,9 @@ subnet:
   # `Advanced` with an explicit CIDR. `Basic` lets the CMP choose the address,
   # which makes the declared value unmatchable and drift uncorrectable.
   type: Advanced
-  # REQUIRED, no default: the subnet's network address, e.g. "10.0.1.0/24". The
+  # REQUIRED, no default: `cidr`, the subnet's network address, e.g. "10.0.1.0/24". The
   # schema rejects an empty value, so an install never picks a range that may
   # overlap a network you already have.
-  cidr: ""
   default: false
 
 securityGroup:

@@ -37,8 +37,6 @@ See [Lifecycle beyond CRUD](../../docs/lifecycle-beyond-crud.md).
 Files:
 
 - [`token-secret.yaml`](token-secret.yaml) — the shared Aruba Bearer token Secret.
-- [`compositiondefinition.yaml`](compositiondefinition.yaml) — registers the
-  `aruba-network-environment` chart as a Composition.
 - [`values.yaml`](values.yaml) — the environment input set (project, location,
   subnet CIDR, token reference). Set your own `name`, `projectId` and location. Note there is no
   VPC CIDR and no flavor: Aruba's VPC create body is `{default, preset}`, and no
@@ -46,7 +44,7 @@ Files:
 
 ## Preconditions
 
-- A cluster with the **krateo** oasgen-provider + RDC (chart ≥ **0.84.0**) — see
+- A cluster with the **krateo** oasgen-provider + RDC (chart ≥ **1.16.0**) — see
   [Usage](../../docs/usage.md#prerequisites).
 - This repo's OAS ConfigMaps and RestDefinitions already applied (so the
   `Vpc`/`Subnet`/`SecurityGroup` CRDs exist).
@@ -73,8 +71,8 @@ CD_NS=krateo-system
 # 1. auth token (edit token-secret.yaml first: set the JWT)
 kubectl apply -f token-secret.yaml
 
-# 2. register the Composition (generates its CRD)
-kubectl apply -f compositiondefinition.yaml
+# 2. register the Composition (generates its CRD): the file that comes with the latest release
+kubectl apply -f https://github.com/krateo-blueprints/arubacloud-provider-kog/releases/latest/download/compositiondefinition-aruba-network-environment.yaml
 
 # 3. read the apiVersion, kind and plural core-provider ACTUALLY created. Do not
 #    hardcode and do not derive them.
@@ -117,9 +115,9 @@ metadata:
   namespace: default
 spec:
   namespace: default
-  projectId: REPLACE_PROJECT_ID
+  projectId: REPLACE_PROJECT_ID   # without dashes; refused until you replace it
   # A location, not a dataCenter. Aruba's dataCenter is a ZONE WITHIN a location
-  # (ITBG-1), and the two are not interchangeable -- see docs/configuration.md.
+  # (ITBG-1), and the two are not interchangeable.
   location: ITBG-Bergamo
   tags: []
   apiVersion: "1.0"

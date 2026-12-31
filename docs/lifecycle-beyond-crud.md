@@ -22,8 +22,8 @@ solved this with a bespoke proxy web service. This repository solves it two ways
 2. **Cross-resource** → a **Krateo Composition** that provisions a whole
    environment of single-purpose CRs together.
 
-They compose: the environment Composition (approach 2) contains a CloudServer CR
-whose own multi-call lifecycle is driven by approach 1.
+They compose, but the environment Composition here (approach 2) contains no CloudServer;
+the [example](../examples/network-environment/README.md) says why.
 
 ---
 
@@ -165,16 +165,15 @@ For "give me a whole environment", use the **composition concept**: a
 single-purpose Aruba CRs together, from one set of inputs.
 
 - Chart: [`chart/`](../chart/)
-  renders a `Vpc`, `Subnet`, `SecurityGroup` and `CloudServer` plus their
+  renders a `Vpc`, `Subnet` and `SecurityGroup` plus their
   `*Configuration` resources, all parameterised by shared values
-  (`projectId`, `location`, `name`, CIDRs, flavor…).
+  (`projectId`, `location`, `name`, CIDR…).
 - Registration: [`chart/compositiondefinition.yaml`](../chart/compositiondefinition.yaml)
   (`core.krateo.io/v1alpha1`) points at the packaged OCI chart, the same shape
   oasgen-provider's own chart uses.
 
-Applying a Composition instance provisions the entire stack; the CloudServer
-inside it is managed by approach 1, so power/associations/volumes converge
-without any proxy.
+Applying a Composition instance provisions the network. A CloudServer is added as a resource
+of its own and is managed by approach 1.
 
 ### Cross-resource references (known gap)
 
@@ -259,7 +258,7 @@ Two non-obvious contracts govern `*ApiRef` delegation — both found by the
 ## Caveats
 
 - The Composition chart is validated with `helm lint` and `helm template`
-  (renders 8 well-formed resources — the 4 CRs + their 4 Configurations). The
+  (renders 6 well-formed resources — the 3 CRs + their 3 Configurations). The
   RESTActions are a **reviewed reference implementation**: `api.arubacloud.com`
   and a Snowplow runtime are unreachable from the build environment, so they are
   validated for shape, not executed. Validate the JQ payloads, the extras key

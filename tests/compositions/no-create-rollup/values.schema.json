@@ -13,7 +13,7 @@
     "projectId": { "type": "string", "description": "Aruba project id" },
     "location": { "type": "string", "description": "Aruba location value, e.g. ITBG-Bergamo" },
     "apiVersion": { "type": "string", "default": "1.0" },
-    "name": { "type": "string", "minLength": 1, "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$", "description": "Name prefix for both children" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 232, "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*-*$", "description": "Name prefix for both children" },
     "tags": { "type": "array", "items": { "type": "string", "pattern": "^[^\\x7f-\\x9f]*$" } },
     "tokenSecret": {
       "type": "object",

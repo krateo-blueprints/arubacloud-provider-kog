@@ -19,7 +19,8 @@
     },
     "projectId": {
       "type": "string",
-      "description": "Aruba project id"
+      "description": "Aruba project id, without the dashes that Aruba's web page shows. Required.",
+      "pattern": "^[0-9A-Za-z]+$"
     },
     "location": {
       "type": "string",
@@ -28,13 +29,15 @@
     },
     "apiVersion": {
       "type": "string",
-      "default": "1.0"
+      "default": "1.0",
+      "description": "Version of the Aruba API sent with every call. Leave it at 1.0."
     },
     "name": {
       "type": "string",
       "minLength": 1,
-      "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$",
-      "description": "Name of the environment, e.g. team-a-dev. Required; unique in the Aruba project, and not changed afterwards. Environments installed without one before it was required are called demo."
+      "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*-*$",
+      "description": "Name of the environment, e.g. team-a-dev. Required; unique in the Aruba project, and not changed afterwards. Environments installed without one before it was required are called demo.",
+      "maxLength": 232
     },
     "tokenSecret": {
       "type": "object",
@@ -45,15 +48,19 @@
       ],
       "properties": {
         "name": {
-          "type": "string"
+          "type": "string",
+          "description": "Name of the Secret."
         },
         "namespace": {
-          "type": "string"
+          "type": "string",
+          "description": "Namespace of the Secret."
         },
         "key": {
-          "type": "string"
+          "type": "string",
+          "description": "Key in the Secret under which the token is stored."
         }
-      }
+      },
+      "description": "The Secret that holds the Aruba token."
     },
     "vpc": {
       "type": "object",
@@ -64,13 +71,15 @@
       ],
       "properties": {
         "default": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Make this the default VPC of the location. Aruba allows one per location."
         },
         "preset": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Let Aruba also create a subnet and a security group with its own settings. Works only where the location has no VPC yet."
         }
       },
-      "description": "VPC create properties. Aruba's VPC body is {default, preset}; there is no CIDR here."
+      "description": "Settings of the VPC. The address range belongs to the subnet."
     },
     "subnet": {
       "type": "object",
@@ -86,17 +95,21 @@
           "enum": [
             "Basic",
             "Advanced"
-          ]
+          ],
+          "description": "Advanced uses your cidr. With Basic, Aruba chooses the range: enter that range as cidr once the subnet exists, otherwise it doesn't become Ready. Can't be changed afterwards."
         },
         "cidr": {
           "type": "string",
           "minLength": 1,
-          "description": "Subnet network address, e.g. 10.0.1.0/24. Required; the chart has no default range."
+          "description": "Address range of the subnet, e.g. 10.0.1.0/24, inside 10.0.0.0/8, 172.16.0.0/12 or 192.168.0.0/16. Required; can't be changed afterwards.",
+          "pattern": "^(10\\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])|172\\.(1[6-9]|2[0-9]|3[01])|192\\.168)\\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])/([89]|[12][0-9]|3[0-2])$"
         },
         "default": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Make this the default subnet of the VPC."
         }
-      }
+      },
+      "description": "Settings of the subnet."
     },
     "securityGroup": {
       "type": "object",
@@ -107,12 +120,15 @@
       ],
       "properties": {
         "default": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Make this the default security group of the VPC."
         },
         "preset": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Create it with Aruba's default rules. Can't be changed afterwards."
         }
-      }
+      },
+      "description": "Settings of the security group."
     },
     "tags": {
       "type": "array",
@@ -120,11 +136,11 @@
         "type": "string",
         "pattern": "^[^\\x7f-\\x9f]*$"
       },
-      "description": "Tags applied to every resource. Unprintable characters are refused."
+      "description": "Tags applied to every resource. The characters U+007F to U+009F are refused."
     },
     "vpcId": {
       "type": "string",
-      "description": "Existing VPC id; Subnet and SecurityGroup take it as a path parameter."
+      "description": "Id of the VPC that this environment creates, without dashes. Leave it as it is at first; once the VPC is Ready, copy the id from its status.metadata.id."
     }
   }
 }

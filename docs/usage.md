@@ -114,11 +114,11 @@ The controller creates the resource on Aruba, writes the server-assigned id into
 ## Provision a whole environment (Composition)
 
 Register the `CompositionDefinition`, then apply one instance to fan out into a
-`Vpc` + `Subnet` + `SecurityGroup` + `CloudServer` and their Configurations:
+`Vpc` + `Subnet` + `SecurityGroup` and their Configurations:
 
 ```sh
-# register the Composition (generates its CRD)
-kubectl apply -f chart/compositiondefinition.yaml
+# register the Composition (generates its CRD); the file of the latest release
+kubectl apply -f https://github.com/krateo-blueprints/arubacloud-provider-kog/releases/latest/download/compositiondefinition-aruba-network-environment.yaml
 ```
 
 The chart values that drive the environment are documented in

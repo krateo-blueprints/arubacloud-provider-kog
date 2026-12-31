@@ -5,7 +5,7 @@
 # Target namespace for the generated Custom Resources.
 namespace: default
 
-# Aruba project the environment lives in.
+# Aruba project the environment lives in, without dashes. Refused until you replace it.
 projectId: REPLACE_PROJECT_ID
 
 # Location/region value.
