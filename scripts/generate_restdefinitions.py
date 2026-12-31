@@ -200,12 +200,14 @@ OVERRIDES = {
                 statusPath="status",
                 successValues=["Succeeded"],
                 failureValues=["Failed"],
-                intervalSeconds=5, maxAttempts=120),
-            postGet=True),
+                intervalSeconds=5, maxAttempts=120)),
+        # No postGet here: it reads by id, and Aruba's create returns only monitorUri, so the
+        # id is unknown until findby has found the new HPC by name. With postGet the resource
+        # never becomes Ready.
         note=(
             "HPC provisioning is asynchronous. create returns 201 {monitorUri}; the "
             "controller polls GET .../hpcs/monitor/{id} (status Succeeded|Failed) via "
-            "the async block in requeue mode, then re-runs findby to populate status. "
+            "the async block in requeue mode, then finds the HPC by name to fill in status. "
             "handleParam: id binds the handle to Aruba's own parameter name, so the "
             "published OAS is used unmodified. HPC has no delete verb in the API.")),
     "project/folders": dict(
