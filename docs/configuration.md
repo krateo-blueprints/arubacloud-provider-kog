@@ -125,8 +125,44 @@ typed by `values.schema.json`):
 >
 > **Don't change `name` afterwards.** A new name creates a second environment. With Helm the
 > old one is not removed cleanly: its resources stay on Aruba and hang in deletion here, because
-> Helm deletes their Configurations at the same time.
+> Helm deletes their Configurations at the same time. [How to finish such a deletion](#removing-an-environment).
 
 > Cross-resource references are a known gap: the VPC's id exists only after the VPC is
 > created, so `vpcId` is filled in by hand and the chart applied again; see
 > [Lifecycle beyond CRUD](lifecycle-beyond-crud.md).
+
+### Removing an environment {#removing-an-environment}
+
+**Installed through Krateo:** delete the environment there. Nothing else is needed.
+
+**Installed with Helm:** delete the three resources first and run `helm uninstall` last.
+`helm uninstall` alone deletes the Configurations together with the resources. The controllers
+then have no access to Aruba any more: the network stays there, and the resources hang in
+deletion here.
+
+```sh
+NAME=team-a-dev     # the value `name`
+NAMESPACE=default   # the value `namespace`
+RELEASE=team-a-dev  # the Helm release, see `helm list -A`; add -n if it is in another namespace
+
+kubectl delete -n "$NAMESPACE" "subnet.arubacloud.ogen.krateo.io/$NAME-subnet" "securitygroup.arubacloud.ogen.krateo.io/$NAME-sg"
+kubectl delete -n "$NAMESPACE" "vpc.arubacloud.ogen.krateo.io/$NAME-vpc"
+helm uninstall "$RELEASE"
+```
+
+Each `kubectl delete` returns only when the resource is gone on Aruba too. If one doesn't
+return, don't go on: `kubectl describe` on that resource shows the reason.
+
+**Already uninstalled, and the resources hang in deletion:** put the Configurations back, with
+the values and the chart version of the installation. The deletion then finishes by itself.
+
+```sh
+VERSION=0.9.2       # the chart version of the installation; NAME, NAMESPACE and RELEASE as above
+
+helm template "$RELEASE" oci://ghcr.io/krateo-blueprints/charts/aruba-network-environment \
+  --version "$VERSION" -f values.yaml --show-only templates/configurations.yaml > configurations.yaml
+kubectl apply -n "$NAMESPACE" -f configurations.yaml
+kubectl wait -n "$NAMESPACE" --for=delete --timeout=15m "vpc.arubacloud.ogen.krateo.io/$NAME-vpc" \
+  "subnet.arubacloud.ogen.krateo.io/$NAME-subnet" "securitygroup.arubacloud.ogen.krateo.io/$NAME-sg"
+kubectl delete -n "$NAMESPACE" -f configurations.yaml
+```

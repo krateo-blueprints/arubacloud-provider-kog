@@ -58,6 +58,14 @@ kubectl apply -f samples/network/subnet-configuration.yaml
 kubectl apply -f samples/network/subnet.yaml
 ```
 
+## Uninstall
+
+> [!WARNING]
+> Delete the resources first and wait until they are gone; only then remove their
+> `<Kind>Configuration`s, the definitions or the provider. Without its Configuration a resource
+> can't be deleted on Aruba. For the `aruba-network-environment` chart this means: don't start with
+> `helm uninstall`; follow [Removing an environment](docs/configuration.md#removing-an-environment).
+
 ## Configure
 
 ### Prerequisites
