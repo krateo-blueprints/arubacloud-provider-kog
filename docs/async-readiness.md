@@ -62,6 +62,13 @@ would never become Ready. Without it, the next observe finds the resource by nam
 and fills in the id. Set `postGet` only where the create response already contains the id, as
 for `Dbaas` and `Registry`.
 
+> **`Ready=True` doesn't prove that Aruba finished the resource successfully.** After a failure the
+> controller reports it once, as `Ready=False` and an event. If the failed resource still exists on
+> Aruba, the next observe finds it by name and sets `Ready=True` again. This applies to `Hpc`,
+> `Dbaas` and `Registry` (seen with a stub of the API on 1.24.0). Look at
+> `status.status.failureReason` as well: it is set when Aruba gives a reason. Upstream:
+> [oasgen#1407](https://github.com/krateo-platformops/oasgen-provider/issues/1407).
+
 > **Path contract (oasgen/RDC >= 0.18.0).** Two things must hold together, and
 > oasgen now checks both at admission
 > (`restdefinition/helper.go: validateAsyncPollPaths`) instead of letting them
