@@ -21,7 +21,7 @@ timestamp: 2026-09-28T00:00:00Z
 
 ## Hpc
 
-> HPC provisioning is asynchronous. create returns 201 {monitorUri}; the controller polls GET .../hpcs/monitor/{id} (status Succeeded|Failed) via the async block in requeue mode, then re-runs findby to populate status. handleParam: id binds the handle to Aruba's own parameter name, so the published OAS is used unmodified. HPC has no delete verb in the API.
+> HPC provisioning is asynchronous. create returns 201 {monitorUri}; the controller polls GET .../hpcs/monitor/{id} (status Succeeded|Failed) via the async block in requeue mode, then finds the HPC by name to fill in status. handleParam: id binds the handle to Aruba's own parameter name, so the published OAS is used unmodified. HPC has no delete verb in the API.
 
 | Verb | Method | Path |
 |------|--------|------|
