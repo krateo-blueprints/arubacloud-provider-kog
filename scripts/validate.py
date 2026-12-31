@@ -2367,9 +2367,10 @@ def validate_composition_generated(errors):
 # needs to know is "is what must be there, there".
 SHIPPED_CHARTS = ("chart", "config-chart")
 
-# Values `chart` must never default: the region billable resources land in, a network range
+# Values `chart` must never default, and must not list in values.yaml either (Krateo drops
+# `required` for a listed key, also an empty one): the project, the region billable resources land in, a network range
 # that can overlap one the user already has, and the name the resources are found by.
-NO_DEFAULT_VALUES = (("location",), ("name",), ("subnet", "cidr"))
+NO_DEFAULT_VALUES = (("projectId",), ("location",), ("name",), ("subnet", "cidr"))
 
 
 def _check_no_defaults(helm, work, ci_values, errors):
@@ -2386,10 +2387,10 @@ def _check_no_defaults(helm, work, ci_values, errors):
     for path in NO_DEFAULT_VALUES:
         dotted = ".".join(path)
         node = defaults
-        for seg in path:
-            node = (node or {}).get(seg)
-        if node:
-            errors.append(f"chart/values.yaml defaults `{dotted}` to {node!r}; it must have no default")
+        for seg in path[:-1]:
+            node = node.get(seg) or {}
+        if path[-1] in node:
+            errors.append(f"chart/values.yaml lists `{dotted}` ({node[path[-1]]!r}); it must have no default")
             continue
         values = copy.deepcopy(given)
         parent = values

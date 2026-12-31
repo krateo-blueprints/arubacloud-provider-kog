@@ -113,7 +113,7 @@ metadata:
 spec:
   chart:
     url: oci://ghcr.io/krateo-blueprints/charts/aruba-network-environment
-    version: "0.1.0"
+    version: "0.10.0"
 ```
 
 `spec.chart`:

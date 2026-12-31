@@ -83,9 +83,9 @@ flapping. See [Async readiness](async-readiness.md).
 The `chart/` directory pairs a Krateo `CompositionDefinition`
 (`core.krateo.io/v1alpha1`) with a Helm chart, `aruba-network-environment`.
 Registering the CompositionDefinition generates a CRD; applying one instance of it
-fans a single high-level input set (project, location, CIDRs, flavor, token
+fans a single high-level input set (project, location, CIDR, token
 reference) out into a coordinated set of CRs — `Vpc` + `Subnet` + `SecurityGroup`
-+ `CloudServer` and their per-kind `Configuration`s. This is the
+and their per-kind `Configuration`s. This is the
 "composition concept" answer to lifecycle-beyond-CRUD: many single-purpose CRs
 orchestrated together rather than one controller doing many things.
 

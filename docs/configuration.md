@@ -105,23 +105,27 @@ typed by `values.schema.json`):
 
 | Value | Required | Default | Meaning |
 |-------|----------|---------|---------|
-| `namespace` | — | `default` | target namespace for the generated CRs |
-| `projectId` | **yes** | `REPLACE_PROJECT_ID` | Aruba project id the environment lives in |
+| `namespace` | — | `default` | namespace the objects are created in; empty: the namespace of the installation. Don't change it afterwards |
+| `projectId` | **yes** | none | id of the Aruba project the environment lives in, without the dashes Aruba's web page shows |
 | `location` | **yes** | none | Aruba location/region value, e.g. `ITBG-Bergamo`; an install that leaves it unset is rejected |
 | `apiVersion` | — | `"1.0"` | Aruba API version for the query config |
 | `name` | **yes** | none | the environment's name, e.g. `team-a-dev`, in lowercase letters, digits, `-` and `.`; an install that leaves it unset is rejected. Every resource is named after it. Use a different one for every environment in the same Aruba project: resources are found by name, so two environments with the same `name` would manage the same ones |
 | `tokenSecret.{name,namespace,key}` | **yes** | `arubacloud-token`/`default`/`token` | reference to the auth Secret |
-| `subnet.cidr` | **yes** | none | subnet network address, e.g. `10.0.1.0/24`; an install that leaves it unset is rejected |
-| `subnet.type` | — | `Advanced` | one of `Basic`, `Advanced` |
+| `subnet.cidr` | **yes** | none | address range of the subnet, e.g. `10.0.1.0/24`, inside `10.0.0.0/8`, `172.16.0.0/12` or `192.168.0.0/16`; an install that leaves it unset is rejected. Can't be changed afterwards |
+| `subnet.type` | — | `Advanced` | `Advanced` uses your `cidr`. With `Basic`, Aruba chooses the range and ignores `cidr`. Can't be changed afterwards |
 | `subnet.default` | — | `false` | the subnet's `default` create setting |
 | `vpc.{default,preset}` | — | `false`/`false` | the VPC's create settings; `preset` only works where the location has no VPC yet |
-| `securityGroup.{default,preset}` | — | `false`/`false` | the security group's create settings |
-| `vpcId` | — | `REPLACE_WITH_VPC_ID` | id of the created VPC, needed by the subnet and the security group; set it on a second pass |
+| `securityGroup.{default,preset}` | — | `false`/`false` | the security group's create settings; `preset` can't be changed afterwards |
+| `vpcId` | — | `REPLACE_WITH_VPC_ID` | id of the VPC this environment creates, needed by the subnet and the security group; set it on a second pass, without dashes |
 | `tags` | — | `[]` | tags applied to every resource |
 
 > **Updating an environment that never set `name`:** until 0.8.0 the default was `demo`. Set
 > `name: demo` to keep the environment as it is. Without it nothing changes on Aruba: Helm
 > refuses the update, and in Krateo the environment reports `Ready=False` until you set the name.
+>
+> **Updating to 0.10.0:** a `projectId` that is unset or has dashes, and a `subnet.cidr` that is no
+> private range, are now refused. Aruba's own rules exclude both; only for a `Basic` subnet does it
+> ignore the `cidr`. Nothing changes on Aruba; correct the value and the update goes on.
 >
 > **Don't change `name` afterwards.** A new name creates a second environment. With Helm the
 > old one is not removed cleanly: its resources stay on Aruba and hang in deletion here, because
